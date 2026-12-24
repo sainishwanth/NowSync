@@ -85,6 +85,8 @@ func generate(data []byte) (map[string][]byte, error) {
 				gt = "int32"
 			}
 			ts = "number"
+		case "null":
+			gt, ts = "json.RawMessage", "null"
 		case "boolean":
 			gt = "bool"
 			ts = "boolean"

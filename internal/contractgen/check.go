@@ -61,10 +61,14 @@ func check(d v1.Document) error {
 			}
 			allowed.Minimum = n.Minimum
 			allowed.Maximum = n.Maximum
-		case "boolean":
+		case "boolean", "null":
 		case "":
 			if len(n.AnyOf) != 2 || !ref(n.AnyOf[0]) || !ref(n.AnyOf[1]) {
 				return bad
+			}
+			if name == "FailureID" && n.AnyOf[0].Name() == "ID" && n.AnyOf[1].Name() == "Null" && d.Defs["Null"].Type == "null" {
+				allowed.AnyOf = n.AnyOf
+				break
 			}
 			if name != "ID" || d.Defs[n.AnyOf[0].Name()].Type != "string" || d.Defs[n.AnyOf[1].Name()].Type != "integer" {
 				return bad

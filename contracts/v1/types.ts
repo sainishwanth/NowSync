@@ -142,16 +142,18 @@ export type EventsResumeRequest = {
 };
 export type EventsResumeResult = {
   changes: Change[];
+  cursor: Count;
   refresh: Boolean;
 };
 export type Failure = {
   error: Fault;
-  id: ID;
+  id: FailureID;
   jsonrpc: RPC;
   method?: never;
   params?: never;
   result?: never;
 };
+export type FailureID = ID | Null;
 export type Fault = {
   code: Code;
   data: ErrorData;
@@ -233,8 +235,9 @@ export type JobReconcileResult = {
 };
 export type Key = string;
 export type Kind = "browser" | "neovim" | "vscode" | "cli";
+export type Null = null;
 export type Origin = string;
-export type Outcome = "stale_base" | "wrong_scope" | "unsupported_guard" | "identity_changed" | "approval_expired" | "capture_unknown" | "delivery_unknown" | "set_changed" | "field_unavailable" | "invalid_update" | "no_change" | "incompatible_major";
+export type Outcome = "stale_base" | "wrong_scope" | "unsupported_guard" | "identity_changed" | "approval_expired" | "capture_unknown" | "delivery_unknown" | "set_changed" | "field_unavailable" | "invalid_update" | "no_change" | "incompatible_major" | "parse_error" | "invalid_request" | "method_not_found" | "invalid_params" | "unsupported" | "job_not_found" | "internal_error";
 export type RPC = "2.0";
 export type Reason = "unavailable" | "version_mismatch";
 export type RecordID = string;

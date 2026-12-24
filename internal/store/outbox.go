@@ -1,6 +1,10 @@
 package store
 
-import "github.com/sainishwanth/NowSync/internal/domain"
+import (
+	"context"
+
+	"github.com/sainishwanth/NowSync/internal/domain"
+)
 
 type Event struct {
 	Sequence, JobID int64
@@ -15,7 +19,11 @@ type Page struct {
 
 // Resume returns all retained changes after cursor in one consistent read.
 func (s *Store) Resume(cursor int64) (Page, error) {
-	rows, err := s.db.Query("SELECT sequence,job_id,state,version FROM outbox ORDER BY sequence")
+	return s.ResumeContext(context.Background(), cursor)
+}
+
+func (s *Store) ResumeContext(ctx context.Context, cursor int64) (Page, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT sequence,job_id,state,version FROM outbox ORDER BY sequence")
 	if err != nil {
 		return Page{}, err
 	}

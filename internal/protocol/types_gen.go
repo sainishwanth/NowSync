@@ -131,13 +131,15 @@ type EventsResumeRequest struct {
 }
 type EventsResumeResult struct {
 	Changes []Change `json:"changes"`
+	Cursor  Count    `json:"cursor"`
 	Refresh Boolean  `json:"refresh"`
 }
 type Failure struct {
-	Error   Fault `json:"error"`
-	ID      ID    `json:"id"`
-	JSONRPC RPC   `json:"jsonrpc"`
+	Error   Fault     `json:"error"`
+	ID      FailureID `json:"id"`
+	JSONRPC RPC       `json:"jsonrpc"`
 }
+type FailureID = json.RawMessage
 type Fault struct {
 	Code    Code      `json:"code"`
 	Data    ErrorData `json:"data"`
@@ -210,6 +212,7 @@ type JobReconcileResult struct {
 }
 type Key = string
 type Kind = string
+type Null = json.RawMessage
 type Origin = string
 type Outcome = string
 type RPC = string

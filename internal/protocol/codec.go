@@ -77,6 +77,8 @@ func valid(n v1.Node, p jsontext.Value) bool {
 	case "integer":
 		var i int64
 		return p.Kind() == '0' && json.Unmarshal(p, &i) == nil && i >= *n.Minimum && i <= *n.Maximum
+	case "null":
+		return p.Kind() == 'n'
 	case "boolean":
 		return p.Kind() == 't' || p.Kind() == 'f'
 	default:
@@ -148,11 +150,55 @@ func otherMajor(p []byte) (any, error) {
 func DecodeReply(method string, p []byte) (any, error) {
 	op, ok := operations[method]
 	var fields map[string]jsontext.Value
-	if !ok || len(p) > MaxFrame || json.Unmarshal(p, &fields) != nil {
+	if len(p) > MaxFrame || json.Unmarshal(p, &fields) != nil {
 		return nil, ErrMessage
 	}
 	if fields["error"] != nil {
 		return decode("Failure", p, new(Failure))
 	}
+	if !ok {
+		return nil, ErrMessage
+	}
 	return decode(op.name+"Reply", p, op.reply())
+}
+
+// RequestError classifies a rejected frame without reflecting unvalidated IDs or payloads.
+// A nil failure denotes a notification.
+func RequestError(b []byte) *Failure {
+	r := &Failure{JSONRPC: "2.0", ID: ID("null")}
+	reject := func(code Code, outcome Outcome) *Failure {
+		r.Error = Fault{Code: code, Message: outcome, Data: ErrorData{Outcome: outcome}}
+		return r
+	}
+	if !jsontext.Value(b).IsValid() {
+		return reject(-32700, "parse_error")
+	}
+	var fields map[string]jsontext.Value
+	if json.Unmarshal(b, &fields) != nil {
+		return reject(-32600, "invalid_request")
+	}
+	if id := fields["id"]; id != nil {
+		if !valid(schema.Defs["ID"], id) {
+			return reject(-32600, "invalid_request")
+		}
+		r.ID = ID(id)
+	}
+	var method string
+	if !valid(schema.Defs["RPC"], fields["jsonrpc"]) || fields["method"].Kind() != '"' || json.Unmarshal(fields["method"], &method) != nil {
+		return reject(-32600, "invalid_request")
+	}
+	if fields["id"] == nil {
+		return nil
+	}
+	for k := range fields {
+		switch k {
+		case "id", "jsonrpc", "method", "params":
+		default:
+			return reject(-32600, "invalid_request")
+		}
+	}
+	if _, ok := operations[method]; !ok {
+		return reject(-32601, "method_not_found")
+	}
+	return reject(-32602, "invalid_params")
 }

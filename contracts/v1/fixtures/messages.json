@@ -1,5 +1,47 @@
 [
   {
+    "name": "parse_error",
+    "valid": true,
+    "replyTo": "job.inspect",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"refused\",\"data\":{\"outcome\":\"parse_error\"}}}"
+  },
+  {
+    "name": "invalid_request",
+    "valid": true,
+    "replyTo": "job.inspect",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32600,\"message\":\"refused\",\"data\":{\"outcome\":\"invalid_request\"}}}"
+  },
+  {
+    "name": "method_not_found",
+    "valid": true,
+    "replyTo": "job.inspect",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"refused\",\"data\":{\"outcome\":\"method_not_found\"}}}"
+  },
+  {
+    "name": "invalid_params",
+    "valid": true,
+    "replyTo": "job.inspect",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"refused\",\"data\":{\"outcome\":\"invalid_params\"}}}"
+  },
+  {
+    "name": "unsupported",
+    "valid": true,
+    "replyTo": "job.inspect",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32001,\"message\":\"refused\",\"data\":{\"outcome\":\"unsupported\"}}}"
+  },
+  {
+    "name": "job_not_found",
+    "valid": true,
+    "replyTo": "job.inspect",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32002,\"message\":\"refused\",\"data\":{\"outcome\":\"job_not_found\"}}}"
+  },
+  {
+    "name": "internal_error",
+    "valid": true,
+    "replyTo": "job.inspect",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32603,\"message\":\"refused\",\"data\":{\"outcome\":\"internal_error\"}}}"
+  },
+  {
     "name": "paired open",
     "valid": true,
     "replyTo": "",
@@ -237,6 +279,6 @@
     "name": "events.resume reply",
     "valid": true,
     "replyTo": "events.resume",
-    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"changes\":[],\"refresh\":true}}"
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"changes\":[],\"refresh\":true,\"cursor\":4}}"
   }
 ]

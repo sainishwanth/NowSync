@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 
@@ -201,3 +202,10 @@ func (s *Store) Recover() error {
 type LimitError struct{ Limit, Pending int64 }
 
 func (*LimitError) Error() string { return "pending snapshot byte limit exceeded" }
+
+// StatusContext avoids loading the snapshot for a metadata-only request.
+func (s *Store) StatusContext(ctx context.Context, id int64) (Status, error) {
+	var j Status
+	err := s.db.QueryRowContext(ctx, "SELECT id,state,version FROM jobs WHERE id=?", id).Scan(&j.ID, &j.State, &j.Version)
+	return j, err
+}
