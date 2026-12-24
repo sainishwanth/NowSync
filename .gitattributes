@@ -1,0 +1,4 @@
+# Generated files and wire fixtures are compared byte for byte, on Windows too.
+*.go text eol=lf
+*.json text eol=lf
+*.ts text eol=lf
