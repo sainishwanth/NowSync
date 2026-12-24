@@ -26,8 +26,6 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          # The module has no dependencies yet, so there is no go.sum to key a cache on.
-          cache: false
       - name: Check formatting
         if: runner.os == 'Linux'
         shell: bash

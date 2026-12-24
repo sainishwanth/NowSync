@@ -1,0 +1,1315 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Text": {
+      "type": "string"
+    },
+    "Key": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}$"
+    },
+    "Origin": {
+      "type": "string",
+      "pattern": "^https://[a-z0-9][a-z0-9-]{0,62}\\.service-now\\.com$"
+    },
+    "RecordID": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{32}$"
+    },
+    "Count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "Code": {
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647
+    },
+    "ID": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Key"
+        },
+        {
+          "$ref": "#/$defs/Code"
+        }
+      ]
+    },
+    "RPC": {
+      "type": "string",
+      "enum": [
+        "2.0"
+      ]
+    },
+    "Kind": {
+      "type": "string",
+      "enum": [
+        "browser",
+        "neovim",
+        "vscode",
+        "cli"
+      ]
+    },
+    "Editor": {
+      "type": "string",
+      "enum": [
+        "neovim",
+        "vscode"
+      ]
+    },
+    "Intent": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "manual",
+        "autosave"
+      ]
+    },
+    "Upgrade": {
+      "type": "string",
+      "enum": [
+        "client",
+        "server"
+      ]
+    },
+    "Reason": {
+      "type": "string",
+      "enum": [
+        "unavailable",
+        "version_mismatch"
+      ]
+    },
+    "Outcome": {
+      "type": "string",
+      "enum": [
+        "stale_base",
+        "wrong_scope",
+        "unsupported_guard",
+        "identity_changed",
+        "approval_expired",
+        "capture_unknown",
+        "delivery_unknown",
+        "set_changed",
+        "field_unavailable",
+        "invalid_update",
+        "no_change",
+        "incompatible_major"
+      ]
+    },
+    "State": {
+      "type": "string",
+      "enum": [
+        "staged",
+        "checking",
+        "awaiting_approval",
+        "ready",
+        "dispatching",
+        "verifying",
+        "verified",
+        "held",
+        "conflict",
+        "unknown",
+        "rejected"
+      ]
+    },
+    "Table": {
+      "type": "string",
+      "enum": [
+        "sys_script_include"
+      ]
+    },
+    "Field": {
+      "type": "string",
+      "enum": [
+        "script"
+      ]
+    },
+    "Capability": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/Key"
+        },
+        "version": {
+          "$ref": "#/$defs/Count"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "Disabled": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/Key"
+        },
+        "reason": {
+          "$ref": "#/$defs/Reason"
+        }
+      },
+      "required": [
+        "name",
+        "reason"
+      ],
+      "additionalProperties": true
+    },
+    "Change": {
+      "type": "object",
+      "properties": {
+        "cursor": {
+          "$ref": "#/$defs/Count"
+        },
+        "jobId": {
+          "$ref": "#/$defs/Key"
+        },
+        "state": {
+          "$ref": "#/$defs/State"
+        }
+      },
+      "required": [
+        "cursor",
+        "jobId",
+        "state"
+      ],
+      "additionalProperties": true
+    },
+    "Fault": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/Code"
+        },
+        "message": {
+          "$ref": "#/$defs/Text"
+        },
+        "data": {
+          "$ref": "#/$defs/ErrorData"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    "ErrorData": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "$ref": "#/$defs/Outcome"
+        },
+        "upgrade": {
+          "$ref": "#/$defs/Upgrade"
+        }
+      },
+      "required": [
+        "outcome"
+      ],
+      "additionalProperties": true
+    },
+    "Failure": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "$ref": "#/$defs/RPC"
+        },
+        "id": {
+          "$ref": "#/$defs/ID"
+        },
+        "error": {
+          "$ref": "#/$defs/Fault"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "error"
+      ],
+      "additionalProperties": true,
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "method",
+            "params",
+            "result"
+          ]
+        }
+      }
+    },
+    "SessionHelloMethod": {
+      "type": "string",
+      "enum": [
+        "session.hello"
+      ]
+    },
+    "SessionHelloParams": {
+      "type": "object",
+      "properties": {
+        "major": {
+          "$ref": "#/$defs/Count"
+        },
+        "minor": {
+          "$ref": "#/$defs/Count"
+        },
+        "clientId": {
+          "$ref": "#/$defs/Key"
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "workspace": {
+          "$ref": "#/$defs/Key"
+        },
+        "audience": {
+          "$ref": "#/$defs/Key"
+        },
+        "wanted": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Capability"
+          }
+        }
+      },
+      "required": [
+        "major",
+        "minor",
+        "clientId",
+        "kind",
+        "wanted"
+      ],
+      "additionalProperties": true
+    },
+    "SessionHelloResult": {
+      "type": "object",
+      "properties": {
+        "major": {
+          "$ref": "#/$defs/Count"
+        },
+        "minor": {
+          "$ref": "#/$defs/Count"
+        },
+        "enabled": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Capability"
+          }
+        },
+        "disabled": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Disabled"
+          }
+        }
+      },
+      "required": [
+        "major",
+        "minor",
+        "enabled",
+        "disabled"
+      ],
+      "additionalProperties": true
+    },
+    "SessionHelloRequest": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "$ref": "#/$defs/RPC"
+        },
+        "id": {
+          "$ref": "#/$defs/ID"
+        },
+        "method": {
+          "$ref": "#/$defs/SessionHelloMethod"
+        },
+        "params": {
+          "$ref": "#/$defs/SessionHelloParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ],
+      "additionalProperties": false
+    },
+    "SessionHelloReply": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "$ref": "#/$defs/RPC"
+        },
+        "id": {
+          "$ref": "#/$defs/ID"
+        },
+        "result": {
+          "$ref": "#/$defs/SessionHelloResult"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "additionalProperties": true,
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "method",
+            "params",
+            "error"
+          ]
+        }
+      }
+    },
+    "SessionDescribeMethod": {
+      "type": "string",
+      "enum": [
+        "session.describe"
+      ]
+    },
+    "SessionDescribeParams": {
+      "type": "object",
+      "properties": {
+        "clientId": {
+          "$ref": "#/$defs/Key"
+        }
+      },
+      "required": [
+        "clientId"
+      ],
+      "additionalProperties": false
+    },
+    "SessionDescribeResult": {
+      "type": "object",
+      "properties": {
+        "principal": {
+          "$ref": "#/$defs/Key"
+        },
+        "instance": {
+          "$ref": "#/$defs/Origin"
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Capability"
+          }
+        },
+        "policyReasons": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Key"
+          }
+        }
+      },
+      "required": [
+        "principal",
+        "instance",
+        "capabilities",
+        "policyReasons"
+      ],
+      "additionalProperties": true
+    },
+    "SessionDescribeRequest": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "$ref": "#/$defs/RPC"
+        },
+        "id": {
+          "$ref": "#/$defs/ID"
+        },
+        "method": {
+          "$ref": "#/$defs/SessionDescribeMethod"
+        },
+        "params": {
+          "$ref": "#/$defs/SessionDescribeParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ],
+      "additionalProperties": false
+    },
+    "SessionDescribeReply": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "$ref": "#/$defs/RPC"
+        },
+        "id": {
+          "$ref": "#/$defs/ID"
+        },
+        "result": {
+          "$ref": "#/$defs/SessionDescribeResult"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "additionalProperties": true,
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "method",
+            "params",
+            "error"
+          ]
+        }
+      }
+    },
+    "EditorRegisterMethod": {
+      "type": "string",
+      "enum": [
+        "editor.register"
+      ]
+    },
+    "EditorRegisterParams": {
+      "type": "object",
+      "properties": {
+        "workspace": {
+          "$ref": "#/$defs/Key"
+        },
+        "surface": {
+          "$ref": "#/$defs/Editor"
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Key"
+          }
+        }
+      },
+      "required": [
+        "workspace",
+        "surface",
+        "actions"
+      ],
+      "additionalProperties": false
+    },
+    "EditorRegisterResult": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "$ref": "#/$defs/Key"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/Text"
+        },
+        "cursor": {
+          "$ref": "#/$defs/Count"
+        }
+      },
+      "required": [
+        "sessionId",
+        "expiresAt",
+        "cursor"
+      ],
+      "additionalProperties": true
+    },
+    "EditorRegisterRequest": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "$ref": "#/$defs/RPC"
+        },
+        "id": {
+          "$ref": "#/$defs/ID"
+        },
+        "method": {
+          "$ref": "#/$defs/EditorRegisterMethod"
+        },
+        "params": {
+          "$ref": "#/$defs/EditorRegisterParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ],
+      "additionalProperties": false
+    },
+    "EditorRegisterReply": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "$ref": "#/$defs/RPC"
+        },
+        "id": {
+          "$ref": "#/$defs/ID"
+        },
+        "result": {
+          "$ref": "#/$defs/EditorRegisterResult"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "additionalProperties": true,
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "method",
+            "params",
+            "error"
+          ]
+        }
+      }
+    },
+    "FieldOpenMethod": {
+      "type": "string",
+      "enum": [
+        "field.open"
+      ]
+    },
+    "FieldOpenParams": {
+      "type": "object",
+      "properties": {
+        "connection": {
+          "$ref": "#/$defs/Key"
+        },
+        "table": {
+          "$ref": "#/$defs/Table"
+        },
+        "recordId": {
+          "$ref": "#/$defs/RecordID"
+        },
+        "field": {
+          "$ref": "#/$defs/Field"
+        },
+        "preferredEditor": {
+          "$ref": "#/$defs/Editor"
+        }
+      },
+      "required": [
+        "connection",
+        "table",
+        "recordId",
+        "field",
+        "preferredEditor"
+      ],
+      "additionalProperties": false
+    },
+    "FieldOpenResult": {
+      "type": "object",
+      "properties": {
+        "handle": {
+          "$ref": "#/$defs/Key"
+        },
+        "base": {
+          "$ref": "#/$defs/Key"
+        },
+        "openClaim": {
+          "$ref": "#/$defs/Key"
+        }
+      },
+      "required": [
+        "handle",
+        "base",
+        "openClaim"
+      ],
+      "additionalProperties": true
+    },
+    "FieldOpenRequest": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "$ref": "#/$defs/RPC"
+        },
+        "id": {
+          "$ref": "#/$defs/ID"
+        },
+        "method": {
+          "$ref": "#/$defs/FieldOpenMethod"
+        },
+        "params": {
+          "$ref": "#/$defs/FieldOpenParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ],
+      "additionalProperties": false
+    },
+    "FieldOpenReply": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "$ref": "#/$defs/RPC"
+        },
+        "id": {
+          "$ref": "#/$defs/ID"
+        },
+        "result": {
+          "$ref": "#/$defs/FieldOpenResult"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "additionalProperties": true,
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "method",
+            "params",
+            "error"
+          ]
+        }
+      }
+    },
+    "EditStageMethod": {
+      "type": "string",
+      "enum": [
+        "edit.stage"
+      ]
+    },
+    "EditStageParams": {
+      "type": "object",
+      "properties": {
+        "handle": {
+          "$ref": "#/$defs/Key"
+        },
+        "leaseEpoch": {
+          "$ref": "#/$defs/Count"
+        },
+        "base": {
+          "$ref": "#/$defs/Key"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/Text"
+        },
+        "intent": {
+          "$ref": "#/$defs/Intent"
+        },
+        "operationId": {
+          "$ref": "#/$defs/Key"
+        },
+        "fileId": {
+          "$ref": "#/$defs/Key"
+        },
+        "bufferRevision": {
+          "$ref": "#/$defs/Count"
+        }
+      },
+      "required": [
+        "handle",
+        "leaseEpoch",
+        "base",
+        "snapshot",
+        "intent",
+        "operationId"
+      ],
+      "additionalProperties": false
+    },
+    "EditStageResult": {
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "$ref": "#/$defs/Key"
+        }
+      },
+      "required": [
+        "jobId"
+      ],
+      "additionalProperties": true
+    },
+    "EditStageRequest": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "$ref": "#/$defs/RPC"
+        },
+        "id": {
+          "$ref": "#/$defs/ID"
+        },
+        "method": {
+          "$ref": "#/$defs/EditStageMethod"
+        },
+        "params": {
+          "$ref": "#/$defs/EditStageParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ],
+      "additionalProperties": false
+    },
+    "EditStageReply": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "$ref": "#/$defs/RPC"
+        },
+        "id": {
+          "$ref": "#/$defs/ID"
+        },
+        "result": {
+          "$ref": "#/$defs/EditStageResult"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "additionalProperties": true,
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "method",
+            "params",
+            "error"
+          ]
+        }
+      }
+    },
+    "EditReviewMethod": {
+      "type": "string",
+      "enum": [
+        "edit.review"
+      ]
+    },
+    "EditReviewParams": {
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "$ref": "#/$defs/Key"
+        }
+      },
+      "required": [
+        "jobId"
+      ],
+      "additionalProperties": false
+    },
+    "EditReviewResult": {
+      "type": "object",
+      "properties": {
+        "diff": {
+          "$ref": "#/$defs/Text"
+        },
+        "principal": {
+          "$ref": "#/$defs/Key"
+        },
+        "updateSet": {
+          "$ref": "#/$defs/Key"
+        },
+        "scope": {
+          "$ref": "#/$defs/Key"
+        },
+        "preconditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Key"
+          }
+        },
+        "reviewId": {
+          "$ref": "#/$defs/Key"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/Text"
+        }
+      },
+      "required": [
+        "diff",
+        "principal",
+        "updateSet",
+        "scope",
+        "preconditions",
+        "reviewId",
+        "expiresAt"
+      ],
+      "additionalProperties": true
+    },
+    "EditReviewRequest": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "$ref": "#/$defs/RPC"
+        },
+        "id": {
+          "$ref": "#/$defs/ID"
+        },
+        "method": {
+          "$ref": "#/$defs/EditReviewMethod"
+        },
+        "params": {
+          "$ref": "#/$defs/EditReviewParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ],
+      "additionalProperties": false
+    },
+    "EditReviewReply": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "$ref": "#/$defs/RPC"
+        },
+        "id": {
+          "$ref": "#/$defs/ID"
+        },
+        "result": {
+          "$ref": "#/$defs/EditReviewResult"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "additionalProperties": true,
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "method",
+            "params",
+            "error"
+          ]
+        }
+      }
+    },
+    "EditCommitMethod": {
+      "type": "string",
+      "enum": [
+        "edit.commit"
+      ]
+    },
+    "EditCommitParams": {
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "$ref": "#/$defs/Key"
+        },
+        "reviewId": {
+          "$ref": "#/$defs/Key"
+        }
+      },
+      "required": [
+        "jobId",
+        "reviewId"
+      ],
+      "additionalProperties": false
+    },
+    "EditCommitResult": {
+      "type": "object",
+      "properties": {
+        "receipt": {
+          "$ref": "#/$defs/Key"
+        }
+      },
+      "required": [
+        "receipt"
+      ],
+      "additionalProperties": true
+    },
+    "EditCommitRequest": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "$ref": "#/$defs/RPC"
+        },
+        "id": {
+          "$ref": "#/$defs/ID"
+        },
+        "method": {
+          "$ref": "#/$defs/EditCommitMethod"
+        },
+        "params": {
+          "$ref": "#/$defs/EditCommitParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ],
+      "additionalProperties": false
+    },
+    "EditCommitReply": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "$ref": "#/$defs/RPC"
+        },
+        "id": {
+          "$ref": "#/$defs/ID"
+        },
+        "result": {
+          "$ref": "#/$defs/EditCommitResult"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "additionalProperties": true,
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "method",
+            "params",
+            "error"
+          ]
+        }
+      }
+    },
+    "JobInspectMethod": {
+      "type": "string",
+      "enum": [
+        "job.inspect"
+      ]
+    },
+    "JobInspectParams": {
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "$ref": "#/$defs/Key"
+        }
+      },
+      "required": [
+        "jobId"
+      ],
+      "additionalProperties": false
+    },
+    "JobInspectResult": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/State"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Key"
+          }
+        }
+      },
+      "required": [
+        "state",
+        "evidence"
+      ],
+      "additionalProperties": true
+    },
+    "JobInspectRequest": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "$ref": "#/$defs/RPC"
+        },
+        "id": {
+          "$ref": "#/$defs/ID"
+        },
+        "method": {
+          "$ref": "#/$defs/JobInspectMethod"
+        },
+        "params": {
+          "$ref": "#/$defs/JobInspectParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ],
+      "additionalProperties": false
+    },
+    "JobInspectReply": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "$ref": "#/$defs/RPC"
+        },
+        "id": {
+          "$ref": "#/$defs/ID"
+        },
+        "result": {
+          "$ref": "#/$defs/JobInspectResult"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "additionalProperties": true,
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "method",
+            "params",
+            "error"
+          ]
+        }
+      }
+    },
+    "JobReconcileMethod": {
+      "type": "string",
+      "enum": [
+        "job.reconcile"
+      ]
+    },
+    "JobReconcileParams": {
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "$ref": "#/$defs/Key"
+        }
+      },
+      "required": [
+        "jobId"
+      ],
+      "additionalProperties": false
+    },
+    "JobReconcileResult": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/State"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Key"
+          }
+        }
+      },
+      "required": [
+        "state",
+        "evidence"
+      ],
+      "additionalProperties": true
+    },
+    "JobReconcileRequest": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "$ref": "#/$defs/RPC"
+        },
+        "id": {
+          "$ref": "#/$defs/ID"
+        },
+        "method": {
+          "$ref": "#/$defs/JobReconcileMethod"
+        },
+        "params": {
+          "$ref": "#/$defs/JobReconcileParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ],
+      "additionalProperties": false
+    },
+    "JobReconcileReply": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "$ref": "#/$defs/RPC"
+        },
+        "id": {
+          "$ref": "#/$defs/ID"
+        },
+        "result": {
+          "$ref": "#/$defs/JobReconcileResult"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "additionalProperties": true,
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "method",
+            "params",
+            "error"
+          ]
+        }
+      }
+    },
+    "EventsResumeMethod": {
+      "type": "string",
+      "enum": [
+        "events.resume"
+      ]
+    },
+    "EventsResumeParams": {
+      "type": "object",
+      "properties": {
+        "cursor": {
+          "$ref": "#/$defs/Count"
+        }
+      },
+      "required": [
+        "cursor"
+      ],
+      "additionalProperties": false
+    },
+    "EventsResumeResult": {
+      "type": "object",
+      "properties": {
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Change"
+          }
+        },
+        "refresh": {
+          "$ref": "#/$defs/Boolean"
+        }
+      },
+      "required": [
+        "changes",
+        "refresh"
+      ],
+      "additionalProperties": true
+    },
+    "EventsResumeRequest": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "$ref": "#/$defs/RPC"
+        },
+        "id": {
+          "$ref": "#/$defs/ID"
+        },
+        "method": {
+          "$ref": "#/$defs/EventsResumeMethod"
+        },
+        "params": {
+          "$ref": "#/$defs/EventsResumeParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ],
+      "additionalProperties": false
+    },
+    "EventsResumeReply": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "$ref": "#/$defs/RPC"
+        },
+        "id": {
+          "$ref": "#/$defs/ID"
+        },
+        "result": {
+          "$ref": "#/$defs/EventsResumeResult"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "additionalProperties": true,
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "method",
+            "params",
+            "error"
+          ]
+        }
+      }
+    },
+    "Boolean": {
+      "type": "boolean"
+    }
+  },
+  "anyOf": [
+    {
+      "$ref": "#/$defs/Failure"
+    },
+    {
+      "$ref": "#/$defs/SessionHelloRequest"
+    },
+    {
+      "$ref": "#/$defs/SessionHelloReply"
+    },
+    {
+      "$ref": "#/$defs/SessionDescribeRequest"
+    },
+    {
+      "$ref": "#/$defs/SessionDescribeReply"
+    },
+    {
+      "$ref": "#/$defs/EditorRegisterRequest"
+    },
+    {
+      "$ref": "#/$defs/EditorRegisterReply"
+    },
+    {
+      "$ref": "#/$defs/FieldOpenRequest"
+    },
+    {
+      "$ref": "#/$defs/FieldOpenReply"
+    },
+    {
+      "$ref": "#/$defs/EditStageRequest"
+    },
+    {
+      "$ref": "#/$defs/EditStageReply"
+    },
+    {
+      "$ref": "#/$defs/EditReviewRequest"
+    },
+    {
+      "$ref": "#/$defs/EditReviewReply"
+    },
+    {
+      "$ref": "#/$defs/EditCommitRequest"
+    },
+    {
+      "$ref": "#/$defs/EditCommitReply"
+    },
+    {
+      "$ref": "#/$defs/JobInspectRequest"
+    },
+    {
+      "$ref": "#/$defs/JobInspectReply"
+    },
+    {
+      "$ref": "#/$defs/JobReconcileRequest"
+    },
+    {
+      "$ref": "#/$defs/JobReconcileReply"
+    },
+    {
+      "$ref": "#/$defs/EventsResumeRequest"
+    },
+    {
+      "$ref": "#/$defs/EventsResumeReply"
+    }
+  ]
+}
