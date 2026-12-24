@@ -175,6 +175,21 @@ test('update: a lost reply after the PATCH is not described as a refusal',async(
   await refused(update(change),'instance_unavailable');
   assert.equal(remote.calls.filter(c=>String(c).startsWith('PATCH')).length,1);
 });
+test('update: a page change after the PATCH is not sent again',async()=>{
+  browser.tab(origin+'/');
+  remote.before=(path,method)=>{ if (method==='PATCH') for (const tab of browser.open) tab.document='moved'; };
+  await refused(update(change),'instance_unavailable');
+  assert.equal(remote.calls.filter(c=>String(c).startsWith('PATCH')).length,1);
+});
+test('update: another update set is refused before anything is sent',async()=>{
+  remote.tables.sys_user_preference.find(p=>p.name==='sys_update_set' && p.user===ids.user).value=ids.other;
+  await refused(update(change),'update_rejected');
+  assert.equal(remote.calls.some(c=>String(c).startsWith('PATCH')),false);
+});
+test('capture: a refused read is not an empty list',async()=>{
+  remote.denied.add('sys_update_xml');
+  await refused(capture({origin,table:'sys_script_include',recordId:ids.record,updateSetId:ids.set}),'instance_unavailable');
+});
 test('capture: the entries for this record in the reviewed update set',async()=>{
   remote.tables.sys_update_xml=[{sys_id:ids.other,update_set:ids.set,name:`sys_script_include_${ids.record}`,sys_mod_count:'3',sys_updated_on:'2026-01-02 03:04:05',sys_updated_by:'dev.example'}];
   const got=await capture({origin,table:'sys_script_include',recordId:ids.record,updateSetId:ids.set});

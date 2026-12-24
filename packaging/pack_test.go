@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -30,5 +31,14 @@ func TestZipContainsTheNamedFiles(t *testing.T) {
 	}
 	if !got["nowsync"] || !got["INSTALL.txt"] || len(got) != 2 {
 		t.Fatal(got)
+	}
+	var mode os.FileMode
+	for _, f := range r.File {
+		if f.Name == "nowsync" {
+			mode = f.Mode()
+		}
+	}
+	if runtime.GOOS != "windows" && mode&0111 == 0 {
+		t.Fatalf("program is not executable: %v", mode)
 	}
 }

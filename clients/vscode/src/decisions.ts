@@ -16,6 +16,10 @@ export function refreshAction(dirty: boolean, state: string): 'keep' | 'reload' 
   return state === 'updated' || state === 'created' ? 'reload' : 'keep';
 }
 
+export function reloadPath(path: string, dirty: boolean, state: string): string | undefined {
+  return refreshAction(dirty, state) === 'reload' ? path : undefined;
+}
+
 export function statusText(s: { connected: boolean; production: boolean; dirty: boolean; origin?: string }): string {
   if (!s.connected) return 'NowSync: not connected';
   const where = s.origin ?? 'connected';

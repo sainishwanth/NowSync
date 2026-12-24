@@ -52,11 +52,22 @@ func writeZip(out, dir string, names []string) error {
 	defer f.Close()
 	z := zip.NewWriter(f)
 	for _, name := range names {
-		b, err := os.ReadFile(filepath.Join(dir, name))
+		path := filepath.Join(dir, name)
+		info, err := os.Stat(path)
 		if err != nil {
 			return err
 		}
-		w, err := z.Create(name)
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		header, err := zip.FileInfoHeader(info)
+		if err != nil {
+			return err
+		}
+		header.Name = name
+		header.Method = zip.Deflate
+		w, err := z.CreateHeader(header)
 		if err != nil {
 			return err
 		}
