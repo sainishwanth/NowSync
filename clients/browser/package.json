@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "tsc --noEmit -p tsconfig.json && node --test tests/probe.test.mjs"
+    "build": "node build.mjs",
+    "test": "npm run build && node --test tests/*.test.mjs"
   },
   "devDependencies": {
     "@types/chrome": "0.3.10",
