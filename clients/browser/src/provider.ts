@@ -1,14 +1,14 @@
 // Reads through a signed-in tab. README.md lists every request.
-import type {FieldValue,Instance,ProviderReadParams,ProviderReadResult,Scope,UpdateSet,User} from '../../../contracts/v1/types.js';
+import type {FieldValue,Instance,ProviderCaptureParams,ProviderCaptureResult,ProviderReadParams,ProviderReadResult,ProviderUpdateParams,ProviderUpdateResult,Scope,UpdateSet,User} from '../../../contracts/v1/types.js';
 import {Refusal,isLabel,isRecordId,within} from './contract.js';
-import {get,type Reply} from './page.js';
+import {get,send,type Reply} from './page.js';
 
 const maxReply = 8 << 20; // the largest message to the service
 // The service waits 5 s for an identity and 20 s for a read. Answer before that.
 const identityTime = 4500, readTime = 18000, tabTime = 1000;
 
 type Row = Record<string,unknown>;
-type Fetch = (path:string) => Promise<Reply & {kind:'reply'}>;
+type Fetch = (path:string, body?:string) => Promise<Reply & {kind:'reply'}>;
 type Found = {row:Row} | {access:'missing'|'denied'};
 
 async function tabs(origin:string) {
@@ -26,14 +26,15 @@ async function currentDocument(tabId:number, origin:string) {
   } catch { return; }
 }
 
-async function request(tabId:number, documentId:string, origin:string, path:string, end:number): Promise<Reply & {kind:'reply'}> {
+async function request(tabId:number, documentId:string, origin:string, path:string, end:number, body?:string): Promise<Reply & {kind:'reply'}> {
   const left = end - Date.now();
   if (left <= 0) throw new Refusal('timeout');
   let reply:Reply|null|undefined;
   try {
-    const [injection] = await within(left + 200, chrome.scripting.executeScript(
-      {target:{tabId, documentIds:[documentId]}, world:'MAIN', injectImmediately:true, func:get, args:[origin, path, maxReply, left]}),
-      () => { throw new Refusal('timeout'); });
+    const script = body === undefined
+      ? chrome.scripting.executeScript({target:{tabId, documentIds:[documentId]}, world:'MAIN', injectImmediately:true, func:get, args:[origin, path, maxReply, left]})
+      : chrome.scripting.executeScript({target:{tabId, documentIds:[documentId]}, world:'MAIN', injectImmediately:true, func:send, args:[origin, path, body, maxReply, left]});
+    const [injection] = await within(left + 200, script, () => { throw new Refusal('timeout'); });
     reply = injection?.result;
   } catch (e) {
     throw e instanceof Refusal ? e : new Refusal('tab_unavailable');
@@ -64,7 +65,7 @@ async function inTab<T>(origin:string, time:number, work:(fetch:Fetch) => Promis
       const documentId = await currentDocument(tab.id!, origin);
       if (!documentId) continue;
       try {
-        return await work(path => request(tab.id!, documentId, origin, path, end));
+        return await work((path, body) => request(tab.id!, documentId, origin, path, end, body));
       } catch (e) {
         if (!(e instanceof Refusal) || e.outcome !== 'not_signed_in' && e.outcome !== 'tab_unavailable') throw e;
         if (e.outcome === 'not_signed_in') problem = e;
@@ -186,5 +187,47 @@ export async function read({origin,table:name,recordId,fields}:ProviderReadParam
       ...(isLabel(row.sys_updated_by) && {updatedBy:row.sys_updated_by}),
       ...((scope === 'global' || isRecordId(scope)) && isLabel(scopeName) && {scope:{id:scope, name:scopeName}}),
       fields:values};
+  });
+}
+
+const stamp = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/;
+const counted = (v:unknown) => typeof v === 'string' && /^[0-9]{1,10}$/.test(v) ? v : undefined;
+
+// update sends one PATCH and never repeats it. A failure before that request is a refusal.
+// A failure afterwards is unknown, because the instance may already have saved.
+export async function update(p:ProviderUpdateParams): Promise<ProviderUpdateResult> {
+  return inTab(p.origin, readTime, async fetch => {
+    const user = await signedIn(fetch);
+    const got = await record(fetch, p.table, p.recordId, 'sys_id,sys_mod_count,sys_scope');
+    if (user.id !== p.userId || !('row' in got) || got.row.sys_mod_count !== p.revision || got.row.sys_scope !== p.scopeId) throw new Refusal('update_rejected');
+    let body:string;
+    try { body = JSON.stringify({[p.field]:p.text}); }
+    catch { throw new Refusal('update_rejected'); }
+    const reply = await fetch(`/api/now/table/${p.table}/${p.recordId}`, body);
+    let answer:any;
+    try { answer = JSON.parse(reply.body); } catch { throw new Refusal('instance_unavailable'); }
+    const row = answer?.result;
+    const revision = counted(row?.sys_mod_count);
+    const updatedOn = typeof row?.sys_updated_on === 'string' ? row.sys_updated_on : '';
+    const updatedBy = typeof row?.sys_updated_by === 'string' ? row.sys_updated_by : '';
+    if (reply.status !== 200 || row?.sys_id !== p.recordId || !revision || !stamp.test(updatedOn) || !isLabel(updatedBy)) throw new Refusal('instance_unavailable');
+    return {origin:p.origin, table:p.table, recordId:p.recordId, revision, updatedOn, updatedBy};
+  });
+}
+
+// capture lists the update-set entries for this record. It does not decide whether one of them is ours.
+export async function capture(p:ProviderCaptureParams): Promise<ProviderCaptureResult> {
+  return inTab(p.origin, readTime, async fetch => {
+    const rows = await list(fetch, 'sys_update_xml', `update_set=${p.updateSetId}^name=${p.table}_${p.recordId}`, 'sys_id,update_set,sys_mod_count,sys_updated_on,sys_updated_by', 20);
+    if (rows.length === 20) throw new Refusal('instance_unavailable');
+    const entries = rows.map(row => {
+      const id = typeof row.sys_id === 'string' ? row.sys_id : '';
+      const updatedOn = typeof row.sys_updated_on === 'string' ? row.sys_updated_on : '';
+      const updatedBy = typeof row.sys_updated_by === 'string' ? row.sys_updated_by : '';
+      const revision = counted(row.sys_mod_count);
+      if (row.update_set !== p.updateSetId || !isRecordId(id) || !revision || !stamp.test(updatedOn) || !isLabel(updatedBy)) throw new Refusal('instance_unavailable');
+      return {id, updateSetId:p.updateSetId, revision, updatedOn, updatedBy};
+    });
+    return {origin:p.origin, table:p.table, recordId:p.recordId, entries};
   });
 }

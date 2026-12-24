@@ -1,6 +1,6 @@
 import {beforeEach,test} from 'node:test';
 import assert from 'node:assert/strict';
-import {identity,read} from '../dist/provider.js';
+import {capture,identity,read,update} from '../dist/provider.js';
 import {Chrome} from './chrome.mjs';
 import {Instance,ids,origin} from './instance.mjs';
 let remote, browser;
@@ -157,4 +157,27 @@ test('a page cannot bypass the response byte limit',async()=>{
   browser.scripting.executeScript=async i=>i.args?[{result:{kind:'reply',status:200,type:'application/json',
     body:' '.repeat(8<<20)+'{}'}}]:[{documentId:'d1',result:origin}];
   await refused(identity(origin),'too_large');
+});
+const change={origin,table:'sys_script_include',recordId:ids.record,field:'script',text:'next\r\n',revision:'7',userId:ids.user,scopeId:ids.scope,updateSetId:ids.set,operationId:'op'};
+test('update: one PATCH when the revision still matches, and no second try',async()=>{
+  assert.deepEqual(await update(change),{origin,table:'sys_script_include',recordId:ids.record,revision:'8',updatedOn:'2026-01-02 03:05:06',updatedBy:'dev.example'});
+  const patches=remote.calls.filter(c=>String(c).startsWith('PATCH'));
+  assert.deepEqual(patches,[`PATCH /api/now/table/sys_script_include/${ids.record} ${JSON.stringify({script:'next\r\n'})}`]);
+  assert.equal(remote.record.script,'next\r\n');
+});
+test('update: a different revision or user is refused before anything is sent',async()=>{
+  await refused(update({...change,revision:'6'}),'update_rejected');
+  await refused(update({...change,userId:ids.other}),'update_rejected');
+  assert.equal(remote.calls.some(c=>String(c).startsWith('PATCH')),false);
+});
+test('update: a lost reply after the PATCH is not described as a refusal',async()=>{
+  remote.before=(path,method)=>method==='PATCH'?{status:500,type:'text/plain',body:'no'}:undefined;
+  await refused(update(change),'instance_unavailable');
+  assert.equal(remote.calls.filter(c=>String(c).startsWith('PATCH')).length,1);
+});
+test('capture: the entries for this record in the reviewed update set',async()=>{
+  remote.tables.sys_update_xml=[{sys_id:ids.other,update_set:ids.set,name:`sys_script_include_${ids.record}`,sys_mod_count:'3',sys_updated_on:'2026-01-02 03:04:05',sys_updated_by:'dev.example'}];
+  const got=await capture({origin,table:'sys_script_include',recordId:ids.record,updateSetId:ids.set});
+  assert.deepEqual(got.entries,[{id:ids.other,updateSetId:ids.set,revision:'3',updatedOn:'2026-01-02 03:04:05',updatedBy:'dev.example'}]);
+  assert.ok(remote.calls.some(c=>decodeURIComponent(c).includes(`name=sys_script_include_${ids.record}`)));
 });

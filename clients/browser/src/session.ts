@@ -14,6 +14,12 @@ const requests:Record<string,(params:any) => boolean> = {
   'provider.identity': p => only(p, 'origin') && isOrigin(p.origin),
   'provider.read': p => only(p, 'origin', 'table', 'recordId', 'fields') && isOrigin(p.origin) && isName(p.table) && isRecordId(p.recordId)
     && Array.isArray(p.fields) && p.fields.length > 0 && p.fields.every(isName) && new Set(p.fields).size === p.fields.length,
+  'provider.update': p => only(p, 'origin', 'table', 'recordId', 'field', 'text', 'revision', 'userId', 'scopeId', 'updateSetId', 'operationId')
+    && isOrigin(p.origin) && isName(p.table) && isRecordId(p.recordId) && isName(p.field) && typeof p.text === 'string'
+    && /^[0-9]{1,10}$/.test(p.revision) && isRecordId(p.userId) && (p.scopeId === 'global' || isRecordId(p.scopeId))
+    && isRecordId(p.updateSetId) && /^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}$/.test(p.operationId),
+  'provider.capture': p => only(p, 'origin', 'table', 'recordId', 'updateSetId')
+    && isOrigin(p.origin) && isName(p.table) && isRecordId(p.recordId) && isRecordId(p.updateSetId),
 };
 
 function check(message:any) {

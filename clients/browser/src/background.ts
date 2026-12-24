@@ -1,10 +1,10 @@
 import type {Instance,SessionHelloParams,SessionHelloResult,FieldOpenParams,FieldOpenResult} from '../../../contracts/v1/types.js';
 import {isOrigin,isRecordId,outcomeOf,Refusal,supported,supports,within} from './contract.js';
 import {look,type Look} from './page.js';
-import {identity,read} from './provider.js';
+import {capture,identity,read,update} from './provider.js';
 import {Session} from './session.js';
 
-const wanted = ['provider.register','provider.read','provider.identity','field.open'].map(name => ({name,version:1}));
+const wanted = ['provider.register','provider.read','provider.identity','provider.update','provider.capture','field.open'].map(name => ({name,version:1}));
 const permission = (origin:string) => ({origins:[origin+'/*']});
 
 async function inspect(tabId:number, origin:string):Promise<Look> {
@@ -99,6 +99,14 @@ export function start() {
       const instance = await identity(p.origin);
       void register(instance).catch(()=>{});
       return instance;
+    }
+    if (method === 'provider.update') {
+      if (!supports(p.table, p.field)) throw new Refusal('unsupported_field');
+      return update(p);
+    }
+    if (method === 'provider.capture') {
+      if (!supports(p.table, 'script')) throw new Refusal('unsupported_field');
+      return capture(p);
     }
     if (!p.fields.every((field:string)=>supports(p.table,field))) throw new Refusal('unsupported_field');
     const value = await read(p);
