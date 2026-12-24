@@ -88,3 +88,7 @@ test('serialized probe needs no module scope',async()=>{
   page(undefined,()=>Response.json(body));assert.equal((await isolated(host)).kind,kind);
  }
 });
+test('preview also enforces the response limit before parsing JSON',async()=>{
+ page(undefined,()=>Response.json({result:{...saved,script:'x'.repeat(8<<20)}}));
+ assert.equal((await probe(host)).kind,'large');
+});

@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {origin,ids} from './instance.mjs';
+import {opened} from './service.mjs';
+
+test('popup connects only this origin, shows context, opens a saved version and explains missing host',async()=>{
+  const elements={}, messages=[];
+  globalThis.document={getElementById:id=>elements[id]??={focus(){}}};
+  const tab={id:1,url:origin+'/sys_script_include.do?sys_id='+ids.record};
+  const state={origin,connected:false,look:{record:{table:'sys_script_include',id:ids.record},unsaved:true}};
+  let permission;
+  globalThis.chrome={
+    tabs:{query:async()=>[tab]},scripting:{executeScript:async()=>[]},
+    permissions:{request:async p=>{permission=p;return true}},
+    runtime:{id:'fkkjlbnipecgbggiglbjmjhidjjemmgp',sendMessage:async m=>{
+      messages.push(m);
+      if(m.do==='connect') Object.assign(state,{connected:true,host:'ready',instance:{user:{name:'Dev Example'},scope:{name:'Global'},updateSet:{name:'Work'}}});
+      return m.do==='open'?{result:opened}:state;
+    }}
+  };
+  await import('../dist/popup.js');
+  await new Promise(setImmediate);
+  assert.equal(elements.connect?.textContent,'Connect');
+  await elements.connect.onclick();
+  assert.deepEqual(permission,{origins:[origin+'/*']});
+  assert.match(elements.context.textContent,/Dev Example.*Global.*Work/);
+  assert.match(elements.draft.textContent,/saved version/i);
+  document.getElementById('editor').value='neovim';
+  await elements.open.onclick();
+  assert.equal(messages.at(-1).editor,'neovim');
+  assert.match(elements.feedback.textContent,/Neovim/);
+  state.host='missing';
+  await elements.refresh.onclick();
+  assert.equal(elements.install.hidden,false);
+  assert.ok(elements.command.textContent.endsWith(chrome.runtime.id));
+});
