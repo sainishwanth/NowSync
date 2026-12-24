@@ -1,0 +1,160 @@
+import {beforeEach,test} from 'node:test';
+import assert from 'node:assert/strict';
+import {identity,read} from '../dist/provider.js';
+import {Chrome} from './chrome.mjs';
+import {Instance,ids,origin} from './instance.mjs';
+let remote, browser;
+beforeEach(()=>{remote=new Instance();browser=globalThis.chrome=new Chrome(remote);browser.tab('/now/nav/ui/home')});
+const ask={origin,table:'sys_script_include',recordId:ids.record,fields:['script']};
+const refused=async(promise,outcome)=>assert.rejects(promise,e=>{
+  assert.equal(e.outcome,outcome);assert.equal(e.message,outcome);return true;
+});
+const html={status:200,type:'text/html;charset=UTF-8',body:'<html>secret login'};
+
+test('identity: user, session scope, update set and production hint',async()=>{
+  assert.deepEqual(await identity(origin),{origin,user:{id:ids.user,name:'Dev Example'},scope:{id:ids.scope,name:'Acme App'},
+    updateSet:{id:ids.set,name:'Greeting work',state:'in progress'},production:false});
+  const api='/api/now/table/', raw='&sysparm_display_value=false&sysparm_exclude_reference_link=true';
+  assert.deepEqual(remote.calls.map(decodeURIComponent).toSorted(),[
+    api+'sys_properties?sysparm_query=name=glide.installation.production&sysparm_limit=2&sysparm_fields=value'+raw,
+    api+'sys_scope/'+ids.scope+'?sysparm_fields=sys_id,name'+raw,
+    api+'sys_update_set/'+ids.set+'?sysparm_fields=sys_id,name,state'+raw,
+    api+'sys_user?sysparm_query=sys_id=javascript:gs.getUserID()&sysparm_limit=2&sysparm_fields=sys_id,name,user_name'+raw,
+    api+`sys_user_preference?sysparm_query=user=${ids.user}^nameINsys_update_set,apps.current_app&sysparm_limit=10&sysparm_fields=name,value`+raw,
+  ]);
+});
+test('identity: the global scope needs no lookup',async()=>{
+  remote.tables.sys_user_preference[1].value='global';
+  assert.deepEqual((await identity(origin)).scope,{id:'global',name:'Global'});
+  assert.ok(!remote.calls.some(c=>c.includes('/sys_scope/')));
+});
+for (const [name,change] of [
+  ['no preferences',()=>{remote.tables.sys_user_preference=[]}],
+  ['preferences refused',()=>remote.denied.add('sys_user_preference')],
+  ['records gone',()=>{remote.tables.sys_update_set=[];remote.tables.sys_scope=[]}],
+  ['names hidden',()=>{remote.hidden.add('sys_update_set.name');remote.hidden.add('sys_scope.name')}],
+  ['not a sys_id',()=>{for (const p of remote.tables.sys_user_preference) p.value='../x'}],
+  ['two different values',()=>remote.tables.sys_user_preference.push(...['sys_update_set','apps.current_app'].map(name=>({name,value:ids.other,user:ids.user})))],
+]) test('identity: unknown context is left out: '+name,async()=>{
+  change();
+  assert.deepEqual(await identity(origin),{origin,user:{id:ids.user,name:'Dev Example'},production:false});
+});
+test('identity: a user without a readable name keeps the login name, then the ID',async()=>{
+  remote.hidden.add('sys_user.name');
+  assert.equal((await identity(origin)).user.name,'dev.example');
+  remote.user.user_name='bad\u202ename';
+  assert.equal((await identity(origin)).user.name,ids.user);
+});
+for (const [host,property,production] of [
+  ['acmedev','true',true],['acme','false',false],['acmedev',undefined,false],['dev12345',undefined,false],['acme-test2',undefined,false],
+  ['acmeuat',undefined,false],['acme',undefined,true],['contest',undefined,true],['devices',undefined,true],['acmedev','maybe',false],
+]) test(`identity: production is ${production} for ${host} with property ${property}`,async()=>{
+  const at=`https://${host}.service-now.com`;
+  browser.tab(at+'/');
+  remote.tables.sys_properties=property?[{name:'glide.installation.production',value:property}]:[];
+  assert.equal((await identity(at)).production,production);
+});
+test('identity: another domain works and counts as production unless the property denies it',async()=>{
+  const at='https://dev.acme.example';
+  browser.tab(at+'/');
+  assert.equal((await identity(at)).production,false);
+  remote.tables.sys_properties=[];
+  assert.equal((await identity(at)).production,true);
+});
+for (const [name,reply] of [['401',undefined],['a login page',html],['a redirect',{redirect:true}]])
+  test('not signed in: '+name,async()=>{
+    if (reply) remote.before=()=>reply; else remote.signedIn=false;
+    await refused(identity(origin),'not_signed_in');
+    await refused(read(ask),'not_signed_in');
+  });
+test('the user must be certain',async()=>{
+  const many=JSON.stringify({result:[{sys_id:ids.user,name:'A'},{sys_id:ids.other,name:'B'}]});
+  for (const body of [many,'{"result":[]}','{"result":[{"name":"A"}]}','{"result":{}}','null','no json']) {
+    remote.before=path=>path.includes('/sys_user?')?{status:200,type:'application/json',body}:undefined;
+    await refused(identity(origin),'instance_unavailable');
+  }
+});
+
+test('read: the exact stored text with its evidence',async()=>{
+  assert.deepEqual(await read(ask),{origin,table:'sys_script_include',recordId:ids.record,userId:ids.user,name:'Greeting',revision:'7',
+    updatedOn:'2026-01-02 03:04:05',updatedBy:'dev.example',scope:{id:ids.scope,name:'x_acme_app'},
+    fields:[{field:'script',access:'present',text:'// saved\r\nvar λ = "<b>";'}]});
+  // The user is read before and after the record.
+  assert.deepEqual(remote.calls.map(c=>new URL(c,origin).pathname.split('/')[4]),['sys_user','sys_script_include','sys_user']);
+  assert.equal(decodeURIComponent(remote.calls[1]),'/api/now/table/sys_script_include/'+ids.record+
+    '?sysparm_fields=sys_id,name,script,sys_scope,sys_scope.scope,sys_mod_count,sys_updated_on,sys_updated_by&sysparm_display_value=false&sysparm_exclude_reference_link=true');
+});
+test('read: an empty script is present',async()=>{
+  remote.record.script='';
+  assert.deepEqual((await read(ask)).fields,[{field:'script',access:'present',text:''}]);
+});
+test('read: missing, hidden and denied differ',async()=>{
+  const access=async()=>(await read(ask)).fields;
+  remote.hidden.add('sys_script_include.script');
+  assert.deepEqual(await access(),[{field:'script',access:'hidden'}]);
+  remote.denied.add('sys_script_include');
+  assert.deepEqual(await access(),[{field:'script',access:'denied'}]);
+  remote.denied.clear();remote.tables.sys_script_include=[];
+  assert.deepEqual(await access(),[{field:'script',access:'missing'}]);
+  // Some releases answer 200 with the error.
+  remote.before=path=>path.includes('/sys_script_include/')?{status:200,type:'application/json',body:'{"error":{"message":"No Record found"},"status":"failure"}'}:undefined;
+  assert.deepEqual(await access(),[{field:'script',access:'missing'}]);
+});
+test('read: optional evidence that is unreadable or malformed is left out',async()=>{
+  Object.assign(remote.record,{name:'',sys_updated_on:'yesterday',sys_updated_by:'a\nb','sys_scope.scope':''});
+  assert.deepEqual(Object.keys(await read(ask)).toSorted(),['fields','origin','recordId','revision','table','userId']);
+});
+for (const [name,result] of [
+  ['another record',{sys_id:ids.other,script:'secret',sys_mod_count:'7'}],['no revision',{sys_id:ids.record,script:'secret'}],
+  ['a revision that is no number',{sys_id:ids.record,script:'secret',sys_mod_count:'x'}],['no text',{sys_id:ids.record,script:{value:'secret'},sys_mod_count:'7'}],
+  ['a list',[{sys_id:ids.record,script:'secret',sys_mod_count:'7'}]],['text that is not Unicode',{sys_id:ids.record,script:'\ud800',sys_mod_count:'7'}],
+]) test('read: refuses '+name,async()=>{
+  remote.before=path=>path.includes('/sys_script_include/')?{status:200,type:'application/json',body:JSON.stringify({result})}:undefined;
+  await refused(read(ask),'instance_unavailable');
+});
+test('read: server errors',async()=>{
+  for (const reply of [{status:500,type:'application/json',body:'{"error":{"message":"secret"}}'},{status:429,type:'text/plain',body:'secret'},{status:503,type:'text/html',body:'secret'},{status:404,type:'text/html',body:'secret'}]) {
+    remote.before=path=>path.includes('/sys_script_include/')?reply:undefined;
+    await refused(read(ask),'instance_unavailable');
+  }
+});
+test('read: too large',async()=>{
+  remote.record.script='x'.repeat(8<<20);
+  await refused(read(ask),'too_large');
+});
+test('read: the user changed meanwhile',async()=>{
+  remote.before=path=>{if (path.includes('/sys_script_include/')) remote.user={sys_id:ids.other,name:'Other'}};
+  await refused(read(ask),'identity_changed');
+});
+
+test('no usable tab',async()=>{
+  browser.open=[];
+  await refused(read(ask),'tab_unavailable');
+  browser.tab('/',{discarded:true});browser.tab('/',{frozen:true});browser.tab('https://example.net/');
+  await refused(read(ask),'tab_unavailable');
+  assert.equal(remote.calls.length,0);
+});
+test('a tab that does not react is skipped',async()=>{
+  browser.open=[];
+  browser.tab('/',{hung:true,active:true});browser.tab('/now/workspace');
+  assert.equal((await read(ask)).userId,ids.user);
+});
+test('a tab with an old session is skipped when another one is signed in',async()=>{
+  browser.open=[];
+  browser.tab('/',{g_ck:'old',active:true});browser.tab('/now/workspace');
+  assert.equal((await read(ask)).userId,ids.user);
+});
+test('navigation during the read starts it again in the new page',async()=>{
+  let moved=false;
+  remote.before=path=>{if (!moved && path.includes('/sys_script_include/')) {moved=true;browser.open[0].document='next'}};
+  assert.equal((await read(ask)).fields[0].access,'present');
+});
+test('a reply that the page changed is not trusted',async()=>{
+  browser.scripting.executeScript=async i=>i.args?[{documentId:'d1',result:{kind:'reply',status:'200',type:null,body:{}}}]:[{documentId:'d1',result:origin}];
+  await refused(read(ask),'instance_unavailable');
+});
+test('a page cannot bypass the response byte limit',async()=>{
+  browser.scripting.executeScript=async i=>i.args?[{result:{kind:'reply',status:200,type:'application/json',
+    body:' '.repeat(8<<20)+'{}'}}]:[{documentId:'d1',result:origin}];
+  await refused(identity(origin),'too_large');
+});
