@@ -20,6 +20,10 @@ const requests:Record<string,(params:any) => boolean> = {
     && isRecordId(p.updateSetId) && /^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}$/.test(p.operationId),
   'provider.capture': p => only(p, 'origin', 'table', 'recordId', 'updateSetId')
     && isOrigin(p.origin) && isName(p.table) && isRecordId(p.recordId) && isRecordId(p.updateSetId),
+  'provider.scope': p => only(p, 'origin', 'scope') && isOrigin(p.origin) && typeof p.scope === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,99}$/.test(p.scope),
+  'provider.list': p => only(p, 'origin', 'table', 'scopeId', 'offset', 'limit') && isOrigin(p.origin) && isName(p.table)
+    && (p.scopeId === 'global' || isRecordId(p.scopeId)) && Number.isInteger(p.offset) && p.offset >= 0
+    && Number.isInteger(p.limit) && p.limit > 0 && p.limit <= 1000,
 };
 
 function check(message:any) {

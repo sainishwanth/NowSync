@@ -68,6 +68,16 @@ func (c *Client) Compare(ctx context.Context, q p.FieldCompareParams) (p.FieldCo
 	return r.(*p.FieldCompareReply).Result, nil
 }
 
+// ListScope names the supported fields of one scope. The service reads the names in
+// pages, each with its own deadline.
+func (c *Client) ListScope(ctx context.Context, q p.ScopeListParams) (p.ScopeListResult, error) {
+	r, e := c.call(ctx, "scope.list", q, 10*time.Minute)
+	if e != nil {
+		return p.ScopeListResult{}, e
+	}
+	return r.(*p.ScopeListReply).Result, nil
+}
+
 func (c *Client) Inspect(ctx context.Context) (p.ServiceInspectResult, error) {
 	r, e := c.call(ctx, "service.inspect", p.ServiceInspectParams{}, slow)
 	if e != nil {

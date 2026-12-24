@@ -59,6 +59,16 @@ func (a app) open(ctx context.Context, c *client.Client) int {
 // absolute makes a file independent of the service's working directory.
 func (a app) absolute() (string, error) { return filepath.Abs(a.args[0]) }
 
+func keptBecause(cause *string) string {
+	if cause != nil && *cause == "unsaved" {
+		return "an editor has unsaved edits"
+	}
+	if cause != nil && *cause == "no_answer" {
+		return "an editor did not say whether it has unsaved edits"
+	}
+	return "the file has local edits"
+}
+
 func (a app) refresh(ctx context.Context, c *client.Client) int {
 	file, e := a.absolute()
 	if e != nil {
@@ -71,12 +81,7 @@ func (a app) refresh(ctx context.Context, c *client.Client) int {
 	if got.State != "local_changes" {
 		return a.print(got, fmt.Sprintf("%s: %s (revision %s)", got.State, got.Path, got.Revision))
 	}
-	why := "the file has local edits"
-	if got.Cause != nil && *got.Cause == "unsaved" {
-		why = "an editor has unsaved edits"
-	} else if got.Cause != nil && *got.Cause == "no_answer" {
-		why = "an editor did not say whether it has unsaved edits"
-	}
+	why := keptBecause(got.Cause)
 	server := "The server version has not changed."
 	if got.RemoteChanged {
 		server = "The server has a newer version; compare with: nowsync diff"

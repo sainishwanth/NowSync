@@ -36,6 +36,8 @@ const (
 	NotInWorkspace       Outcome = "not_in_workspace"
 	FileUnavailable      Outcome = "file_unavailable"
 	InvalidConfig        Outcome = "invalid_config"
+	ScopeNotFound        Outcome = "scope_not_found"
+	ProviderOutdated     Outcome = "provider_outdated"
 )
 
 type Access uint8

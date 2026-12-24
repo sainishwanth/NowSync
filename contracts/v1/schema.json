@@ -131,7 +131,9 @@
         "queue_full",
         "no_conflict",
         "unsaved_edits",
-        "history_not_found"
+        "history_not_found",
+        "scope_not_found",
+        "provider_outdated"
       ]
     },
     "State": {
@@ -165,7 +167,32 @@
     "Revision": {"type": "string", "pattern": "^[0-9]{1,10}$"},
     "Stamp": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$"},
     "ScopeID": {"type": "string", "pattern": "^(global|[a-f0-9]{32})$"},
+    "ScopeName": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,99}$"},
     "Access": {"type": "string", "enum": ["present", "missing", "hidden", "denied"]},
+    "TableCount": {
+      "type": "object",
+      "properties": {"table": {"$ref": "#/$defs/Table"}, "count": {"$ref": "#/$defs/Count"}},
+      "required": ["table", "count"],
+      "additionalProperties": true
+    },
+    "RecordName": {
+      "type": "object",
+      "properties": {"id": {"$ref": "#/$defs/RecordID"}, "name": {"$ref": "#/$defs/Label"}},
+      "required": ["id"],
+      "additionalProperties": true
+    },
+    "ScopeField": {
+      "type": "object",
+      "properties": {"table": {"$ref": "#/$defs/Table"}, "recordId": {"$ref": "#/$defs/RecordID"}, "field": {"$ref": "#/$defs/Field"}, "name": {"$ref": "#/$defs/Label"}},
+      "required": ["table", "recordId", "field"],
+      "additionalProperties": true
+    },
+    "ScopeProblem": {
+      "type": "object",
+      "properties": {"table": {"$ref": "#/$defs/Table"}, "outcome": {"$ref": "#/$defs/Outcome"}, "access": {"$ref": "#/$defs/Access"}},
+      "required": ["table", "outcome"],
+      "additionalProperties": true
+    },
     "EditorChoice": {"type": "string", "enum": ["neovim", "vscode", "ask", "none"]},
     "Route": {"type": "string", "enum": ["delivered", "launched", "choose", "none", "not_configured", "not_found", "no_answer"]},
     "FileState": {"type": "string", "enum": ["created", "updated", "unchanged", "local_changes"]},
@@ -1533,6 +1560,109 @@
       "additionalProperties": true,
       "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
     },
+    "ProviderScopeMethod": {"type": "string", "enum": ["provider.scope"]},
+    "ProviderScopeParams": {
+      "type": "object",
+      "properties": {"origin": {"$ref": "#/$defs/Origin"}, "scope": {"$ref": "#/$defs/ScopeName"}},
+      "required": ["origin", "scope"],
+      "additionalProperties": false
+    },
+    "ProviderScopeResult": {
+      "type": "object",
+      "properties": {
+        "origin": {"$ref": "#/$defs/Origin"},
+        "userId": {"$ref": "#/$defs/RecordID"},
+        "access": {"$ref": "#/$defs/Access"},
+        "scope": {"$ref": "#/$defs/Scope"},
+        "tables": {"type": "array", "items": {"$ref": "#/$defs/TableCount"}}
+      },
+      "required": ["origin", "userId", "access", "tables"],
+      "additionalProperties": true
+    },
+    "ProviderScopeRequest": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "method": {"$ref": "#/$defs/ProviderScopeMethod"}, "params": {"$ref": "#/$defs/ProviderScopeParams"}},
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+    "ProviderScopeReply": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "result": {"$ref": "#/$defs/ProviderScopeResult"}},
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": true,
+      "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
+    },
+    "ProviderListMethod": {"type": "string", "enum": ["provider.list"]},
+    "ProviderListParams": {
+      "type": "object",
+      "properties": {
+        "origin": {"$ref": "#/$defs/Origin"},
+        "table": {"$ref": "#/$defs/Table"},
+        "scopeId": {"$ref": "#/$defs/ScopeID"},
+        "offset": {"$ref": "#/$defs/Count"},
+        "limit": {"$ref": "#/$defs/Count"}
+      },
+      "required": ["origin", "table", "scopeId", "offset", "limit"],
+      "additionalProperties": false
+    },
+    "ProviderListResult": {
+      "type": "object",
+      "properties": {
+        "origin": {"$ref": "#/$defs/Origin"},
+        "table": {"$ref": "#/$defs/Table"},
+        "scopeId": {"$ref": "#/$defs/ScopeID"},
+        "offset": {"$ref": "#/$defs/Count"},
+        "userId": {"$ref": "#/$defs/RecordID"},
+        "access": {"$ref": "#/$defs/Access"},
+        "records": {"type": "array", "items": {"$ref": "#/$defs/RecordName"}}
+      },
+      "required": ["origin", "table", "scopeId", "offset", "userId", "access", "records"],
+      "additionalProperties": true
+    },
+    "ProviderListRequest": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "method": {"$ref": "#/$defs/ProviderListMethod"}, "params": {"$ref": "#/$defs/ProviderListParams"}},
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+    "ProviderListReply": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "result": {"$ref": "#/$defs/ProviderListResult"}},
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": true,
+      "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
+    },
+    "ScopeListMethod": {"type": "string", "enum": ["scope.list"]},
+    "ScopeListParams": {
+      "type": "object",
+      "properties": {"origin": {"$ref": "#/$defs/Origin"}, "scope": {"$ref": "#/$defs/ScopeName"}},
+      "required": ["origin", "scope"],
+      "additionalProperties": false
+    },
+    "ScopeListResult": {
+      "type": "object",
+      "properties": {
+        "scope": {"$ref": "#/$defs/Scope"},
+        "fields": {"type": "array", "items": {"$ref": "#/$defs/ScopeField"}},
+        "skipped": {"type": "array", "items": {"$ref": "#/$defs/TableCount"}},
+        "problems": {"type": "array", "items": {"$ref": "#/$defs/ScopeProblem"}}
+      },
+      "required": ["scope", "fields", "skipped", "problems"],
+      "additionalProperties": true
+    },
+    "ScopeListRequest": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "method": {"$ref": "#/$defs/ScopeListMethod"}, "params": {"$ref": "#/$defs/ScopeListParams"}},
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+    "ScopeListReply": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "result": {"$ref": "#/$defs/ScopeListResult"}},
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": true,
+      "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
+    },
     "EditorOpenMethod": {"type": "string", "enum": ["editor.open"]},
     "EditorOpenParams": {
       "type": "object",
@@ -2091,6 +2221,12 @@
     {"$ref": "#/$defs/ProviderUpdateReply"},
     {"$ref": "#/$defs/ProviderCaptureRequest"},
     {"$ref": "#/$defs/ProviderCaptureReply"},
+    {"$ref": "#/$defs/ProviderScopeRequest"},
+    {"$ref": "#/$defs/ProviderScopeReply"},
+    {"$ref": "#/$defs/ProviderListRequest"},
+    {"$ref": "#/$defs/ProviderListReply"},
+    {"$ref": "#/$defs/ScopeListRequest"},
+    {"$ref": "#/$defs/ScopeListReply"},
     {"$ref": "#/$defs/EditorOpenRequest"},
     {"$ref": "#/$defs/EditorOpenReply"},
     {"$ref": "#/$defs/EditorStateRequest"},

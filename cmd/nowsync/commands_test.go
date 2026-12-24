@@ -184,7 +184,7 @@ func TestRefusedCommands(t *testing.T) {
 func TestAdvice(t *testing.T) {
 	for _, outcome := range []domain.Outcome{
 		domain.ProviderUnavailable, domain.ProviderDisconnected, domain.AccountAmbiguous, domain.IdentityChanged, domain.NotSignedIn, domain.TabUnavailable, domain.InstanceUnavailable,
-		domain.Timeout, domain.TooLarge, domain.InvalidReply, domain.Busy, domain.UnsupportedField, domain.NotInWorkspace, domain.FileUnavailable, domain.InvalidConfig,
+		domain.Timeout, domain.TooLarge, domain.InvalidReply, domain.Busy, domain.UnsupportedField, domain.NotInWorkspace, domain.FileUnavailable, domain.InvalidConfig, domain.ScopeNotFound, domain.ProviderOutdated,
 	} {
 		if text := advice[string(outcome)]; text[0] == "" || text[1] == "" {
 			t.Error("no advice for", outcome)

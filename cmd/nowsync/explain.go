@@ -25,6 +25,8 @@ var advice = map[p.Outcome][2]string{
 	"invalid_config":        {"the settings file is not valid", "run nowsync config list"},
 	"job_active":            {"only held and conflict jobs can be discarded", "check the job with nowsync job <id>"},
 	"history_not_found":     {"this file has no saved version with this ID", "list the saved versions with nowsync history <file>"},
+	"scope_not_found":       {"the instance has no scope with this name, or does not show it to you", "check the name, such as x_acme_app or global"},
+	"provider_outdated":     {"the NowSync extension in the browser is too old for this", "update the extension"},
 	"unsupported":           {"the running service does not support this", "run nowsync stop and try again"},
 	"internal_error":        {"the service failed", "run nowsync doctor"},
 }

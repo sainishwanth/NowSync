@@ -57,7 +57,7 @@ func TestDomainOutcomes(t *testing.T) {
 		domain.StaleBase, domain.WrongScope, domain.UnsupportedGuard, domain.IdentityChanged, domain.ApprovalExpired, domain.CaptureUnknown,
 		domain.DeliveryUnknown, domain.SetChanged, domain.FieldUnavailable, domain.InvalidUpdate, domain.NoChange,
 		domain.ProviderUnavailable, domain.ProviderDisconnected, domain.AccountAmbiguous, domain.NotSignedIn, domain.TabUnavailable, domain.InstanceUnavailable,
-		domain.Timeout, domain.TooLarge, domain.InvalidReply, domain.Busy, domain.UnsupportedField, domain.NotInWorkspace, domain.FileUnavailable, domain.InvalidConfig,
+		domain.Timeout, domain.TooLarge, domain.InvalidReply, domain.Busy, domain.UnsupportedField, domain.NotInWorkspace, domain.FileUnavailable, domain.InvalidConfig, domain.ScopeNotFound, domain.ProviderOutdated,
 	} {
 		if !slices.Contains(schema.Defs["Outcome"].Enum, string(outcome)) {
 			t.Error("contract is missing outcome", outcome)
