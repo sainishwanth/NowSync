@@ -41,7 +41,7 @@ export class Chrome {
     if (!tab || target.documentIds && target.documentIds[0]!==tab.document) throw Error('No document');
     if (tab.hung) return new Promise(()=>{});
     const fetch=async(url,o)=>{
-      const u=new URL(url), r=this.instance.reply(u.pathname+u.search,o.headers['X-UserToken']);
+      const u=new URL(url), r=this.instance.reply(u.pathname+u.search,o.headers['X-UserToken'],o.method,o.body);
       if (r.redirect) return {type:'opaqueredirect'};
       return new Response(r.body,{status:r.status,headers:{'content-type':r.type}});
     };

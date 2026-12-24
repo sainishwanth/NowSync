@@ -31,7 +31,7 @@ test('connecting introduces the browser and registers the instance once',async()
   await connected();
   const [hello]=service.sent('session.hello');
   assert.equal(hello.kind,'browser');assert.equal(hello.major,1);assert.equal(hello.minor,1);
-  assert.deepEqual(hello.wanted.map(w=>w.name),['provider.register','provider.read','provider.identity','field.open']);
+  assert.deepEqual(hello.wanted.map(w=>w.name),['provider.register','provider.read','provider.identity','provider.update','provider.capture','field.open']);
   assert.deepEqual(service.sent('provider.register').map(i=>[i.origin,i.user.id,i.production]),[[origin,ids.user,false]]);
   const s=await state(tab);
   assert.equal(s.connected,true);assert.equal(s.host,'ready');assert.equal(s.instance.user.name,'Dev Example');

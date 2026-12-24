@@ -25,6 +25,8 @@ Same-origin GETs to `/api/now/table`, with `sysparm_display_value=false` and `sy
 - Current update set and scope: `sys_user_preference` where `user={id}^nameINsys_update_set,apps.current_app` (limit 10, fields `name,value`). Then `sys_update_set/{id}` (`sys_id,name,state`) and `sys_scope/{id}` (`sys_id,name`). `global` needs no second read.
 - Production hint: `sys_properties` where `name=glide.installation.production`, field `value`. `true` or `false` wins. Otherwise a host that looks like a developer, test or UAT instance is not treated as production.
 - The saved script: `/{table}/{sys_id}` with `sys_id`, `name`, the requested field, and `sys_scope,sys_scope.scope,sys_mod_count,sys_updated_on,sys_updated_by`. The user is read again afterwards; a different user is refused.
+- A push, only after the service has reviewed it: one `PATCH /{table}/{sys_id}` whose body is that field and nothing else. It is not repeated. If the revision no longer matches, nothing is sent.
+- Update-set entries: `sys_update_xml` where `update_set` is the reviewed set and `name` is `{table}_{sys_id}`, fields `sys_id,update_set,sys_mod_count,sys_updated_on,sys_updated_by`, limit 20.
 
 The toolbar preview of a Script Include is a separate GET of `sys_script_include/{sys_id}` with `sys_id,name,script,sys_scope,sys_scope.name,sys_mod_count,sys_updated_on,sys_updated_by,active`.
 

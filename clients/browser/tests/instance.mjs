@@ -21,18 +21,27 @@ export class Instance {
   before=()=>{}; // called with each request; a returned reply replaces the normal one
   get record() { return this.tables.sys_script_include[0]; }
   // Returns {status, type, body} for a path with its query.
-  reply(path,userToken=token) {
-    this.calls.push(path);
-    const special=this.before(path);
+  reply(path,userToken=token,method='GET',body) {
+    this.calls.push(method==='GET'?path:`${method} ${path} ${body}`);
+    const special=this.before(path,method,body);
     if (special) return special;
     const json=(status,value)=>({status,type:'application/json;charset=UTF-8',body:JSON.stringify(value)});
     const failure=(status,message)=>json(status,{error:{message,detail:'secret detail'},status:'failure'});
     if (!this.signedIn || userToken!==token) return failure(401,'User Not Authenticated');
     const url=new URL(path,origin), [,,,,table,id]=url.pathname.split('/');
     if (this.denied.has(table)) return failure(403,'Insufficient rights');
+    const rows=table==='sys_user'?[this.user]:(this.tables[table] ?? []);
+    if (method==='PATCH') {
+      const row=rows.find(r=>r.sys_id===id);
+      if (!row) return failure(404,'No Record found');
+      Object.assign(row,JSON.parse(body));
+      row.sys_mod_count=String(Number(row.sys_mod_count)+1);
+      row.sys_updated_on='2026-01-02 03:05:06';
+      row.sys_updated_by=this.user.user_name;
+      return json(200,{result:row});
+    }
     const fields=url.searchParams.get('sysparm_fields').split(',');
     const cut=row=>Object.fromEntries(fields.filter(f=>f in row && !this.hidden.has(table+'.'+f)).map(f=>[f,row[f]]));
-    const rows=table==='sys_user'?[this.user]:this.tables[table];
     if (id) {
       const row=rows.find(r=>r.sys_id===id);
       return row?json(200,{result:cut(row)}):failure(404,'No Record found');
