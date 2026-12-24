@@ -94,7 +94,14 @@
         "field_unavailable",
         "invalid_update",
         "no_change",
-        "incompatible_major"
+        "incompatible_major",
+        "parse_error",
+        "invalid_request",
+        "method_not_found",
+        "invalid_params",
+        "unsupported",
+        "job_not_found",
+        "internal_error"
       ]
     },
     "State": {
@@ -212,6 +219,13 @@
       ],
       "additionalProperties": true
     },
+    "Null": {"type": "null"},
+    "FailureID": {
+      "anyOf": [
+        {"$ref": "#/$defs/ID"},
+        {"$ref": "#/$defs/Null"}
+      ]
+    },
     "Failure": {
       "type": "object",
       "properties": {
@@ -219,7 +233,7 @@
           "$ref": "#/$defs/RPC"
         },
         "id": {
-          "$ref": "#/$defs/ID"
+          "$ref": "#/$defs/FailureID"
         },
         "error": {
           "$ref": "#/$defs/Fault"
@@ -1183,11 +1197,15 @@
         },
         "refresh": {
           "$ref": "#/$defs/Boolean"
+        },
+        "cursor": {
+          "$ref": "#/$defs/Count"
         }
       },
       "required": [
         "changes",
-        "refresh"
+        "refresh",
+        "cursor"
       ],
       "additionalProperties": true
     },

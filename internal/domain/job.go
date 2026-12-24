@@ -19,6 +19,8 @@ const (
 	stateCount
 )
 
+const StateCount = int(stateCount) - 1
+
 type Event uint8
 
 const (
