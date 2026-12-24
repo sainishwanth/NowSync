@@ -147,6 +147,14 @@ func TestUnsavedEditor(t *testing.T) {
 			t.Fatal(got.State, got.Cause)
 		}
 	}
+	if got := f.write(t, remote(idA, "Greeting", "8", "two"), clean); got.State != Updated || content(t, file) != "two" {
+		t.Fatal("apply", got.State)
+	}
+	asked := false
+	matched := func(string) string { asked = true; return CauseUnsaved }
+	if got := f.write(t, remote(idA, "Greeting", "9", "two"), matched); !asked || got.State != LocalChanges || got.Cause != CauseUnsaved || content(t, file) != "two" {
+		t.Fatal("unsaved buffer ignored", asked, got.State, got.Cause)
+	}
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
 	}

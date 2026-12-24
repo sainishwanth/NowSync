@@ -202,3 +202,23 @@ func TestPrivateFolders(t *testing.T) {
 		}
 	}
 }
+
+func TestPushEnable(t *testing.T) {
+	private(t)
+	const origin = "https://acmedev.service-now.com"
+	if s := inProcess(t, 0, "push", "enable", origin, "--yes"); !strings.Contains(s, "overlap") {
+		t.Fatal("missing warning")
+	}
+	if !strings.Contains(inProcess(t, 0, "config", "list", "--json"), origin) {
+		t.Fatal("missing origin")
+	}
+	inProcess(t, 0, "push", "disable", origin)
+}
+
+func TestPushCommands(t *testing.T) {
+	for _, line := range []string{"jobs --json", "conflict a --keep local", "history a --show 1", "push a --yes", "job reconcile 1"} {
+		if _, ok := parse(strings.Fields(line)); !ok {
+			t.Fatal("refused", line)
+		}
+	}
+}

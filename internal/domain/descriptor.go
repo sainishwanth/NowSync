@@ -4,11 +4,12 @@ package domain
 // that decides which tables and fields are read and written.
 type Descriptor struct {
 	Table, Field string
+	Writable     bool
 	Extension    string // of the workspace file, without a dot
 }
 
 var descriptors = []Descriptor{
-	{Table: "sys_script_include", Field: "script", Extension: "js"},
+	{Table: "sys_script_include", Field: "script", Extension: "js", Writable: true},
 }
 
 func Describe(table, field string) (Descriptor, bool) {

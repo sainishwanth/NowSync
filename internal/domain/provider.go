@@ -1,6 +1,9 @@
 package domain
 
-import "context"
+import (
+	"context"
+	"strconv"
+)
 
 type Outcome string
 
@@ -58,7 +61,9 @@ type Update struct {
 	Target          Target
 	Identity        Identity
 	Base, Operation string
+	Before          Snapshot // the text at revision Base
 	Value           Snapshot
+	Entries         string // the record's update set entries before the push, in the provider's notation
 }
 
 func (u Update) Valid() bool {
@@ -72,22 +77,72 @@ type Capture struct {
 }
 
 type Observation struct {
-	Field   Field
-	Capture Capture
+	Field       Field
+	Capture     Capture // empty unless the entry was changed since the push
+	CaptureRead bool    // whether the update set could be read at all
+}
+
+type Proof uint8
+
+const (
+	NotChecked Proof = iota
+	Matched
+	Different
+	Unsaved
+	Proven
+	NotProven
+)
+
+// Evidence keeps apart what is known about the text and about its capture.
+type Evidence struct {
+	Value, Capture Proof
+	Overlap        bool // the revision tells of another edit
+}
+
+// Evidence compares only the account, not the whole identity: reading back works
+// through another connection and while the user already works in another set.
+func (o Observation) Evidence(u Update) Evidence {
+	f := o.Field
+	if !u.Valid() || f.Target != u.Target || f.Identity.Principal != u.Identity.Principal || f.Access != Present || f.Revision == "" {
+		return Evidence{}
+	}
+	e := Evidence{Value: Different, Overlap: !follows(u.Base, f.Revision)}
+	if f.Value == u.Value {
+		e.Value = Matched
+	} else if f.Value == u.Before && f.Revision == u.Base {
+		e.Value, e.Overlap = Unsaved, false
+	}
+	if o.CaptureRead {
+		e.Capture = NotProven
+		// With two edits the entry could belong to the other one.
+		if !e.Overlap && o.Capture == (Capture{u, f.Revision}) {
+			e.Capture = Proven
+		}
+	}
+	return e
+}
+
+func follows(base, revision string) bool {
+	a, err := strconv.ParseUint(base, 10, 64)
+	b, e := strconv.ParseUint(revision, 10, 64)
+	return err == nil && e == nil && b == a+1
 }
 
 func (o Observation) Event(u Update) Event {
-	f := o.Field
-	if !u.Valid() || f.Target != u.Target || f.Identity != u.Identity || f.Access != Present || f.Revision == "" {
-		return Uncertain
-	}
-	if f.Value != u.Value {
+	e := o.Evidence(u)
+	switch {
+	case e.Value == Different:
 		return Mismatch
+	case e.Value == Unsaved:
+		return NotSaved
+	case e.Value != Matched:
+		return Uncertain
+	case e.Capture == Proven:
+		return ValueAndCaptureProven
+	case e.Capture == NotProven:
+		return ValuePresentCaptureMissing
 	}
-	if f.Revision == u.Base || o.Capture != (Capture{u, f.Revision}) {
-		return ValuePresentCaptureUnknown
-	}
-	return ValueAndCaptureProven
+	return ValuePresentCaptureUnknown
 }
 
 type Provider interface {

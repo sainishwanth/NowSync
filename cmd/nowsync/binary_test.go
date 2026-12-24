@@ -212,7 +212,7 @@ func seed(t *testing.T, path string) {
 	}
 	defer db.Close()
 	// Undo what versions two and three added.
-	if _, e = db.Exec("DROP INDEX by_record; DROP TABLE opens; DROP TABLE projections; ALTER TABLE jobs DROP COLUMN updated_at; PRAGMA user_version=1"); e != nil {
+	if _, e = db.Exec("DROP INDEX by_record; DROP TABLE history; DROP TABLE edits; DROP TABLE opens; DROP TABLE projections; ALTER TABLE jobs DROP COLUMN updated_at; PRAGMA user_version=1"); e != nil {
 		t.Fatal(e)
 	}
 }

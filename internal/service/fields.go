@@ -197,8 +197,12 @@ func (h *hub) diff(ctx context.Context, m *member, path string) (any, error) {
 	if state == workspace.Missing || !utf8.Valid(local.Bytes()) {
 		return nil, domain.FileUnavailable
 	}
-	return p.FieldDiffResult{Handle: handle(f), Path: workspace.File(f), Base: string(f.Base.Bytes()), Local: string(local.Bytes()), Remote: string(remote.Value.Bytes()),
-		Revision: f.Revision, RemoteRevision: remote.Revision}, nil
+	result := p.FieldDiffResult{Handle: handle(f), Path: workspace.File(f), Base: string(f.Base.Bytes()), Local: string(local.Bytes()), Remote: string(remote.Value.Bytes()),
+		Revision: f.Revision, RemoteRevision: remote.Revision}
+	m.comparison.Lock()
+	m.lastDiff = result
+	m.comparison.Unlock()
+	return result, nil
 }
 
 func (h *hub) resolve(path string) (any, error) {
@@ -213,4 +217,52 @@ func (h *hub) resolve(path string) (any, error) {
 	r := f.Target.QueueKey()
 	return p.WorkspaceResolveResult{Handle: handle(f), Path: workspace.File(f), Origin: r.Origin, Table: r.Table, RecordID: r.SysID, Field: f.Target.Field(),
 		Name: f.Name, Revision: f.Revision, State: state}, nil
+}
+
+func (h *hub) resolveConflict(ctx context.Context, m *member, q p.ConflictResolveParams) (any, error) {
+	f, e := h.files.Resolve(q.Path)
+	if e != nil {
+		return nil, e
+	}
+	release, e := h.exclusive(ctx, f.Target)
+	if e != nil {
+		return nil, e
+	}
+	defer release()
+	m.comparison.Lock()
+	prior := m.lastDiff
+	m.comparison.Unlock()
+	f, e = h.files.Resolve(q.Path)
+	if e != nil {
+		return nil, e
+	}
+	if prior.Handle != handle(f) || prior.RemoteRevision != q.RemoteRevision {
+		return nil, domain.StaleBase
+	}
+	if q.Keep == "remote" && h.unsaved(ctx, workspace.File(f)) != "" {
+		return nil, domain.Outcome("unsaved_edits")
+	}
+	b, e := h.provider(m, f.Target.QueueKey().Origin, f.Principal)
+	if e != nil {
+		return nil, e
+	}
+	remote, e := h.fetch(ctx, b, f.Target)
+	if e != nil {
+		return nil, e
+	}
+	if remote.Revision != prior.RemoteRevision || string(remote.Value.Bytes()) != prior.Remote || f.Revision != prior.Revision || string(f.Base.Bytes()) != prior.Base {
+		return nil, domain.StaleBase
+	}
+	if f.Revision == remote.Revision && f.Base == remote.Value {
+		return nil, domain.Outcome("no_conflict")
+	}
+	local := domain.Freeze([]byte(prior.Local))
+	if e = h.files.Rebase(f, local, remote.Value, remote.Revision, q.Keep == "remote"); e != nil {
+		return nil, e
+	}
+	state := workspace.Synced
+	if q.Keep == "local" && local != remote.Value {
+		state = workspace.Modified
+	}
+	return p.ConflictResolveResult{Handle: handle(f), Path: workspace.File(f), Revision: remote.Revision, State: state}, nil
 }

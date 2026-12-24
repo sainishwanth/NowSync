@@ -131,12 +131,23 @@ func TestKinds(t *testing.T) {
 	half.refused("provider.register", instance(userA), "unsupported")
 }
 
-// The next release needs these. Until then a client must not see them enabled.
+// Provider operations belong to browsers, and only editors and CLI can push.
 func TestReservedOperations(t *testing.T) {
 	for _, kind := range []string{"browser", "neovim", "vscode", "cli"} {
 		for _, c := range available(kind) {
 			switch c.Name {
-			case "provider.update", "provider.capture", "edit.stage", "edit.commit":
+			case "edit.stage", "edit.commit":
+				if kind != "browser" {
+					continue
+				}
+			case "provider.update", "provider.capture":
+				if kind == "browser" {
+					continue
+				}
+			default:
+				continue
+			}
+			{
 				t.Error(kind, "offers", c.Name)
 			}
 		}

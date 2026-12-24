@@ -1,0 +1,513 @@
+package service
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json/v2"
+	"errors"
+	d "github.com/sainishwanth/NowSync/internal/domain"
+	p "github.com/sainishwanth/NowSync/internal/protocol"
+	"github.com/sainishwanth/NowSync/internal/providers/browser"
+	"github.com/sainishwanth/NowSync/internal/store"
+	"github.com/sainishwanth/NowSync/internal/workspace"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+func stamp(n int64) string { return time.Unix(n, 0).UTC().Format(time.RFC3339) }
+
+type editData struct {
+	Job        p.Job
+	Approval   string
+	Expires    time.Time
+	Production bool
+}
+
+func details(j store.Job) editData {
+	var data editData
+	if len(j.Metadata) > 0 {
+		if json.Unmarshal([]byte(j.Metadata), &data) != nil {
+			return editData{}
+		}
+	}
+	r := j.Update.Target.QueueKey()
+	a := &data.Job
+	a.JobID = strconv.FormatInt(j.ID, 10)
+	a.State = states[j.State]
+	a.CreatedAt = stamp(j.Created)
+	a.UpdatedAt = stamp(j.Updated)
+	a.Origin = r.Origin
+	a.RecordID = r.SysID
+	a.Table = r.Table
+	a.Field = j.Update.Target.Field()
+	a.BaseRevision = j.Update.Base
+	return data
+}
+func (h *hub) stage(ctx context.Context, m *member, q p.EditStageParams) (any, error) {
+	if (q.Path == nil) == (q.Handle == nil) || q.Intent != "explicit" {
+		return nil, errParams
+	}
+	var f store.Projection
+	var err error
+	if q.Path != nil {
+		f, err = h.files.Resolve(*q.Path)
+	} else {
+		n, e := jobID(*q.Handle)
+		if e != nil {
+			return nil, errParams
+		}
+		f, err = h.store.ProjectionByID(n)
+	}
+	if err != nil || !f.Settled {
+		return nil, d.NotInWorkspace
+	}
+	release, err := h.exclusive(ctx, f.Target)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	f, err = h.store.ProjectionByID(f.ID)
+	if err != nil {
+		return nil, err
+	}
+	path := workspace.File(f)
+	data := editData{Job: p.Job{Path: &path, Name: &f.Name}}
+	u := d.Update{Target: f.Target, Base: f.Revision, Before: f.Base, Operation: q.OperationID, Identity: d.Identity{Principal: f.Principal}}
+	if q.Text != nil {
+		u.Value = d.Freeze([]byte(*q.Text))
+	} else {
+		local, state, e := h.files.Local(f)
+		if e != nil {
+			return nil, e
+		}
+		if state == workspace.Missing || !utf8.Valid(local.Bytes()) {
+			return nil, d.FileUnavailable
+		}
+		u.Value = local
+	}
+	if b, e := h.provider(m, f.Target.QueueKey().Origin, f.Principal); e == nil {
+		i := b.Instance()
+		data.Production = i.Production
+		data.Job.User = &i.User
+		data.Job.Scope = i.Scope
+		data.Job.UpdateSet = i.UpdateSet
+		if i.Scope != nil {
+			u.Identity.Scope = i.Scope.ID
+		}
+		if i.UpdateSet != nil {
+			u.Identity.UpdateSet = i.UpdateSet.ID
+		}
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return nil, err
+	}
+	id, err := h.store.StageEdit(m.clientID, u, f.ID, raw)
+	var limit *store.LimitError
+	if errors.As(err, &limit) {
+		return nil, d.Outcome("queue_full")
+	}
+	if err != nil {
+		return nil, err
+	}
+	j, err := h.store.Job(id)
+	if err == nil && j.Version == 1 {
+		h.changed(j)
+	}
+	return details(j).Job, err
+}
+
+func (h *hub) pushStatus(origin string) (p.PushStatusResult, error) {
+	c, _, err := h.settings()
+	s := c.Push[origin]
+	return p.PushStatusResult{Origin: origin, Enabled: s.Enabled, DefaultSet: s.DefaultSet, Guard: "checked"}, err
+}
+func (h *hub) locked(ctx context.Context, id string) (store.Job, func(), error) {
+	if h.store == nil {
+		return store.Job{}, nil, errNoJob
+	}
+	n, e := jobID(id)
+	if e != nil {
+		return store.Job{}, nil, e
+	}
+	j, e := h.store.Job(n)
+	if e != nil || j.Projection == 0 {
+		return store.Job{}, nil, errNoJob
+	}
+	unlock, e := h.exclusive(ctx, j.Update.Target)
+	if e != nil {
+		return j, nil, e
+	}
+	j, e = h.store.Job(n)
+	if e != nil {
+		unlock()
+		return j, nil, e
+	}
+	return j, unlock, nil
+}
+func (h *hub) move(j *store.Job, data editData, event d.Event) error {
+	raw, e := json.Marshal(data)
+	if e != nil {
+		return e
+	}
+	next, e := h.store.AdvanceEdit(*j, event, raw)
+	if e == nil {
+		*j = next
+		h.changed(next)
+	}
+	return e
+}
+func (h *hub) writable(b *browser.Provider) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, r := range h.registrations {
+		if r.provider == b {
+			for _, name := range []string{"provider.capture", "provider.update", "provider.identity"} {
+				if !slices.Contains(r.member.enabled, p.Capability{Name: name, Version: 1}) {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	return false
+}
+func (h *hub) check(ctx context.Context, b *browser.Provider, j store.Job, commit bool) (p.EditReviewResult, d.Identity, error) {
+	u := j.Update
+	old := details(j)
+	r := p.EditReviewResult{Guard: "checked", Base: string(u.Before.Bytes()), Local: string(u.Value.Bytes()), Preconditions: []string{}}
+	read, cancel := context.WithTimeout(ctx, h.wait.identity)
+	defer cancel()
+	id, e := b.Describe(read)
+	if e != nil {
+		return r, id, e
+	}
+	i := b.Instance()
+	remote, e := h.fetch(ctx, b, u.Target)
+	if e != nil {
+		return r, id, e
+	}
+	r.Remote = string(remote.Value.Bytes())
+	r.RemoteRevision = remote.Revision
+	r.Scope = i.Scope
+	r.User = i.User
+	r.Production = i.Production
+	r.UpdateSet = i.UpdateSet
+	status, e := h.pushStatus(i.Origin)
+	if e != nil {
+		return r, id, e
+	}
+	f, e := h.store.ProjectionByID(j.Projection)
+	if e != nil {
+		return r, id, e
+	}
+	fail := func(bad bool, reason string) {
+		if bad {
+			r.Preconditions = append(r.Preconditions, reason)
+		}
+	}
+	fail(!status.Enabled, "push_disabled")
+	fail(i.Production || old.Production, "production")
+	desc, ok := d.Describe(u.Target.QueueKey().Table, u.Target.Field())
+	fail(!ok || !desc.Writable, "field_read_only")
+	fail(!h.writable(b), "provider_read_only")
+	fail(id.Principal != u.Identity.Principal || f.Principal != id.Principal || remote.Identity != id || commit && id.Generation != u.Identity.Generation || old.Job.User != nil && *old.Job.User != i.User, "identity_changed")
+	fail(i.Scope == nil || remote.ScopeID == "", "scope_unknown")
+	fail(i.Scope != nil && remote.ScopeID != "" && remote.ScopeID != id.Scope || old.Job.Scope != nil && !reflect.DeepEqual(old.Job.Scope, i.Scope), "wrong_scope")
+	fail(i.UpdateSet == nil, "set_unknown")
+	fail(old.Job.UpdateSet != nil && !reflect.DeepEqual(old.Job.UpdateSet, i.UpdateSet), "set_changed")
+	if s := i.UpdateSet; s != nil {
+		fail(strings.ToLower(strings.ReplaceAll(s.State, "_", " ")) != "in progress", "set_closed")
+		fail(!status.DefaultSet && (strings.EqualFold(strings.TrimSpace(s.Name), "Default") || s.IsDefault != nil && *s.IsDefault), "default_set")
+	}
+	fail(remote.Revision != u.Base || remote.Value != u.Before || f.Base != u.Before || f.Revision != u.Base, "stale_base")
+	fail(u.Value == remote.Value, "no_change")
+	return r, id, nil
+}
+func stopEvent(problems []string) d.Event {
+	if slices.Contains(problems, "stale_base") {
+		return d.Mismatch
+	}
+	return d.Hold
+}
+func (h *hub) review(ctx context.Context, m *member, key string) (any, error) {
+	j, release, e := h.locked(ctx, key)
+	if e != nil {
+		return nil, e
+	}
+	defer release()
+	a := details(j)
+	a.Approval = ""
+	if _, e = d.Transition(j.State, d.Check); e != nil {
+		return nil, d.Outcome("wrong_state")
+	}
+	b, e := h.provider(m, a.Job.Origin, j.Update.Identity.Principal)
+	if e != nil {
+		return nil, e
+	}
+	if e = h.move(&j, a, d.Check); e != nil {
+		return nil, e
+	}
+	r, id, e := h.check(ctx, b, j, false)
+	if e != nil {
+		return nil, errors.Join(e, h.move(&j, a, d.Hold))
+	}
+	a.Job.Problems = r.Preconditions
+	event := stopEvent(r.Preconditions)
+	if len(r.Preconditions) == 0 {
+		event = d.ChecksPassed
+		a.Approval = rand.Text()
+		a.Expires = h.now().Add(5 * time.Minute)
+		expires := a.Expires.UTC().Format(time.RFC3339)
+		r.ReviewID = &a.Approval
+		r.ExpiresAt = &expires
+		j.Update.Identity = id
+		a.Job.User = &r.User
+		a.Job.Scope = r.Scope
+		a.Job.UpdateSet = r.UpdateSet
+	}
+	if e = h.move(&j, a, event); e != nil {
+		return nil, e
+	}
+	r.Job = details(j).Job
+	return r, nil
+}
+
+func (h *hub) finish(j *store.Job, a editData, event d.Event, problems ...string) (any, error) {
+	a.Job.Problems = problems
+	if e := h.move(j, a, event); e != nil {
+		return nil, e
+	}
+	return details(*j).Job, nil
+}
+func (h *hub) commit(ctx context.Context, m *member, q p.EditCommitParams) (any, error) {
+	j, release, e := h.locked(ctx, q.JobID)
+	if e != nil {
+		return nil, e
+	}
+	defer release()
+	a := details(j)
+	if j.State != d.AwaitingApproval {
+		return nil, d.Outcome("wrong_state")
+	}
+	if a.Approval != q.ReviewID {
+		return nil, d.ApprovalExpired
+	}
+	a.Approval = ""
+	if !h.now().Before(a.Expires) {
+		return h.finish(&j, a, d.Hold, "approval_expired")
+	}
+	b, e := h.provider(m, a.Job.Origin, j.Update.Identity.Principal)
+	if e != nil {
+		return h.finish(&j, a, d.Hold, string(problem(e)))
+	}
+	if !h.writable(b) {
+		return h.finish(&j, a, d.Hold, "provider_read_only")
+	}
+	if e = h.move(&j, a, d.Approve); e != nil {
+		return nil, e
+	}
+	read, cancel := context.WithTimeout(ctx, h.wait.read)
+	defer cancel()
+	entries, e := b.Baseline(read, j.Update)
+	if e != nil {
+		return h.finish(&j, a, d.Hold, "capture_unknown")
+	}
+	r, _, e := h.check(ctx, b, j, true)
+	if e != nil {
+		return h.finish(&j, a, d.Hold, string(problem(e)))
+	}
+	if len(r.Preconditions) > 0 {
+		return h.finish(&j, a, stopEvent(r.Preconditions), r.Preconditions...)
+	}
+	if !h.now().Before(a.Expires) || ctx.Err() != nil {
+		return h.finish(&j, a, d.Hold, "approval_expired")
+	}
+	if e = h.store.SetEntries(j.ID, j.Version, entries); e != nil {
+		return nil, e
+	}
+	send, stop := context.WithTimeout(ctx, h.wait.read)
+	defer stop()
+	sent, e := h.store.Dispatch(j.ID, j.Version, func(u d.Update) error {
+		if dispatched, err := h.store.Job(j.ID); err == nil {
+			h.changed(dispatched)
+		}
+		return b.GuardedUpdate(send, u)
+	})
+	if e == store.ErrBusy {
+		return h.finish(&j, a, d.Hold, "unresolved_push")
+	}
+	if sent.State != d.Dispatching {
+		return nil, e
+	}
+	j = sent
+	if e == d.DeliveryUnknown {
+		return h.unknown(&j, a)
+	}
+	if e != nil {
+		return h.finish(&j, a, d.Refused, "update_rejected")
+	}
+	if e = h.move(&j, a, d.Acknowledged); e != nil {
+		return nil, e
+	}
+	return h.verify(ctx, b, &j, a)
+}
+func problem(e error) d.Outcome {
+	var o d.Outcome
+	if errors.As(e, &o) {
+		return o
+	}
+	return d.FieldUnavailable
+}
+func (h *hub) unknown(j *store.Job, a editData) (any, error) {
+	unknown := "unknown"
+	a.Job.Value = &unknown
+	a.Job.Capture = &unknown
+	return h.finish(j, a, d.Uncertain, "delivery_unknown")
+}
+func (h *hub) verify(ctx context.Context, b *browser.Provider, j *store.Job, a editData) (any, error) {
+	read, cancel := context.WithTimeout(ctx, 2*h.wait.read)
+	defer cancel()
+	u := j.Update
+	o, err := b.Reconcile(read, u)
+	evidence := o.Evidence(u)
+	if evidence.Value == d.NotChecked {
+		return h.unknown(j, a)
+	}
+	value := map[d.Proof]string{d.Matched: "matched", d.Different: "mismatch", d.Unsaved: "not_saved"}[evidence.Value]
+	capture := map[d.Proof]string{d.Proven: "proven", d.NotProven: "not_proven", d.NotChecked: "unknown"}[evidence.Capture]
+	a.Job.Value = &value
+	a.Job.Capture = &capture
+	a.Job.Revision = &o.Field.Revision
+	event := o.Event(u)
+	var problems []string
+	if err != nil {
+		event = d.Uncertain
+	}
+	if evidence.Overlap || value == "mismatch" {
+		problems = append(problems, "overlap_possible")
+	}
+	if capture != "proven" {
+		problems = append(problems, "capture_unknown")
+	}
+	if evidence.Value == d.Different {
+		if e := h.store.Remember(j.Projection, j.ID, "server", o.Field.Revision, o.Field.Value); e != nil {
+			return nil, e
+		}
+	}
+	if event == d.ValueAndCaptureProven {
+		f, e := h.store.ProjectionByID(j.Projection)
+		if e != nil {
+			return nil, e
+		}
+		if local, state, e := h.files.Local(f); e == nil && state != workspace.Missing && local == u.Value && f.Revision == u.Base && f.Base == u.Before && f.Principal == u.Identity.Principal {
+			if e = h.store.Expect(f.ID, f.Name, f.Principal, o.Field.Revision, u.Value); e != nil {
+				return nil, e
+			}
+			if e = h.store.Settle(f.ID); e != nil {
+				return nil, e
+			}
+		}
+	}
+	return h.finish(j, a, event, problems...)
+}
+
+func (h *hub) reconcile(ctx context.Context, m *member, key string) (any, error) {
+	j, release, e := h.locked(ctx, key)
+	if e != nil {
+		return nil, e
+	}
+	defer release()
+	if j.State != d.Unknown {
+		return nil, d.Outcome("wrong_state")
+	}
+	a := details(j)
+	b, e := h.provider(m, a.Job.Origin, j.Update.Identity.Principal)
+	if e != nil {
+		return nil, e
+	}
+	if e = h.move(&j, a, d.Reconcile); e != nil {
+		return nil, e
+	}
+	return h.verify(ctx, b, &j, a)
+}
+
+func (h *hub) cancelEdit(ctx context.Context, key string) (any, error) {
+	j, release, e := h.locked(ctx, key)
+	if e != nil {
+		return nil, e
+	}
+	defer release()
+	if j.State != d.Staged && j.State != d.AwaitingApproval && j.State != d.Ready && j.State != d.Checking {
+		return nil, d.Outcome("wrong_state")
+	}
+	a := details(j)
+	a.Approval = ""
+	return h.finish(&j, a, d.Cancel)
+}
+func (h *hub) listJobs() (any, error) {
+	list, e := h.store.Jobs()
+	if e != nil {
+		return nil, e
+	}
+	result := p.JobListResult{Jobs: []p.Job{}}
+	for _, s := range list {
+		j, e := h.store.Job(s.ID)
+		if e != nil {
+			return nil, e
+		}
+		result.Jobs = append(result.Jobs, details(j).Job)
+	}
+	return result, nil
+}
+
+// A reply is optional. The cursor lets a reconnecting editor fill any gap.
+func (h *hub) changed(j store.Job) {
+	h.mu.Lock()
+	members := slices.Clone(h.members)
+	h.mu.Unlock()
+	for _, m := range members {
+		if !slices.Contains(m.enabled, p.Capability{Name: "job.changed", Version: 1}) {
+			continue
+		}
+		cursor, e := h.store.Cursor(j.ID, j.Version)
+		if e != nil {
+			return
+		}
+		id := p.ID(strconv.Quote("change" + strconv.FormatUint(uint64(cursor), 10)))
+		wire, e := json.Marshal(p.JobChangedRequest{JSONRPC: "2.0", Method: "job.changed", ID: &id, Params: p.JobChangedParams{Cursor: cursor, Job: details(j).Job}})
+		if e == nil {
+			m.write(wire)
+		}
+	}
+}
+
+func (h *hub) history(path, key string) (any, error) {
+	f, e := h.files.Resolve(path)
+	if e != nil {
+		return nil, e
+	}
+	if key != "" {
+		id, e := jobID(key)
+		if e != nil {
+			return nil, errParams
+		}
+		text, e := h.store.HistoryText(f.ID, id)
+		return p.HistoryReadResult{Text: text}, e
+	}
+	entries, e := h.store.History(f.ID)
+	result := p.HistoryListResult{Entries: []p.HistoryEntry{}}
+	for _, v := range entries {
+		entry := p.HistoryEntry{ID: strconv.FormatInt(v.ID, 10), Source: v.Source, Revision: v.Revision, SavedAt: stamp(v.Saved)}
+		if v.Job != 0 {
+			id := strconv.FormatInt(v.Job, 10)
+			entry.JobID = &id
+		}
+		result.Entries = append(result.Entries, entry)
+	}
+	return result, e
+}

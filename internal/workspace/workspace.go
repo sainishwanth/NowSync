@@ -93,6 +93,12 @@ func (w *Workspace) Write(root string, r Remote, blocked func(path string) strin
 	}
 	switch {
 	case disk == (onDisk{true, false, p.Next}):
+		// The file can already match while an editor still has other text.
+		if p.Settled {
+			if cause := blocked(File(p)); cause != "" {
+				return held(cause)
+			}
+		}
 		if result.RemoteChanged {
 			result.State = Updated
 		}
@@ -360,4 +366,32 @@ func below(root, folder string) (string, bool) {
 		rel = path.Join(filepath.Base(folder), rel)
 		folder = parent
 	}
+}
+
+// Rebase keeps local changes unless the user chose the remote version.
+func (w *Workspace) Rebase(p store.Projection, local, remote domain.Snapshot, revision string, replace bool) error {
+	dir, e := os.OpenRoot(p.Root)
+	if e != nil {
+		return domain.FileUnavailable
+	}
+	defer dir.Close()
+	disk, e := read(dir, p.Path)
+	if e != nil || disk != (onDisk{true, false, local}) {
+		return domain.FileUnavailable
+	}
+	if replace {
+		if e = w.store.Remember(p.ID, 0, "local", p.Revision, local); e != nil {
+			return e
+		}
+	}
+	if e = w.store.Expect(p.ID, p.Name, p.Principal, revision, remote); e != nil {
+		return e
+	}
+	if replace {
+		p.Next = remote
+		if e = w.replace(dir, p, disk); e != nil {
+			return domain.FileUnavailable
+		}
+	}
+	return w.store.Settle(p.ID)
 }
