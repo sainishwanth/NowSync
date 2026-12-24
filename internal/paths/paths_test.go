@@ -8,16 +8,21 @@ import (
 	"time"
 )
 
-func TestLocations(t *testing.T) {
-	home := t.TempDir()
-	if runtime.GOOS != "windows" {
-		var e error
-		home, e = os.MkdirTemp("/tmp", "ns")
-		if e != nil {
-			t.Fatal(e)
-		}
-		defer os.RemoveAll(home)
+// shortHome avoids the temporary folder of macOS, which is too long for a socket path.
+func shortHome(t *testing.T) string {
+	if runtime.GOOS == "windows" {
+		return t.TempDir()
 	}
+	home, e := os.MkdirTemp("/tmp", "ns")
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	return home
+}
+
+func TestLocations(t *testing.T) {
+	home := shortHome(t)
 	t.Setenv("NOWSYNC_ROOT", "")
 	t.Setenv("HOME", home)
 	t.Setenv("LocalAppData", home)
@@ -53,7 +58,7 @@ func TestLocations(t *testing.T) {
 }
 
 func TestUserFolders(t *testing.T) {
-	home := t.TempDir()
+	home := shortHome(t)
 	t.Setenv("NOWSYNC_ROOT", "")
 	for _, name := range []string{"HOME", "USERPROFILE", "LocalAppData", "AppData", "XDG_STATE_HOME", "XDG_CONFIG_HOME"} {
 		t.Setenv(name, home)
