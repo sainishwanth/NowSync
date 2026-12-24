@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>NowSync</title><link rel="stylesheet" href="popup.css"></head>
+<body>
+<header><img src="icon32.png" width="24" height="24" alt=""><strong>NowSync</strong><span>Read only</span><button id="refresh">↻ Refresh</button></header>
+<main>
+<div class="bar"><b id="host">Active tab</b><output id="status" role="status">Checking…</output></div>
+<p id="message">Looking for a saved Script Include…</p>
+<section hidden id="preview">
+<div class="bar"><small>Script Include</small><span id="active"></span></div>
+<h1 id="name"></h1>
+<dl><dt>Scope</dt><dd id="scope"></dd><dt>Sys ID</dt><dd id="id"></dd><dt>Updated</dt><dd id="updated"></dd><dt>Revision</dt><dd id="revision"></dd></dl>
+<div class="bar"><small>Saved source</small><label><input id="wrap" type="checkbox" checked> Wrap lines</label></div>
+<pre tabindex="0" id="source" aria-label="Saved source"></pre>
+<footer>Server copy only. Unsaved form edits aren’t shown.</footer>
+</section></main><script type="module" src="popup.js"></script></body></html>
