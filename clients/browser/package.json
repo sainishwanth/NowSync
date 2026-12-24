@@ -1,0 +1,13 @@
+{
+  "name": "nowsync-browser",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "tsc --noEmit -p tsconfig.json && node --test tests/probe.test.mjs"
+  },
+  "devDependencies": {
+    "@types/chrome": "0.3.10",
+    "typescript": "7.1.2"
+  }
+}
