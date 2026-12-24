@@ -19,8 +19,12 @@ func endpoint(dir string) (string, error) {
 		return "", err
 	}
 	if !filepath.IsAbs(dir) || !info.IsDir() || info.Mode().Perm() != 0700 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
-		return "", errors.New("IPC directory must be absolute, user-owned and 0700")
+		return "", fmt.Errorf("IPC directory must be absolute, user-owned and 0700: %w", os.ErrPermission)
 	}
+	return Address(dir)
+}
+
+func Address(dir string) (string, error) {
 	p := filepath.Join(dir, "nowsync.sock")
 	limit := len(syscall.RawSockaddrUnix{}.Path) - 1
 	if len(p) > limit {
@@ -46,6 +50,9 @@ func Dial(ctx context.Context, dir string) (net.Conn, error) {
 	if e != nil {
 		return nil, e
 	}
+	if _, e = os.Lstat(p); e != nil {
+		return nil, e
+	}
 	c, e := new(net.Dialer).DialContext(ctx, "unix", p)
 	if e != nil {
 		return nil, e
@@ -57,16 +64,22 @@ func Dial(ctx context.Context, dir string) (net.Conn, error) {
 	return c, nil
 }
 
-func RuntimeDir() (string, error) {
-	d := os.Getenv("XDG_RUNTIME_DIR")
-	if runtime.GOOS != "linux" || d == "" {
-		d = fmt.Sprintf("/tmp/nowsync-%d", os.Geteuid())
-		if err := os.Mkdir(d, 0700); err != nil && !os.IsExist(err) {
-			return "", err
-		}
+// A session-specific XDG_RUNTIME_DIR would split clients across sockets.
+func runtimePath(candidate, fallback string) string {
+	if _, err := endpoint(candidate); err == nil {
+		return candidate
 	}
-	_, err := endpoint(d)
-	return d, err
+	return fallback
+}
+
+func RuntimeDir() (string, error) {
+	if runtime.GOOS == "darwin" {
+		// macOS may clean /tmp under a running service, which would make it unreachable.
+		home, err := os.UserHomeDir()
+		return filepath.Join(home, "Library", "Application Support", "NowSync"), err
+	}
+	uid := os.Geteuid()
+	return runtimePath(fmt.Sprintf("/run/user/%d", uid), fmt.Sprintf("/tmp/nowsync-%d", uid)), nil
 }
 
 // RemoveStale requires the service ownership lock.
@@ -111,3 +124,5 @@ func verified(c net.Conn) bool {
 	ok := false
 	return raw.Control(func(fd uintptr) { ok = sameUser(int(fd), uint32(os.Geteuid())) }) == nil && ok
 }
+
+func CheckDir(dir string) error { _, err := endpoint(dir); return err }

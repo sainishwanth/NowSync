@@ -36,6 +36,12 @@ jobs:
             echo "$unformatted"
             exit 1
           fi
+      - name: Build and smoke-test nowsync
+        shell: bash
+        run: |
+          go build -o nowsync.exe ./cmd/nowsync
+          ./nowsync.exe version
+          NOWSYNC_ROOT="$RUNNER_TEMP/nowsync-smoke" ./nowsync.exe status --json
       - run: go vet ./...
       - run: go test ./...
       - name: Test with the race detector
