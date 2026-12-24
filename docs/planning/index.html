@@ -1,0 +1,752 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>NowSync • ScriptSync first</title><style>*{box-sizing:border-box}body{margin:0;background:#020617;color:#cbd5e1;font:16px/1.62 system-ui}main{max-width:1160px;margin:auto;padding:4vw 3vw}b,a,summary{color:#67e8f9}header{color:#34d399;letter-spacing:.12em;font:14px monospace}header:before{content:'● ';animation:pulse 2s infinite}@keyframes pulse{50%{opacity:.4}}h1,h2,h3{line-height:1.2;color:white}h1{margin-top:1.4em;font-size:32px}h2{margin-top:2em;color:#a7f3d0;font-size:23px}nav{display:flex;gap:18px;flex-wrap:wrap}article,.table,pre{overflow:auto}svg{min-width:870px;width:100%;font:12px monospace}article,aside,pre{border:1px solid #243350;background:#0b1427;border-radius:14px;margin:20px 0;padding:16px}.cards{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(235px,1fr))}aside{margin:0}aside b{display:block;font-size:22px}table{border-collapse:collapse;font-size:14px;width:100%;min-width:670px}td,th{padding:10px;text-align:left;border-bottom:1px solid #283656;vertical-align:top;overflow-wrap:anywhere}th{color:#c4b5fd;background:#101d32}code{color:#fed7aa;overflow-wrap:anywhere}footer{margin:40px 0;font-size:14px}section{padding-top:10px} @media print{body{background:white;color:#151515;font-size:10pt}h1,h2,h3,code,a,th{color:#142d49}section{break-before:page}.table,pre,article{overflow:visible}pre{white-space:pre-wrap;background:white}table{font-size:8pt;min-width:0}th{background:#eee}tr,article{break-inside:avoid}svg{min-width:0;background:#020617}nav{display:none}*{print-color-adjust:exact}}</style><main id="top"><header>NOWSYNC &nbsp; / &nbsp; 01 &nbsp; / &nbsp; DESIGN REVIEW</header><h1>One sync service. Two editors. Three operating systems.</h1><p>Open a ServiceNow field in the right editor. Protect unsaved work. Verify the stored value and its update set independently.</p><nav><a href="#design">Architecture</a><a href="#road">Timeline</a><a href="#features">Features</a><a href="#proof">Evidence</a></nav><article><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Browser through native host and editor clients through local IPC to one service. Only the service talks to ServiceNow." viewBox="0 0 1000 586"><defs><pattern id="g" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" stroke="#1e293b" fill="none"/></pattern><marker id="a" markerWidth="7" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0L7 3L0 6Z" fill="#94a3b8"/></marker></defs><rect width="100%" height="100%" fill="url(#g)"/><rect x="18" y="131" width="964" height="260" rx="12" stroke="#fb7185" stroke-dasharray="5 5" fill="none"/><text x="500" text-anchor="middle" y="155" fill="#fb7185" font-size="10">AUTHENTICATED LOCAL IPC</text><path d="M145 90V180" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#a)"/><path d="M390 90V180" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#a)"/><path d="M620 90V180" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#a)"/><path d="M855 90V180" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#a)"/><path d="M145 244V300" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#a)"/><path d="M500 244V300" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#a)"/><path d="M855 244V300" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#a)"/><path d="M145 370V440" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#a)"/><path d="M500 370V440" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#a)"/><path d="M855 370V440" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#a)"/><rect x="40.0" y="26" width="210" height="64" rx="6" fill="#0f172a"/><rect x="40.0" y="26" width="210" height="64" rx="6" fill="#22d3ee" fill-opacity="0.10" stroke="#22d3ee"/><g text-anchor="middle"><text x="145" y="52" fill="#22d3ee" font-size="16" font-weight="bold">Chrome</text><text x="145" y="73" fill="#e2e8f0">Saved field hint</text></g><rect x="285.0" y="26" width="210" height="64" rx="6" fill="#0f172a"/><rect x="285.0" y="26" width="210" height="64" rx="6" fill="#22d3ee" fill-opacity="0.10" stroke="#22d3ee"/><g text-anchor="middle"><text x="390" y="52" fill="#22d3ee" font-size="16" font-weight="bold">Neovim</text><text x="390" y="73" fill="#e2e8f0">Lua adapter</text></g><rect x="515.0" y="26" width="210" height="64" rx="6" fill="#0f172a"/><rect x="515.0" y="26" width="210" height="64" rx="6" fill="#22d3ee" fill-opacity="0.10" stroke="#22d3ee"/><g text-anchor="middle"><text x="620" y="52" fill="#22d3ee" font-size="16" font-weight="bold">VS Code</text><text x="620" y="73" fill="#e2e8f0">Desktop extension</text></g><rect x="750.0" y="26" width="210" height="64" rx="6" fill="#0f172a"/><rect x="750.0" y="26" width="210" height="64" rx="6" fill="#22d3ee" fill-opacity="0.10" stroke="#22d3ee"/><g text-anchor="middle"><text x="855" y="52" fill="#22d3ee" font-size="16" font-weight="bold">CLI</text><text x="855" y="73" fill="#e2e8f0">Diagnostics + jobs</text></g><rect x="40.0" y="180" width="210" height="64" rx="6" fill="#0f172a"/><rect x="40.0" y="180" width="210" height="64" rx="6" fill="#34d399" fill-opacity="0.10" stroke="#34d399"/><g text-anchor="middle"><text x="145" y="206" fill="#34d399" font-size="16" font-weight="bold">Native host</text><text x="145" y="227" fill="#e2e8f0">Browser lifetime</text></g><rect x="285.0" y="180" width="440" height="64" rx="6" fill="#0f172a"/><rect x="285.0" y="180" width="440" height="64" rx="6" fill="#34d399" fill-opacity="0.10" stroke="#34d399"/><g text-anchor="middle"><text x="505" y="206" fill="#34d399" font-size="16" font-weight="bold">Editor proxy</text><text x="505" y="227" fill="#e2e8f0">Local stdio • one per client</text></g><rect x="750.0" y="180" width="210" height="64" rx="6" fill="#0f172a"/><rect x="750.0" y="180" width="210" height="64" rx="6" fill="#34d399" fill-opacity="0.10" stroke="#34d399"/><g text-anchor="middle"><text x="855" y="206" fill="#34d399" font-size="16" font-weight="bold">CLI transport</text><text x="855" y="227" fill="#e2e8f0">Typed requests</text></g><rect x="40.0" y="300" width="920" height="70" rx="6" fill="#0f172a"/><rect x="40.0" y="300" width="920" height="70" rx="6" fill="#34d399" fill-opacity="0.10" stroke="#34d399"/><g text-anchor="middle"><text x="500" y="326" fill="#34d399" font-size="16" font-weight="bold">NowSync desktop service    /    single writer</text><text x="500" y="347" fill="#e2e8f0">Identity + policy     •     editor routing     •     revisions     •     durable jobs     •     verification</text></g><rect x="30.0" y="440" width="230" height="64" rx="6" fill="#0f172a"/><rect x="30.0" y="440" width="230" height="64" rx="6" fill="#a78bfa" fill-opacity="0.10" stroke="#a78bfa"/><g text-anchor="middle"><text x="145" y="466" fill="#a78bfa" font-size="16" font-weight="bold">Local workspace</text><text x="145" y="487" fill="#e2e8f0">Files + SQLite journal</text></g><rect x="335.0" y="440" width="330" height="64" rx="6" fill="#0f172a"/><rect x="335.0" y="440" width="330" height="64" rx="6" fill="#fbbf24" fill-opacity="0.10" stroke="#fbbf24"/><g text-anchor="middle"><text x="500" y="466" fill="#fbbf24" font-size="16" font-weight="bold">ServiceNow</text><text x="500" y="487" fill="#e2e8f0">Approved provider • HTTPS</text></g><rect x="740.0" y="440" width="230" height="64" rx="6" fill="#0f172a"/><rect x="740.0" y="440" width="230" height="64" rx="6" fill="#a78bfa" fill-opacity="0.10" stroke="#a78bfa"/><g text-anchor="middle"><text x="855" y="466" fill="#a78bfa" font-size="16" font-weight="bold">OS vault</text><text x="855" y="487" fill="#e2e8f0">Account-scoped grants</text></g><text x="30" y="551" fill="#94a3b8">Arrows: call direction    /    Dashes: local trust boundary    /    Replies and events return on existing channels</text></svg></article><div class="cards"><aside><b>5–8 weeks</b>Read-only field opening · Linux</aside><aside><b>11–17 weeks</b>Two-editor MVP · controlled development</aside><aside><b>24–36 weeks</b>Desktop beta · qualified combinations</aside></div><p>Estimates at 30 focused hours/week. Proposed scope, not shipping status.</p><section id="design"><h1>NowSync / ScriptSync first</h1>
+<p><strong>Decision brief · proposed architecture · no deployment</strong></p>
+<p>Build the shortest useful loop: select a saved ServiceNow field, open it in the chosen editor, review a change, then prove what the instance stored and where it was captured. If those last two facts cannot be proved, keep the edit local. A green status must mean more than a successful HTTP request.</p>
+<p>Start with <code>sys_script_include.script</code>, Chrome desktop and local workspaces. Give Neovim the first end-to-end test because the plugin already exists. Ship a native VS Code desktop client in the same MVP. Both use one desktop service. Neither editor hosts the other. The browser is a launcher, not a credential relay.</p>
+<p><strong>Compatibility boundary.</strong> “ScriptSync first” means supporting that workflow in our own clients. It does not mean binary compatibility with the third-party VS Code extension, a replacement npm command implementing a private protocol, or requiring SN Utils. If an unmodified third-party client is mandatory, treat its authorized public integration point as a separate feasibility decision before promising compatibility.</p>
+<h2>1 / One owner for each decision</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Component</th>
+<th>Owns</th>
+<th>Does not own</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Chrome extension, TypeScript / MV3</td>
+<td>User gesture, current saved record context, browser-local tools, editor preference</td>
+<td>Instance tokens, arbitrary file paths, remote script saves</td>
+</tr>
+<tr>
+<td>Native host, Go</td>
+<td>Validate allowed extension origin, frame messages, start or locate the service, relay bounded messages</td>
+<td>Queue, identity persistence, editor logic</td>
+</tr>
+<tr>
+<td>Per-user daemon, Go</td>
+<td>Authenticated IPC, policy, revision history, workspace mapping, jobs, editor routing, audit and provider calls</td>
+<td>UI, browser DOM, automatic execution of downloaded code</td>
+</tr>
+<tr>
+<td>Neovim Lua and VS Code TypeScript</td>
+<td>Dirty state, focus, diff, review, save reason and native panels</td>
+<td>Remote locks, independent retries, provider credentials</td>
+</tr>
+<tr>
+<td>CLI, Go</td>
+<td>Diagnostics, local client transport, read and reviewed push, automation output</td>
+<td>Separate write path or permanent elevated access</td>
+</tr>
+<tr>
+<td>Provider interface</td>
+<td>Identity, read, revision evidence, capture evidence, guarded update, reconciliation</td>
+<td>Choosing the current editor or silently switching accounts</td>
+</tr>
+<tr>
+<td>Optional services</td>
+<td>Later: local search worker, LSP, agent adapters and self-hosted team sync</td>
+<td>Required infrastructure for one field or access to every workspace</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Why a Go desktop process rather than Node everywhere?</strong> Package the service, CLI, browser host and editor proxy as modes of one OS-native executable. This avoids depending on a developer's Node installation or the VS Code runtime for native launch. Use a native Windows pipe implementation with explicit ACLs. Keep TypeScript for browser and VS Code. The cost is a second language and per-architecture releases; mitigate with schema-generated types, pinned toolchains and shared conformance fixtures. Revisit if the initial signing, vault or SQLite driver spikes fail. No Kubernetes, hosted API, message broker or account required for core use.</p>
+<h3>Proposed boundaries</h3>
+<pre><code class="language-text">platform/
+  contracts/v1/          JSON Schema, capability declarations, tests, compatibility fixtures
+  cmd/nowsync/           CLI | daemon | native-host | editor-proxy | doctor
+  internal/domain/       target, revision, policy, job transitions; no OS imports
+  internal/service/      routing, scheduling, approvals, reconciliation
+  internal/providers/    fixture and independent ServiceNow adapters
+  internal/platform/     unix, windows, vault, launcher, workspace and SQLite
+  clients/browser/       MV3 worker + form and Studio adapters
+  clients/vscode/        native views, commands, document lifecycle, VSIX
+  sdk/                   typed client, extension manifest and conformance suite
+  packaging/             Windows, Linux, macOS installers and removal
+  tests/                 faults, protocol skew, UI, load, upgrades, OS matrix
+nowsync.nvim/            separate existing repo; opt-in provider boundary and Lua UI
+</code></pre>
+<p>Dependency direction: UI → contract → service → domain. Provider and OS implementations satisfy domain interfaces; the domain never imports editor APIs. Feature modules request typed operations rather than arbitrary SQL, file paths, URLs or shell commands. Build a single local service first. Split indexing into a worker only when measured contention justifies it.</p>
+<h2>2 / Follow one edit</h2>
+<ol>
+<li>The developer clicks <strong>Open in editor</strong> on the saved field <code>Greeting.script</code>. The browser worker checks the sender, top-level instance origin, approved frame and saved record. If the form is dirty, offer the stored version or a separate unsynced draft. Never label a draft as the remote baseline.</li>
+<li>Chrome starts a short-lived native host. It passes only a target hint and routing request to the per-user daemon. The daemon independently validates the origin against a paired account. No cookie, session token or script body crosses this link. If the account differs, show both identities where known and require deliberate selection. Do not infer identity from a URL.</li>
+<li>The approved provider reads the stored field, identity, scope and revision. A missing field is not an empty string. A hidden/unsupported field is not writable. Read access may succeed even when write and capture checks fail.</li>
+<li>Resolve a stable field ID. Ask active clients for dirty state. If any client reports edits, fails to answer or disk differs from the known projection, preserve both versions and offer a comparison. Otherwise stage, rename and register the projection. Send one open event to the selected editor. If closed, launch the configured application with a single-use opaque handoff, wait for registration and claim once. Never accept an arbitrary command from a web page.</li>
+<li>The editor sends a frozen UTF-8 snapshot, file identity, buffer revision, save intent and base revision. Persist content and job atomically before acknowledging <strong>saved locally</strong>. An editor crashing before acknowledgment must leave the user's working file intact. A watcher may propose an edit but never dispatch one.</li>
+<li>On explicit push, show target, principal, set, scope and diff. Check grant, current lease, immutable snapshot, projected path and remote base again. Queue by canonical origin + table + record ID across workspaces and principals. The first revision to pass wins. A second stale snapshot becomes a conflict, not an automatic overwrite.</li>
+<li>Record the dispatch intent durably. Submit at most once for this job. Fetch the exact field again and independently confirm update capture. Only then acknowledge <strong>verified</strong>. An edit typed meanwhile remains a newer job; never mark a newer buffer clean using an older receipt.</li>
+</ol>
+<h2>3 / Provider and safety boundary</h2>
+<p>For Australia, evaluate an approved desktop OAuth authorization-code flow with PKCE in the system browser. Register the allowed callback explicitly; test redirect restrictions, state validation, SSO, token renewal and revocation on the intended instance. Never ship a confidential client secret. Use the OS vault for durable grants. If PKCE or principal resolution cannot be supported safely, allow fixture mode only until an approved alternative exists.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Requirement</th>
+<th>Candidate implementation</th>
+<th>Stop condition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Read persisted field</td>
+<td>Authorized Table API GET <code>/api/now/table/{table}/{sys_id}</code> with allowlisted field projection, raw values, revision and scope where available</td>
+<td>Principal, identity or field missing; deny rather than guessing</td>
+</tr>
+<tr>
+<td>Effective selection</td>
+<td>Provider verifies the intended set, its scope, state and effective writer in the actual authorization context</td>
+<td>Browser selection, profile preference or folder name alone is insufficient</td>
+</tr>
+<tr>
+<td>Guarded update</td>
+<td>Require a demonstrated server-enforced expected-revision condition for routine pushes. Evaluate a supported conditional endpoint, otherwise an approved scoped companion.</td>
+<td>Basic Table API PATCH is not assumed atomic conditional update. A GET followed by PATCH leaves a race.</td>
+</tr>
+<tr>
+<td>Evidence</td>
+<td>Re-read raw bytes, inspect revision and correlate the exact capture with the selected set and operation on that record</td>
+<td>A pre-existing update row alone proves nothing; ambiguous attribution stays unverified</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Go/no-go rule:</strong> OAuth success does not imply the same session or update set as the browser. Start read-only. With explicit owner authorization only, use an isolated disposable record, non-Default in-progress set in scope, original text snapshot and restore procedure. Change a comment, read it back through a second observation, check capture identity and restore with evidence. Test an intervening update and a set switch. If only an unguarded PATCH is available, restrict it to separately approved sandbox experiments, not the advertised safe push. A companion app is an optional instance change requiring scope and ACL review, deployment approval and a tracked release or update set. Do not assume a read-then-update script solves concurrency. Stop at read-only when the contract cannot be proved. No production writes in beta.</p>
+<h3>Persistent jobs</h3>
+<pre><code class="language-text">staged → checking → awaiting approval → ready → dispatching → verifying → verified
+              ↘ held / conflict                 ↘ unknown → reconcile
+                                                  ↘ rejected (definite refusal)
+</code></pre>
+<p>Persist <code>dispatching</code> before network I/O. Anything interrupted after that boundary is uncertain, even if it might never have left the machine. No automatic replay. Read back first. Equal value and proven capture can close the job; equal value alone means “value present, capture unknown.” A different value needs comparison; a matching old base is still not permission to retry. Cancel after dispatch cancels waiting, not the server action. A no-op never claims a new capture. A batch is a list of jobs, not one transaction. No silent rollback.</p>
+<h3>Minimal protocol and data model</h3>
+<p>Use versioned JSON-RPC 2.0 over authenticated local IPC, length-bounded frames and a stdio proxy for both editors. The proxy owns platform IPC details. Native Messaging has its own framing; keep it separate. Negotiate major/minor version, capability versions, workspace, audience and client ID. Reject incompatible majors before side effects. Ignore unknown optional reply fields, reject unknown write fields and never silently downgrade safeguards. Test current and previous supported client with the new service. Disable unsupported commands with a reason.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Operation</th>
+<th>Input → output</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>session.describe</code></td>
+<td>Paired client → principal, instance, provider capabilities and policy reasons; no secrets</td>
+</tr>
+<tr>
+<td><code>editor.register</code></td>
+<td>Workspace, surface, supported actions → expiring session and event cursor</td>
+</tr>
+<tr>
+<td><code>field.open</code></td>
+<td>Approved origin, table, ID, field and preference → field handle, base revision, open claim</td>
+</tr>
+<tr>
+<td><code>edit.stage</code></td>
+<td>Handle, lease epoch, base, snapshot, intent and client operation ID → durable job ID</td>
+</tr>
+<tr>
+<td><code>edit.review</code></td>
+<td>Job → frozen diff, effective identity, update set, preconditions and expiring review ID</td>
+</tr>
+<tr>
+<td><code>edit.commit</code></td>
+<td>Job + approval for that exact revision → receipt or typed hold; no replacement body</td>
+</tr>
+<tr>
+<td><code>job.inspect</code> / <code>job.reconcile</code></td>
+<td>Job → observed state and evidence. Reconcile performs reads only.</td>
+</tr>
+<tr>
+<td><code>events.resume</code></td>
+<td>Last cursor → permitted changes or a full-state refresh when history expired</td>
+</tr>
+</tbody>
+</table></div>
+<p>Illustrative request after pairing, not a live API response:</p>
+<pre><code class="language-json">{&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:&quot;q7&quot;,&quot;method&quot;:&quot;field.open&quot;,&quot;params&quot;:{&quot;connection&quot;:&quot;dev-team&quot;,&quot;table&quot;:&quot;sys_script_include&quot;,&quot;recordId&quot;:&quot;11111111111111111111111111111111&quot;,&quot;field&quot;:&quot;script&quot;,&quot;preferredEditor&quot;:&quot;neovim&quot;}}
+</code></pre>
+<p>Operation IDs deduplicate local submissions. Reusing an ID with other content is an error. Bind reviews to principal, connection generation, target, scope, set, base and candidate. Do not assume a local identifier gives exactly-once delivery on a remote server. Return structured outcomes such as <code>stale_base</code>, <code>wrong_scope</code>, <code>unsupported_guard</code>, <code>identity_changed</code>, <code>approval_expired</code>, <code>capture_unknown</code> and <code>delivery_unknown</code>.</p>
+<p>SQLite on <strong>local disk</strong>, one daemon writer, WAL and durable commits. Use transactions for job metadata, content blobs and the event outbox. Encrypt retained sensitive snapshots with OS-protected keys via established libraries. Ordinary working files remain readable by the owner; disclose that. Do not sync secrets or cache raw records in team storage. Keep pending bytes until resolved or explicitly exported and discarded. Purge resolved backups on configurable retention. Never log script text, auth headers or query bodies.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Entity</th>
+<th>Keys / invariant</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Connection</td>
+<td>Approved origin + principal + domain + generation; invalidation removes grants and quarantines old jobs</td>
+</tr>
+<tr>
+<td>Projection</td>
+<td>Workspace + connection + table + record + field → unique normalized relative path, base revision, exact byte fingerprint</td>
+</tr>
+<tr>
+<td>Snapshot</td>
+<td>Immutable bytes, encoding, line ending, trailing newline, base and creation time</td>
+</tr>
+<tr>
+<td>Lease</td>
+<td>Field handle, editor session, monotonic epoch and expiry. A stale owner may stage a draft but cannot publish.</td>
+</tr>
+<tr>
+<td>Job and receipt</td>
+<td>Unique client operation, snapshot, review, policy version, attempt state, expected and observed capture</td>
+</tr>
+<tr>
+<td>Outbox</td>
+<td>Ordered sequence per workspace, source client, event ID, bounded retention; duplicate deliveries harmless</td>
+</tr>
+</tbody>
+</table></div>
+<h2>4 / Three operating systems, one test contract</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Concern</th>
+<th>Windows 11 x64</th>
+<th>Linux x64</th>
+<th>macOS arm64 and Intel where supported</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Distribution</td>
+<td>Authenticode-signed per-user installer, HKCU Chrome native host registration</td>
+<td>Signed native package or verified user installer; per-user Chrome manifest; test Ubuntu LTS and Arch family</td>
+<td>Developer ID signed and notarized package, per-user Chrome manifest, Gatekeeper test</td>
+</tr>
+<tr>
+<td>IPC</td>
+<td>Named pipe, explicit user SID DACL, local-only, first-instance protection</td>
+<td>Short socket under private XDG runtime directory, owner checks</td>
+<td>Short private runtime socket; check byte limit, not just characters</td>
+</tr>
+<tr>
+<td>Secrets / state</td>
+<td>Credential Manager or DPAPI; LocalAppData</td>
+<td>Secret Service; XDG state. If unavailable, no durable secrets and no unsafe fallback</td>
+<td>Keychain and Application Support; validate locked-vault behavior</td>
+</tr>
+<tr>
+<td>Editor launch</td>
+<td>Validated absolute executable and literal arguments, no shell</td>
+<td>Desktop entry or configured command argv; Wayland/X11; no synthetic typing</td>
+<td>Bundle identity or absolute executable; do not rely on GUI PATH</td>
+</tr>
+<tr>
+<td>Regression</td>
+<td>Reserved names, NTFS case, locks, CRLF, spaces, antivirus delays</td>
+<td>Case sensitivity, permission modes, signal, sleep, missing systemd</td>
+<td>Unicode normalization, APFS case, quarantine, sleep/wake</td>
+</tr>
+</tbody>
+</table></div>
+<p>Start the daemon on demand. The host must be disposable: a browser restart cannot own the queue. Acquire an OS lock before cleaning stale endpoints. Verify both peers through OS identity and an authenticated pairing mechanism. Restrict extension IDs explicitly. Browser host uses stdout only for frames and stderr for redacted errors. Keep browser messages under 64 KiB by design; transfer file data over the local editor channel. Do not expose a TCP listener. Define same-account malware as outside the security guarantee; workspace content and web pages remain untrusted.</p>
+<p>Use a private root per connection. The logical address is authoritative; display names are not keys. Allocate a portable sanitized slug and disambiguate with stable IDs. Reject absolute paths, traversal, symlink or reparse escapes and case-fold collisions before writes. Compare on disk immediately before replacement, preserve divergent copies and use same-directory staging and recovery journals. A disk rename and DB commit are not one atomic operation. Test interruption between both steps. No shared database on cloud drives, NFS or SMB. WSL, SSH, containers, web editors, sandboxed browsers, Firefox, Edge and Safari require separate qualification, not implied by desktop support.</p>
+<h2>5 / Migration, reuse and scaling</h2>
+<ol>
+<li>Keep the working plugin and its configured service intact. Introduce an opt-in provider at the <strong>operation</strong> boundary, not just an executable override. Route native workspaces before installing legacy watch, queue or upload hooks. Reuse menus, diffs, diagnostics, local snippets and navigation where ownership permits. Do not reuse private protocol fixtures. Native events use subscriptions, not log scraping.</li>
+<li>Start with a separate root. Stop new writes in the source workspace, inventory pending items, export drafts, preview mappings and independently fetch remote baselines. Never import a session or replay existing jobs. Run read-only side by side in different roots. Roll back by pausing native jobs, exporting unsent changes, closing native clients and reselecting the old workspace. No dual writers.</li>
+<li>VS Code uses Workspace Trust, TreeView, QuickPick, native diff and status bar. Do not activate writes in untrusted folders. Neither editor should equate a disk change with user consent. VS Code Save All may resemble individual manual saves; Neovim autosave may look like <code>:w</code>. If ambiguous, hold. Start with explicit <strong>Push</strong>; opt-in send-on-save only for a demonstrably deliberate action.</li>
+<li>Add new record classes through descriptors: supported fields, language and size hints, required evidence, scope resolver and permission tests. Widgets share a record lock across HTML, script and style. A new class defaults read-only. No generic record creation, background execution or deletion in the first field channel.</li>
+<li>A feature manifest declares ID, schema, operations, minimum version, permissions and effects. Prove reuse with a read-only update-set report in browser, CLI and both editors. Begin with declarative packages; isolated executable workers later. No direct file, token or network grants to third-party modules. Team sync is optional and cannot dispatch local writes. Keep LSP/search indexes scoped by identity; clear on revocation. SDK jobs are a separate adapter and require explicit Git-aware approval.</li>
+</ol>
+<p><strong>Initial budgets to measure, not benchmark results:</strong> test 10,000 projections across three instances, two editors, 50 concurrent launches, 1,000 duplicate event deliveries and a 1,000-item offline queue. Aim for p95 below 250 ms for a warm local open after data is available and below 100 ms to acknowledge a 100 KiB local stage on reference SSD hardware. Measure provider time separately. Start with four reads per origin, one dispatch per record and a single mutating lane per identity while session selection is shared. Respect Retry-After on safe reads; pause background indexing under pressure. Bound queue bytes, stop accepting new work before disk exhaustion and expose backlog, oldest job age, latency, holds and reconciliation counts. A full disk must never produce a successful staging receipt.</p>
+<a href="#top">↑ Overview</a></section><section id="road"><h1>Roadmap and release gates</h1>
+<p><strong>Planning range, not a deadline.</strong> One experienced engineer with 30 focused hours per week, access to an authorized development environment, test hardware and a reviewer. Elapsed time starts when those inputs exist. Estimates include test work, no assumed AI speedup. External reviews, waiting for approvals and development of a nontrivial instance companion are not included. Re-estimate after S0 and S4. Each gate depends on the previous one; start signing, VM access and privacy review during S0.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Gate</th>
+<th>Deliverable</th>
+<th>Effort, weeks</th>
+<th>Cumulative week</th>
+<th>Evidence to exit</th>
+<th>If blocked</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S0</td>
+<td>Prove the integration</td>
+<td>1–2</td>
+<td>1–2</td>
+<td>Approved identity; a field read; evidence plan for capture and conditional writes; native host starts on each OS.</td>
+<td>If access is delayed, run only fixtures; withhold live dates.</td>
+</tr>
+<tr>
+<td>S1</td>
+<td>Shared service and contracts</td>
+<td>2–3</td>
+<td>3–5</td>
+<td>Generated clients, fake provider, IPC handshake, queue, migration and cold-launch tests on all targets.</td>
+<td>No writes until durable restart passes.</td>
+</tr>
+<tr>
+<td>S2</td>
+<td>First usable read-only slice</td>
+<td>2–3</td>
+<td>5–8</td>
+<td>Chrome click → selected workspace → Neovim on Linux. CLI works with Chrome closed. Verify a read on an authorized dev target.</td>
+<td>Release as read-only if capture remains unknown.</td>
+</tr>
+<tr>
+<td>S3</td>
+<td>Safe single-field push</td>
+<td>3–5</td>
+<td>8–13</td>
+<td>Snapshot, stale-base hold, approved single write, read-back, capture receipt and recovery. Demonstrate a controlled canary with separate permission.</td>
+<td>If strict guards are absent, do not enable routine push.</td>
+</tr>
+<tr>
+<td>S4</td>
+<td>Two-editor MVP</td>
+<td>3–4</td>
+<td>11–17</td>
+<td>VSIX with Explorer, Studio link prototype, Neovim adapter, queue UI and dual-editor tests. All OSes build; Linux is the reference installation.</td>
+<td>No public claim of platform parity yet.</td>
+</tr>
+<tr>
+<td>S5</td>
+<td>Three-platform distribution</td>
+<td>5–7</td>
+<td>16–24</td>
+<td>Package, sign, notarize, install, update, repair and remove on supported targets; prove native launch and credential storage.</td>
+<td>External signing and store reviews can delay publication.</td>
+</tr>
+<tr>
+<td>S6</td>
+<td>Expand the ScriptSync workflows</td>
+<td>4–6</td>
+<td>20–30</td>
+<td>Business rules, client scripts, widget field set, history, cross-instance read-only compare, scope tree, reviewed queue and module demonstration.</td>
+<td>Per-class capture and ACL tests required. No silent partial batches.</td>
+</tr>
+<tr>
+<td>S7</td>
+<td>Public beta qualification</td>
+<td>4–6</td>
+<td>24–36</td>
+<td>Fault injection, compatibility, privacy, load, clean machine tests, pilot feedback, accessibility, docs and rollback rehearsal.</td>
+<td>Release only proven OS/browser/editor combinations.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The beta is <strong>720–1080 focused hours</strong>. At 15 hours/week, budget <strong>48–72 weeks</strong> before external delays. A second engineer can take installers and editor UI after the contract freezes, but cannot remove access, concurrency or signing gates. Do not divide elapsed time by the number of agents.</p>
+<h2>First sprint decisions</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Owner</th>
+<th>First work</th>
+<th>Evidence required</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Product</td>
+<td>Confirm workflow compatibility versus requiring the unmodified third-party extension</td>
+<td>Written target; stop if binary compatibility required without a supported contract</td>
+</tr>
+<tr>
+<td>Instance owner</td>
+<td>Identify a disposable, authorized dev target; assess PKCE, ACLs, scope and capture visibility</td>
+<td>Read-only capability matrix. Any canary or companion deployment requires separate explicit authorization.</td>
+</tr>
+<tr>
+<td>Desktop engineer</td>
+<td>Validate native host registration, OS vault, authenticated IPC and editor cold start on all targets</td>
+<td>Clean-profile trace and removal test; select SQLite driver and signing process</td>
+</tr>
+<tr>
+<td>Plugin maintainer</td>
+<td>Identify legacy watcher and queue ownership; document opt-in switch and rollback</td>
+<td>A native workspace cannot invoke legacy writes; both editors can edit a mock field</td>
+</tr>
+<tr>
+<td>QA</td>
+<td>Define fixtures and negative tests first</td>
+<td>No secrets, no customer records, no network needed for simulated provider</td>
+</tr>
+</tbody>
+</table></div>
+<h2>Public beta gates</h2>
+<ul>
+<li>Clean-machine matrix: Windows 11 x64, Ubuntu LTS x64, Arch-family x64, macOS arm64 and Intel if supported. Exercise Chrome stable with packaged VS Code and Neovim on every target. Record exact OS, browser, editor and build versions. Test clean install, upgrade with queued work, crash recovery, lock screen, suspend, uninstall, rollback and reinstallation. Store publication is a separate milestone.</li>
+<li>Data fidelity: empty vs missing, CRLF, LF, no final newline, Unicode and case collisions, same display name, long paths, locked files and Save As. Kill before and after each state transition, including migration. Check SQLite integrity and recover every acknowledged snapshot.</li>
+<li>Multi-editor: dirty file + browser click, both clients on same base, delayed responses, duplicate and reordered notifications, multiple windows, launch while offline. One explicit action yields at most one dispatch. Never discard either version.</li>
+<li>Security: second OS account denied; unknown extension, remote pipe client, untrusted workspace, expired principal, wrong origin, stale review, blocked field and production target all denied. Verify redaction in diagnostics, backups and exported traces.</li>
+<li>Provider: distinguish read denial from blank data. Inject server normalization, lost response after commit, silent field omission, set changes, concurrent edits and partial batch failure. No automatic replay. Require independent proof for the shipped provider, not just the fixture.</li>
+<li>Performance: record cold/warm p50 and p95, memory, queue depths and recovery duration using the architecture budgets. Upgrade tests cover one prior supported client. No unresolved data loss, wrong-target, credential disclosure or false success issues.</li>
+</ul>
+<h2>After beta: separate investments</h2>
+<p>These are intentionally <strong>not</strong> in the beta timeframe. Stage by demonstrated user demand and re-estimate after the provider is proven. Each range is provisional single-engineer effort in focused weeks; integrations may overlap.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Track</th>
+<th>Range</th>
+<th>Needs</th>
+<th>Deliverable</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Developer workbench</td>
+<td>6–12</td>
+<td>Field catalog and stable permissions</td>
+<td>Navigation, form/list inspection, commands, snippets and relationship views</td>
+</tr>
+<tr>
+<td>Advanced engineering</td>
+<td>8–16</td>
+<td>Approved data access, index isolation</td>
+<td>Search, metadata, LSP, dependency and update set analysis, CI reports</td>
+</tr>
+<tr>
+<td>Rich integrations</td>
+<td>8–16</td>
+<td>Separate permissions and audit policy</td>
+<td>SDK, record operations, browser debugging, AI proposals and expanded editors</td>
+</tr>
+<tr>
+<td>Team and extension platform</td>
+<td>12–24</td>
+<td>Governance, tenancy and privacy review</td>
+<td>Self-hosted backup, sharing, policies, extension catalog and administration</td>
+</tr>
+</tbody>
+</table></div>
+<p>These ranges are for initial releases of those tracks, not a guarantee of exhaustive reference parity. Unavailable APIs, commercial support, full enterprise deployment, accessibility certification, new browsers and ongoing release maintenance require their own estimates.</p>
+<a href="#top">↑ Overview</a></section><section id="features"><h1>Feature list and acceptance tests</h1>
+<p>All rows are planned. Later means retained outside the ScriptSync beta. See the CSV inventory for individual editor commands and the wider backlog.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Gate</th>
+<th>Feature</th>
+<th>Actor</th>
+<th>Trigger</th>
+<th>Pass condition</th>
+<th>Negative case</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>F01</td>
+<td>S0</td>
+<td>Identity proof</td>
+<td>Admin + developer</td>
+<td>Authorize a desktop connection</td>
+<td>Read back principal, origin, domain and a permitted script</td>
+<td>Wrong account or missing permission leaves writes off</td>
+</tr>
+<tr>
+<td>F02</td>
+<td>S0</td>
+<td>Capture proof</td>
+<td>Release owner</td>
+<td>Approve a disposable test record</td>
+<td>Prove selected set, scope, capture and restore independently</td>
+<td>Unknown or Default blocks routine writes</td>
+</tr>
+<tr>
+<td>F03</td>
+<td>S0</td>
+<td>Host probe</td>
+<td>Installer</td>
+<td>Install helper and click diagnostics</td>
+<td>Native ping and trusted peer on each OS</td>
+<td>Unknown extension ID rejected</td>
+</tr>
+<tr>
+<td>F04</td>
+<td>S1</td>
+<td>Capability negotiation</td>
+<td>Each client</td>
+<td>Connect with old and new schemas</td>
+<td>Only compatible typed actions advertised</td>
+<td>Major mismatch gives upgrade action</td>
+</tr>
+<tr>
+<td>F05</td>
+<td>S1</td>
+<td>Singleton and recovery</td>
+<td>Daemon</td>
+<td>Start simultaneously and interrupt a queued edit</td>
+<td>One owner, acknowledged bytes recoverable</td>
+<td>Never resend in-flight work</td>
+</tr>
+<tr>
+<td>F06</td>
+<td>S1</td>
+<td>Offline provider</td>
+<td>Developer</td>
+<td>Run scripted fault cases</td>
+<td>Deterministic fixture trace without external traffic</td>
+<td>Unexpected network fails suite</td>
+</tr>
+<tr>
+<td>F07</td>
+<td>S2</td>
+<td>Open field</td>
+<td>Browser</td>
+<td>Click saved Script Include script</td>
+<td>Open persisted value in chosen editor</td>
+<td>Unsaved draft stays separate</td>
+</tr>
+<tr>
+<td>F08</td>
+<td>S2</td>
+<td>Refresh and diff</td>
+<td>Neovim + CLI</td>
+<td>Compare edited file with server</td>
+<td>Show both versions without writing</td>
+<td>Dirty buffer and external disk edits preserved</td>
+</tr>
+<tr>
+<td>F09</td>
+<td>S2</td>
+<td>Connection diagnostics</td>
+<td>CLI</td>
+<td>Run doctor</td>
+<td>Explain provider, principal, editor route and host status</td>
+<td>No tokens or script bodies in diagnostics</td>
+</tr>
+<tr>
+<td>F10</td>
+<td>S2</td>
+<td>Workspace import</td>
+<td>Developer</td>
+<td>Preview legacy mappings into fresh root</td>
+<td>Map reviewed IDs and re-read remote base</td>
+<td>Ambiguity or pending edits block cutover</td>
+</tr>
+<tr>
+<td>F11</td>
+<td>S3</td>
+<td>Explicit push</td>
+<td>Neovim + CLI</td>
+<td>Confirm frozen field revision</td>
+<td>One dispatch and separate value and capture receipts</td>
+<td>Changed revision blocks submission</td>
+</tr>
+<tr>
+<td>F12</td>
+<td>S3</td>
+<td>Reconnect and review</td>
+<td>Developer</td>
+<td>Lose reply and restart</td>
+<td>Reconcile before enabling manual action</td>
+<td>No timer or bulk retry of unknown jobs</td>
+</tr>
+<tr>
+<td>F13</td>
+<td>S3</td>
+<td>Conflict review</td>
+<td>Developer</td>
+<td>Change same record externally</td>
+<td>Show base, local and fetched text</td>
+<td>Recheck even after approval</td>
+</tr>
+<tr>
+<td>F14</td>
+<td>S4</td>
+<td>Editor handoff</td>
+<td>Browser</td>
+<td>Choose VS Code, Neovim or Ask</td>
+<td>Focus one open document or launch selected app</td>
+<td>Missing editor offers alternate; no write</td>
+</tr>
+<tr>
+<td>F15</td>
+<td>S4</td>
+<td>Application explorer</td>
+<td>VS Code + Neovim</td>
+<td>Link app from Studio or select scope</td>
+<td>Lazy-load supported records and fields</td>
+<td>Unsupported surface offers manual selection</td>
+</tr>
+<tr>
+<td>F16</td>
+<td>S4</td>
+<td>Save semantics</td>
+<td>Both editors</td>
+<td>Explicit save vs autosave, Save All and Save As</td>
+<td>Only approved explicit revision eligible</td>
+<td>Unclassified events stay local</td>
+</tr>
+<tr>
+<td>F17</td>
+<td>S4</td>
+<td>Status and queue</td>
+<td>Both editors</td>
+<td>Inspect pending changes</td>
+<td>Show instance, principal, scope, set and receipt</td>
+<td>Stale session invalidates approvals</td>
+</tr>
+<tr>
+<td>F18</td>
+<td>S5</td>
+<td>Native distribution</td>
+<td>Installer</td>
+<td>Clean install, update, repair, remove</td>
+<td>Registered correct host, working vault and rollback</td>
+<td>Nothing removed from working scripts</td>
+</tr>
+<tr>
+<td>F19</td>
+<td>S6</td>
+<td>Field catalog</td>
+<td>Editors</td>
+<td>Open supported rule, client script and widget fields</td>
+<td>Text, language and identity correct per class</td>
+<td>Unsupported class is read-only</td>
+</tr>
+<tr>
+<td>F20</td>
+<td>S6</td>
+<td>History and compare</td>
+<td>Editors</td>
+<td>Pick prior revision or second instance</td>
+<td>Read-only diff labels both sides</td>
+<td>No implicit match by name or cross-instance write</td>
+</tr>
+<tr>
+<td>F21</td>
+<td>S6</td>
+<td>Bulk workflows</td>
+<td>Developer</td>
+<td>Scope pull and reviewed queue</td>
+<td>Per-record receipts, bounded concurrency and cancellation</td>
+<td>Partial failures visible, no blanket success</td>
+</tr>
+<tr>
+<td>F22</td>
+<td>S6</td>
+<td>Module demonstration</td>
+<td>All clients</td>
+<td>Install a read-only update set report</td>
+<td>View same results through four clients without core change</td>
+<td>Denied consistently; uninstall removes actions</td>
+</tr>
+<tr>
+<td>F23</td>
+<td>S7</td>
+<td>Desktop qualification</td>
+<td>QA</td>
+<td>Run platform and load gates</td>
+<td>Publish supported combinations with evidence</td>
+<td>Unproven combinations remain experimental</td>
+</tr>
+<tr>
+<td>F24</td>
+<td>Later</td>
+<td>Browser suite</td>
+<td>Browser</td>
+<td>Run standalone commands and inspection</td>
+<td>Navigation, forms, lists, scripts, snippets, CSDM and dashboards independent of editor</td>
+<td>No daemon required for local actions</td>
+</tr>
+<tr>
+<td>F25</td>
+<td>Later</td>
+<td>Developer tooling</td>
+<td>Editors + CLI</td>
+<td>Find references or inspect impact</td>
+<td>Shared metadata and source index supports LSP, diagnostics, update reviews and CI</td>
+<td>No private results across principals</td>
+</tr>
+<tr>
+<td>F26</td>
+<td>Later</td>
+<td>Application lifecycle</td>
+<td>Editors + CLI</td>
+<td>Preview SDK operations and record changes</td>
+<td>Separate jobs for SDK, attachments, REST, batch, background and form operations</td>
+<td>No generic execution via field channel</td>
+</tr>
+<tr>
+<td>F27</td>
+<td>Later</td>
+<td>Agent tools</td>
+<td>Opt-in clients</td>
+<td>Request an approved contextual operation</td>
+<td>Typed read tools and distinct reviewed proposals</td>
+<td>No independent write authority</td>
+</tr>
+<tr>
+<td>F28</td>
+<td>Later</td>
+<td>Collaboration</td>
+<td>Team admin</td>
+<td>Share approved resources</td>
+<td>Self-hostable policies, revision history, backup, marketplace and governance</td>
+<td>No automatic upload of local scripts</td>
+</tr>
+</tbody>
+</table></div>
+<a href="#top">↑ Overview</a></section><section id="proof"><h1>Evidence and boundaries</h1>
+<h2>Supplied guide</h2>
+<p>The private reference at <code>~/sn-utils-snu-0.6.10/AGENTS.md</code> describes a study of the published package. Its scope statement explicitly says it was not executed against a live ServiceNow instance, browser extension or MCP client. Only the guide was present in that folder. It is not a conformance test, a public protocol specification or a grant of reuse rights.</p>
+<p>The following checks compare its opening metadata with the public npm registry for the exact release. No upstream executable was run. This verifies agreement with registry declarations, not an independent hash of downloaded package bytes. No private protocol or internal code was used as a build contract. The architecture is based on our editor requirements, publicly documented platform APIs and testing gates. Product and license review should precede distribution.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Claim</th>
+<th>Observed</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>version</td>
+<td><code>0.6.10</code></td>
+<td>Matches guide</td>
+</tr>
+<tr>
+<td>license</td>
+<td><code>SEE LICENSE IN LICENSE.md</code></td>
+<td>Matches guide</td>
+</tr>
+<tr>
+<td>dist.integrity</td>
+<td><code>sha512-ei7vwon0IwoMyPHchDWzlKXsnYgoWZlH80MaL7qOnrr2LgJ5yyYoHge80IFn3KIGGELQ65UzS9oC1d2mQ05lPQ==</code></td>
+<td>Matches guide</td>
+</tr>
+<tr>
+<td>engines</td>
+<td><code>{&quot;node&quot;: &quot;&gt;=20.0.0&quot;}</code></td>
+<td>Matches guide</td>
+</tr>
+<tr>
+<td>dist.fileCount</td>
+<td><code>229</code></td>
+<td>Matches guide</td>
+</tr>
+<tr>
+<td>dependencies</td>
+<td><code>{&quot;ws&quot;: &quot;^8.23.2&quot;, &quot;zod&quot;: &quot;^4.6.7&quot;, &quot;xml-js&quot;: &quot;1.6.11&quot;, &quot;@modelcontextprotocol/sdk&quot;: &quot;^1.32.2&quot;}</code></td>
+<td>Matches guide</td>
+</tr>
+</tbody>
+</table></div>
+<p>Not verified: internal tool counts, wire behavior, performance, third-party interoperability or licensing permission. Existing integration tests are not evidence for a new provider. No instance, ServiceNow MCP, remote records or user workspace edits were used for validation.</p>
+<h2>Design sources</h2>
+<ul>
+<li>Local ServiceNow Australia corpus <code>~/snow-data/docs/australia/text/api-reference.txt</code>, lines 618409 and 618749: GET and PATCH a named record. These document retrieval and update, not guaranteed conditional writes or update set attribution.</li>
+<li>Local <code>platform-security.txt</code>, lines 108184–108193 and 108320–108321: public client authorization code with PKCE; registration and permissions still need an instance-specific check.</li>
+<li>Existing Neovim command reference at <code>~/Projects/nowsync.nvim/docs/commands.md</code> (local HEAD <code>0a40e93</code>). Existing user experience is the migration reference. Revalidate individual operations, not just matching command names.</li>
+<li>Local product scope and paid-feature backlog remain parent requirements. Trace IDs N are documented command rows, P plan rows, G supplementary details, D documentation pages. They overlap; never total them as features. These IDs describe this snapshot only. Retain assigned IDs when maintaining the inventory.</li>
+<li><a href="https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging">Chrome Native Messaging</a> — host process lifetime, registry and manifest rules, native framing and 1 MB outbound limit.</li>
+<li><a href="https://code.visualstudio.com/api/extension-guides/workspace-trust">VS Code Workspace Trust</a> — gate active operations on trusted workspaces.</li>
+<li><a href="https://www.sqlite.org/wal.html">SQLite WAL</a> — local filesystems only.</li>
+<li><a href="https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights">Windows pipe security</a> — provide an explicit descriptor instead of default access.</li>
+<li><a href="https://snutils.com/legal/service-terms">SN Utils terms</a> — restrictions on reverse engineering and competitive use; obtain permission before any restricted integration.</li>
+</ul>
+<h2>Review record</h2>
+<p>Three independent, tool-free Claude Opus 5.6 low-effort consultations covered desktop portability, write safety and estimation. They did not see the private reference or customer data. Resulting design changes: isolate native host lifetime from the service, require explicit Windows pipe protections, separate value and capture evidence, and distinguish unsigned MVP from public beta. Recommendations are not platform test results.</p>
+<a href="#top">↑ Overview</a></section><footer>NOWSYNC / PLANNING ONLY • Separate approval required before any instance write.</footer></main></html>

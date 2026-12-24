@@ -1,0 +1,29 @@
+ID,Gate,Workstream,Actor,Trigger,Acceptance evidence required,Failure test,Native status
+F01,S0,Identity proof,Admin + developer,Authorize a desktop connection,"Read back principal, origin, domain and a permitted script",Wrong account or missing permission leaves writes off,Planned
+F02,S0,Capture proof,Release owner,Approve a disposable test record,"Prove selected set, scope, capture and restore independently",Unknown or Default blocks routine writes,Planned
+F03,S0,Host probe,Installer,Install helper and click diagnostics,Native ping and trusted peer on each OS,Unknown extension ID rejected,Planned
+F04,S1,Capability negotiation,Each client,Connect with old and new schemas,Only compatible typed actions advertised,Major mismatch gives upgrade action,Planned
+F05,S1,Singleton and recovery,Daemon,Start simultaneously and interrupt a queued edit,"One owner, acknowledged bytes recoverable",Never resend in-flight work,Planned
+F06,S1,Offline provider,Developer,Run scripted fault cases,Deterministic fixture trace without external traffic,Unexpected network fails suite,Planned
+F07,S2,Open field,Browser,Click saved Script Include script,Open persisted value in chosen editor,Unsaved draft stays separate,Planned
+F08,S2,Refresh and diff,Neovim + CLI,Compare edited file with server,Show both versions without writing,Dirty buffer and external disk edits preserved,Planned
+F09,S2,Connection diagnostics,CLI,Run doctor,"Explain provider, principal, editor route and host status",No tokens or script bodies in diagnostics,Planned
+F10,S2,Workspace import,Developer,Preview legacy mappings into fresh root,Map reviewed IDs and re-read remote base,Ambiguity or pending edits block cutover,Planned
+F11,S3,Explicit push,Neovim + CLI,Confirm frozen field revision,One dispatch and separate value and capture receipts,Changed revision blocks submission,Planned
+F12,S3,Reconnect and review,Developer,Lose reply and restart,Reconcile before enabling manual action,No timer or bulk retry of unknown jobs,Planned
+F13,S3,Conflict review,Developer,Change same record externally,"Show base, local and fetched text",Recheck even after approval,Planned
+F14,S4,Editor handoff,Browser,"Choose VS Code, Neovim or Ask",Focus one open document or launch selected app,Missing editor offers alternate; no write,Planned
+F15,S4,Application explorer,VS Code + Neovim,Link app from Studio or select scope,Lazy-load supported records and fields,Unsupported surface offers manual selection,Planned
+F16,S4,Save semantics,Both editors,"Explicit save vs autosave, Save All and Save As",Only approved explicit revision eligible,Unclassified events stay local,Planned
+F17,S4,Status and queue,Both editors,Inspect pending changes,"Show instance, principal, scope, set and receipt",Stale session invalidates approvals,Planned
+F18,S5,Native distribution,Installer,"Clean install, update, repair, remove","Registered correct host, working vault and rollback",Nothing removed from working scripts,Planned
+F19,S6,Field catalog,Editors,"Open supported rule, client script and widget fields","Text, language and identity correct per class",Unsupported class is read-only,Planned
+F20,S6,History and compare,Editors,Pick prior revision or second instance,Read-only diff labels both sides,No implicit match by name or cross-instance write,Planned
+F21,S6,Bulk workflows,Developer,Scope pull and reviewed queue,"Per-record receipts, bounded concurrency and cancellation","Partial failures visible, no blanket success",Planned
+F22,S6,Module demonstration,All clients,Install a read-only update set report,View same results through four clients without core change,Denied consistently; uninstall removes actions,Planned
+F23,S7,Desktop qualification,QA,Run platform and load gates,Publish supported combinations with evidence,Unproven combinations remain experimental,Planned
+F24,Later,Browser suite,Browser,Run standalone commands and inspection,"Navigation, forms, lists, scripts, snippets, CSDM and dashboards independent of editor",No daemon required for local actions,Planned
+F25,Later,Developer tooling,Editors + CLI,Find references or inspect impact,"Shared metadata and source index supports LSP, diagnostics, update reviews and CI",No private results across principals,Planned
+F26,Later,Application lifecycle,Editors + CLI,Preview SDK operations and record changes,"Separate jobs for SDK, attachments, REST, batch, background and form operations",No generic execution via field channel,Planned
+F27,Later,Agent tools,Opt-in clients,Request an approved contextual operation,Typed read tools and distinct reviewed proposals,No independent write authority,Planned
+F28,Later,Collaboration,Team admin,Share approved resources,"Self-hostable policies, revision history, backup, marketplace and governance",No automatic upload of local scripts,Planned

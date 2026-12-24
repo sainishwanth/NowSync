@@ -1,0 +1,6 @@
+# Private development target — NowSync S0
+
+User-provided PDI: https://dev530620.service-now.com
+Login: https://dev530620.service-now.com/login_redirect.do?sysparm_stack=no
+
+Login URL returned HTTP 302 with successful TLS verification. User-supplied stats.do snapshot (Dec 23, 2026 PST): Brazil, build tag `glide-brazil-08-25-2026__patch2m-11-05-2026`, ONLINE / Fully Operational, 90-minute session timeout. Validate Brazil-specific behavior separately from the Australia reference. Roles, API permissions, OAuth registration and update capture remain unverified. Use fictional hosts in distributable artifacts. No instance changes authorized. User-reported Explorer GET returned a Script Include with source and revision metadata. sys_mod_count and active arrived as strings. This proves an Explorer read only. Next: repeat by sys_id with the intended provider under original picker settings. Writes and capture untested. Phase 0 extension (unpacked, Brave 1.101 / Chromium 159) previewed ScheduledInstallService live on Dec 24, 2026: GET 200 through the browser session; name, sys_id, scope name and ID, updated time and author, revision 214 and source start all matched the Explorer read. One read only; no instance changes. Do not include credentials or script content in test reports.
