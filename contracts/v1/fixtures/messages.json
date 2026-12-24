@@ -1,0 +1,242 @@
+[
+  {
+    "name": "paired open",
+    "valid": true,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":\"q7\",\"method\":\"field.open\",\"params\":{\"connection\":\"dev-team\",\"table\":\"sys_script_include\",\"recordId\":\"11111111111111111111111111111111\",\"field\":\"script\",\"preferredEditor\":\"neovim\"}}"
+  },
+  {
+    "name": "notification",
+    "valid": true,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"method\":\"events.resume\",\"params\":{\"cursor\":0}}"
+  },
+  {
+    "name": "cli",
+    "valid": true,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"session.hello\",\"params\":{\"major\":1,\"minor\":0,\"clientId\":\"local\",\"kind\":\"cli\",\"wanted\":[{\"name\":\"field.open\",\"version\":1}]}}"
+  },
+  {
+    "name": "browser",
+    "valid": true,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session.hello\",\"params\":{\"major\":1,\"minor\":1,\"clientId\":\"local\",\"kind\":\"browser\",\"wanted\":[{\"name\":\"field.open\",\"version\":1}]}}"
+  },
+  {
+    "name": "vscode",
+    "valid": true,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session.hello\",\"params\":{\"major\":1,\"minor\":2,\"clientId\":\"local\",\"kind\":\"vscode\",\"wanted\":[{\"name\":\"field.open\",\"version\":1}]}}"
+  },
+  {
+    "name": "neovim",
+    "valid": true,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"session.hello\",\"params\":{\"major\":1,\"minor\":3,\"clientId\":\"local\",\"kind\":\"neovim\",\"wanted\":[{\"name\":\"field.open\",\"version\":1}]}}"
+  },
+  {
+    "name": "commit",
+    "valid": true,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":\"q7\",\"method\":\"edit.commit\",\"params\":{\"jobId\":\"j\",\"reviewId\":\"r\"}}"
+  },
+  {
+    "name": "replacement",
+    "valid": false,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":\"q7\",\"method\":\"edit.commit\",\"params\":{\"jobId\":\"j\",\"reviewId\":\"r\",\"body\":\"\"}}"
+  },
+  {
+    "name": "unknown",
+    "valid": false,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":\"q7\",\"method\":\"edit.commit\",\"params\":{\"jobId\":\"j\",\"reviewId\":\"r\",\"path\":\"x\"}}"
+  },
+  {
+    "name": "wrong case",
+    "valid": false,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":\"q7\",\"method\":\"edit.commit\",\"params\":{\"jobId\":\"j\",\"reviewId\":\"r\",\"JobId\":\"b\"}}"
+  },
+  {
+    "name": "missing",
+    "valid": false,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":\"q7\",\"method\":\"edit.commit\",\"params\":{\"jobId\":\"j\"}}"
+  },
+  {
+    "name": "null",
+    "valid": false,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":\"q7\",\"method\":\"edit.commit\",\"params\":{\"jobId\":null,\"reviewId\":\"r\"}}"
+  },
+  {
+    "name": "path",
+    "valid": false,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":\"q7\",\"method\":\"edit.commit\",\"params\":{\"jobId\":\"../x\",\"reviewId\":\"r\"}}"
+  },
+  {
+    "name": "bad id",
+    "valid": false,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":true,\"method\":\"edit.commit\",\"params\":{\"jobId\":\"j\",\"reviewId\":\"r\"}}"
+  },
+  {
+    "name": "null id",
+    "valid": false,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":null,\"method\":\"edit.commit\",\"params\":{\"jobId\":\"j\",\"reviewId\":\"r\"}}"
+  },
+  {
+    "name": "version",
+    "valid": false,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"1.0\",\"id\":\"q7\",\"method\":\"edit.commit\",\"params\":{\"jobId\":\"j\",\"reviewId\":\"r\"}}"
+  },
+  {
+    "name": "unknown method",
+    "valid": false,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":\"q7\",\"method\":\"exec\",\"params\":{\"jobId\":\"j\",\"reviewId\":\"r\"}}"
+  },
+  {
+    "name": "mixed",
+    "valid": false,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":\"q7\",\"method\":\"edit.commit\",\"params\":{\"jobId\":\"j\",\"reviewId\":\"r\"},\"result\":{}}"
+  },
+  {
+    "name": "duplicate",
+    "valid": false,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\": \"2.0\", \"id\": \"q7\", \"method\": \"edit.commit\", \"params\": {\"job\\u0049d\":\"x\",\"jobId\": \"j\", \"reviewId\": \"r\"}}"
+  },
+  {
+    "name": "trailing",
+    "valid": false,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\": \"2.0\", \"id\": \"q7\", \"method\": \"edit.commit\", \"params\": {\"jobId\": \"j\", \"reviewId\": \"r\"}} {}"
+  },
+  {
+    "name": "future reply",
+    "valid": true,
+    "replyTo": "session.describe",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"principal\":\"dev\",\"instance\":\"https://acmedev.service-now.com\",\"capabilities\":[],\"policyReasons\":[],\"future\":true},\"extra\":1}"
+  },
+  {
+    "name": "error",
+    "valid": true,
+    "replyTo": "session.describe",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":\"q\",\"error\":{\"code\":-32000,\"message\":\"held\",\"data\":{\"outcome\":\"stale_base\"}}}"
+  },
+  {
+    "name": "both",
+    "valid": false,
+    "replyTo": "session.describe",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"principal\":\"dev\",\"instance\":\"https://acmedev.service-now.com\",\"capabilities\":[],\"policyReasons\":[],\"future\":true},\"extra\":1,\"error\":{\"code\":-32000,\"message\":\"held\",\"data\":{\"outcome\":\"stale_base\"}}}"
+  },
+  {
+    "name": "missing id",
+    "valid": false,
+    "replyTo": "session.describe",
+    "wire": "{\"jsonrpc\":\"2.0\",\"result\":{\"principal\":\"dev\",\"instance\":\"https://acmedev.service-now.com\",\"capabilities\":[],\"policyReasons\":[],\"future\":true}}"
+  },
+  {
+    "name": "wrong result",
+    "valid": false,
+    "replyTo": "edit.commit",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"principal\":\"dev\",\"instance\":\"https://acmedev.service-now.com\",\"capabilities\":[],\"policyReasons\":[],\"future\":true},\"extra\":1}"
+  },
+  {
+    "name": "session.hello reply",
+    "valid": true,
+    "replyTo": "session.hello",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"major\":1,\"minor\":0,\"enabled\":[],\"disabled\":[{\"name\":\"edit.commit\",\"reason\":\"unavailable\"}]}}"
+  },
+  {
+    "name": "session.describe",
+    "valid": true,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session.describe\",\"params\":{\"clientId\":\"local\"}}"
+  },
+  {
+    "name": "editor.register",
+    "valid": true,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"editor.register\",\"params\":{\"workspace\":\"dev\",\"surface\":\"vscode\",\"actions\":[\"open\"]}}"
+  },
+  {
+    "name": "editor.register reply",
+    "valid": true,
+    "replyTo": "editor.register",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s\",\"expiresAt\":\"2026-01-01T00:00:00Z\",\"cursor\":0}}"
+  },
+  {
+    "name": "field.open reply",
+    "valid": true,
+    "replyTo": "field.open",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"handle\":\"h\",\"base\":\"b\",\"openClaim\":\"c\"}}"
+  },
+  {
+    "name": "edit.stage",
+    "valid": true,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"edit.stage\",\"params\":{\"handle\":\"h\",\"leaseEpoch\":1,\"base\":\"b\",\"snapshot\":\"\",\"intent\":\"manual\",\"operationId\":\"op\"}}"
+  },
+  {
+    "name": "edit.stage reply",
+    "valid": true,
+    "replyTo": "edit.stage",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"jobId\":\"j\"}}"
+  },
+  {
+    "name": "edit.review",
+    "valid": true,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"edit.review\",\"params\":{\"jobId\":\"j\"}}"
+  },
+  {
+    "name": "edit.review reply",
+    "valid": true,
+    "replyTo": "edit.review",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"diff\":\"\",\"principal\":\"dev\",\"updateSet\":\"set\",\"scope\":\"app\",\"preconditions\":[\"guard\"],\"reviewId\":\"r\",\"expiresAt\":\"2026-01-01T00:00:00Z\"}}"
+  },
+  {
+    "name": "edit.commit reply",
+    "valid": true,
+    "replyTo": "edit.commit",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"receipt\":\"proof\"}}"
+  },
+  {
+    "name": "job.inspect",
+    "valid": true,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"job.inspect\",\"params\":{\"jobId\":\"j\"}}"
+  },
+  {
+    "name": "job.inspect reply",
+    "valid": true,
+    "replyTo": "job.inspect",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"state\":\"unknown\",\"evidence\":[]}}"
+  },
+  {
+    "name": "job.reconcile",
+    "valid": true,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"job.reconcile\",\"params\":{\"jobId\":\"j\"}}"
+  },
+  {
+    "name": "job.reconcile reply",
+    "valid": true,
+    "replyTo": "job.reconcile",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"state\":\"verified\",\"evidence\":[\"capture\"]}}"
+  },
+  {
+    "name": "events.resume reply",
+    "valid": true,
+    "replyTo": "events.resume",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"changes\":[],\"refresh\":true}}"
+  }
+]
