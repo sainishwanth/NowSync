@@ -29,7 +29,8 @@ Same-origin GETs to `/api/now/table` unless noted, with `sysparm_display_value=f
 - A push, only after the service has reviewed it: one `PATCH /{table}/{sys_id}` whose body is that field and nothing else. It is not repeated, even if the page goes away after the request. If the revision, user, scope or update set no longer matches, nothing is sent. A failure after the request is unknown.
 - For `nowsync pull`, the scope: `sys_scope` where `scope={name}`, fields `sys_id,scope` (not for `global`). Then the number of records per table: `/api/now/stats/sys_metadata` where `sys_scope={id}`, grouped by `sys_class_name`.
 - For `nowsync pull`, the record names of a supported table: `/{table}` where `sys_scope={id}^sys_class_name={table}`, ordered by `sys_id`, fields `sys_id,name,sys_class_name,sys_scope`, in pages of up to 1000. Each script is then read like a single one. The user is read before and after, as for a script.
-- Update-set entries: `sys_update_xml` where `update_set` is the reviewed set and `name` is `{table}_{sys_id}`, fields `sys_id,update_set,sys_mod_count,sys_updated_on,sys_updated_by`, limit 20.
+- For `nowsync report`, the size of the current update set: `/api/now/stats/sys_update_xml` where `update_set={id}`. Then its entries: `sys_update_xml` where `update_set={id}`, ordered by `sys_id`, fields `sys_id,name,target_name,update_set`, in pages of up to 1000. The payload is not requested. The user is read before and after.
+- After a push, the update-set entries of that record: `sys_update_xml` where `update_set` is the reviewed set and `name` is `{table}_{sys_id}`, fields `sys_id,update_set,sys_mod_count,sys_updated_on,sys_updated_by`, limit 20.
 
 The toolbar preview of a Script Include is a separate GET of `sys_script_include/{sys_id}` with `sys_id,name,script,sys_scope,sys_scope.name,sys_mod_count,sys_updated_on,sys_updated_by,active`.
 

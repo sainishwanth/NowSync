@@ -165,6 +165,29 @@ func (b *Provider) List(ctx context.Context, table, scopeID string, offset, limi
 	return got, nil
 }
 
+// Updates reads one page of the entries in an update set. Count includes entries
+// that the user may not see; Entries does not.
+func (b *Provider) Updates(ctx context.Context, setID string, offset, limit uint32) (p.ProviderUpdatesResult, error) {
+	instance := b.Instance()
+	reply, err := b.call(ctx, "provider.updates", p.ProviderUpdatesParams{Origin: instance.Origin, UpdateSetID: setID, Offset: offset, Limit: limit})
+	if err != nil {
+		return p.ProviderUpdatesResult{}, err
+	}
+	got := reply.(*p.ProviderUpdatesReply).Result
+	if got.Origin != instance.Origin || got.UpdateSetID != setID || got.Offset != offset || len(got.Entries) > int(limit) || got.Access != "present" && len(got.Entries) != 0 {
+		return p.ProviderUpdatesResult{}, domain.InvalidReply
+	}
+	for _, e := range got.Entries {
+		if (e.Table == nil) != (e.RecordID == nil) {
+			return p.ProviderUpdatesResult{}, domain.InvalidReply
+		}
+	}
+	if got.UserID != instance.User.ID {
+		return p.ProviderUpdatesResult{}, domain.IdentityChanged
+	}
+	return got, nil
+}
+
 var access = map[p.Access]domain.Access{"present": domain.Present, "missing": domain.Missing, "hidden": domain.Hidden, "denied": domain.Denied}
 
 // call passes on only the outcomes that a browser can know about.

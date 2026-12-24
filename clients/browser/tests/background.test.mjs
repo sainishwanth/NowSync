@@ -31,7 +31,7 @@ test('connecting introduces the browser and registers the instance once',async()
   await connected();
   const [hello]=service.sent('session.hello');
   assert.equal(hello.kind,'browser');assert.equal(hello.major,1);assert.equal(hello.minor,1);
-  assert.deepEqual(hello.wanted.map(w=>w.name),['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','field.open']);
+  assert.deepEqual(hello.wanted.map(w=>w.name),['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','provider.updates','field.open']);
   assert.deepEqual(service.sent('provider.register').map(i=>[i.origin,i.user.id,i.production]),[[origin,ids.user,false]]);
   const s=await state(tab);
   assert.equal(s.connected,true);assert.equal(s.host,'ready');assert.equal(s.instance.user.name,'Dev Example');
@@ -98,6 +98,17 @@ test('lists a scope only for a connected origin and a table on its own list',asy
   assert.equal(await outcome('provider.list',{...page,table:'sys_user'}),'unsupported_field');
   assert.equal(await outcome('provider.scope',{origin,scope:'global^ORDERBYname'}),'invalid_params');
   assert.equal(await outcome('provider.list',{...page,limit:5000}),'invalid_params');
+  assert.equal(remote.calls.length,calls);
+});
+test('lists an update set only for a connected origin',async()=>{
+  browser.tab(form);start();await connected();
+  remote.tables.sys_update_xml=[{sys_id:ids.other,name:'sys_script_include_'+ids.record,target_name:'Greeting',update_set:ids.set}];
+  const page={origin,updateSetId:ids.set,offset:0,limit:1000};
+  assert.deepEqual((await service.ask('provider.updates',page)).result.entries,[{id:ids.other,table:'sys_script_include',recordId:ids.record,name:'Greeting'}]);
+  const calls=remote.calls.length, outcome=async params=>(await service.ask('provider.updates',params)).error.data.outcome;
+  assert.equal(await outcome({...page,origin:other}),'provider_unavailable');
+  assert.equal(await outcome({...page,updateSetId:ids.set+'^ORDERBYname'}),'invalid_params');
+  assert.equal(await outcome({...page,limit:5000}),'invalid_params');
   assert.equal(remote.calls.length,calls);
 });
 test('signed out, closed tab and denied fields are told apart',async()=>{

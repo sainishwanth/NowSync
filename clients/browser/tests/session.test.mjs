@@ -68,7 +68,7 @@ test('only valid provider requests of the contract are carried out',async()=>{
     asked=[];port.sent=[];
     const m=JSON.parse(f.wire);
     port.onMessage.emit(m);await tick();
-    const wanted=f.valid && ['provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list'].includes(m.method);
+    const wanted=f.valid && ['provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','provider.updates'].includes(m.method);
     assert.deepEqual(asked,wanted?[[m.method,m.params]]:[],f.name);
     if (m.id===undefined) {assert.equal(port.sent.length,0,f.name);continue}
     assert.equal(port.sent.length,1,f.name);

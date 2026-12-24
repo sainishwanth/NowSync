@@ -86,6 +86,31 @@ Opened 1 of 3 supported fields of x_acme_app on https://acmedev.service-now.com;
 - With `--json` the whole report is one object, printed at the end.
 - A browser must be connected to the instance, with an extension of the same version as nowsync.
 
+## Report the current update set
+
+`nowsync report <origin>` lists the records in your current update set on that instance: table, name and sys_id.
+
+```text
+$ nowsync report https://acmedev.service-now.com
+Update set: Greeting work (in progress) of Dev Example on https://acmedev.service-now.com
+sys_script_include Greeting (11111111111111111111111111111111)
+sys_ui_page [no name shown] (55555555555555555555555555555555)
+Records: 2; hidden: 1; entries without a sys_id: 1
+```
+
+- It only reads. It never changes a record or an update set, never enables or starts a push, and writes no file. Nothing
+  has to be installed or configured on the instance. Instances that look like production can be reported.
+- The list comes from the entries of the update set (`sys_update_xml`), so it includes tables that NowSync cannot open.
+  The records themselves are not read. A record that the update set deletes is listed like any other.
+- `hidden` is the number of entries that the instance counts but does not show you. An entry that the instance leaves out
+  of its count as well cannot be reported.
+- `entries without a sys_id` are changes such as dictionary entries and form layouts. The update set names them by their
+  content, so there is no sys_id to print. They are counted, not listed.
+- If no browser is connected, or there is no current update set that NowSync can see, the command says so, prints no
+  records and exits with 9. A report that fails half-way prints no records either.
+- With `--json` the report is one object: `origin`, `user`, `updateSet`, `records`, `hidden` and `unnamed`.
+- The extension must be of the same version as nowsync.
+
 ## Compare
 
 | Command | Compares the file with |
