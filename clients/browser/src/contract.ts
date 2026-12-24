@@ -1,7 +1,16 @@
 import type {ErrorData,Label,Outcome} from '../../../contracts/v1/types.js';
 
 // The only fields this extension reads for the service, whatever the service asks.
-export const supported = [{table:'sys_script_include', field:'script'}];
+// A Go test compares this list with internal/domain/descriptor.go. Keep one plain entry per line.
+export const supported = [
+  {table:'sys_script_include', field:'script'},
+  {table:'sys_script', field:'script'},
+  {table:'sys_script_client', field:'script'},
+  {table:'sp_widget', field:'script'},
+  {table:'sp_widget', field:'template'},
+  {table:'sp_widget', field:'css'},
+  {table:'sys_ui_script', field:'script'},
+];
 export const supports = (table:string, field:string) => supported.some(s => s.table === table && s.field === field);
 
 export function isOrigin(v:unknown): v is string {

@@ -7,12 +7,24 @@ The session cookie and the user token stay in the page. The script text crosses 
 ## What you can do
 
 - Connect one instance at a time from the browser extension. The grant is that origin only.
-- Open a saved Script Include into a file under `~/NowSync`, or a folder you choose.
+- Open a saved script, or one field of a widget, into a file under `~/NowSync`, or a folder you choose.
 - Refresh it. Local edits, including unsaved text in an editor, are kept and reported. They are never overwritten.
 - Compare the file with the instance.
 - Push that one field after a review. Pushing is off until you turn it on for that instance. An instance that looks like production stays read-only.
 
-Only `sys_script_include.script` can be opened or pushed. Other script types come later.
+These fields can be opened and pushed. Any other table or field is refused.
+
+| Record | Field | File |
+|---|---|---|
+| Script Include | `sys_script_include.script` | `<name>.script.js` |
+| Business rule | `sys_script.script` | `<name>.script.js` |
+| Client script | `sys_script_client.script` | `<name>.script.js` |
+| Widget, server script | `sp_widget.script` | `<name>.script.js` |
+| Widget, HTML template | `sp_widget.template` | `<name>.template.html` |
+| Widget, CSS | `sp_widget.css` | `<name>.css.css` |
+| UI script | `sys_ui_script.script` | `<name>.script.js` |
+
+A widget is three separate files. Choose the field in the toolbar, or pass `--field`. Each file is reviewed and pushed on its own. The three fields share one record revision, so after you push one, an edited file of the same widget is out of date. Run `nowsync conflict <file> --keep local` to compare it again and keep your edits, then push it. The client script of a widget cannot be opened yet.
 
 The toolbar can still preview a Script Include when the service is not running. That preview does not open a file.
 
@@ -35,13 +47,13 @@ nowsync config set default-editor neovim
 nowsync doctor
 ```
 
-Use `brave`, `chromium` or `edge` instead of `chrome` if that is the browser you loaded. Open the instance, click the NowSync icon and choose Connect. On a saved Script Include, choose Open in editor, or press Alt+Shift+O.
+Use `brave`, `chromium` or `edge` instead of `chrome` if that is the browser you loaded. Open the instance, click the NowSync icon and choose Connect. On the form of a saved record listed above, choose Open in editor, or press Alt+Shift+O. The shortcut opens the `script` field.
 
 `nowsync help` lists every command. The ones you will use first:
 
 | Command | What it does |
 |---|---|
-| `nowsync open <origin> <sys_id>` | Read the script and open the file |
+| `nowsync open <origin> <sys_id>` | Read a Script Include and open the file. For the others add `--table` and `--field`, for example `--table sp_widget --field css` |
 | `nowsync refresh <file>` | Read again, and keep local edits |
 | `nowsync diff <file>` | Show the server text beside the file |
 | `nowsync push enable <origin>` | Allow pushes for a `https://name.service-now.com` instance, after you confirm the limit below. Other domains can be opened but not enabled |
@@ -95,4 +107,4 @@ Set `NOWSYNC_ROOT` to a private absolute folder when you want a trial kept apart
 ## Not in this tree yet
 
 - A signed installer, notarisation, or an auto-update. `go run ./packaging` only zips the program for the computer it is built on.
-- Business rules, client scripts and other fields.
+- Fields that are not in the list above, such as the client script of a widget.

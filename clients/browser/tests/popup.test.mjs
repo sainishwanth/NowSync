@@ -5,7 +5,8 @@ import {opened} from './service.mjs';
 
 test('popup connects only this origin, shows context, opens a saved version and explains missing host',async()=>{
   const elements={}, messages=[];
-  globalThis.document={getElementById:id=>elements[id]??={focus(){}}};
+  globalThis.Option=class {};
+  globalThis.document={getElementById:id=>elements[id]??={focus(){},replaceChildren(){}}};
   const tab={id:1,url:origin+'/sys_script_include.do?sys_id='+ids.record};
   const state={origin,connected:false,look:{record:{table:'sys_script_include',id:ids.record},unsaved:true}};
   let permission;

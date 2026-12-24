@@ -114,15 +114,15 @@ export function start() {
     return value;
   }
 
-  async function open({origin,table,recordId,editor,tabId}:any) {
+  async function open({origin,table,recordId,field='script',editor,tabId}:any) {
     if (!origins.has(origin)) return {problem:'not_connected'};
-    if (!supports(table,'script') || !isRecordId(recordId)) return {problem:'unsupported_field'};
+    if (!supports(table,field) || !isRecordId(recordId)) return {problem:'unsupported_field'};
     const page = await inspect(tabId,origin);
     if (page.record?.id !== recordId || page.record.table !== table) return {problem:'no_record'};
     try {
       await refresh(origin);
       if (!session || !registered.has(origin)) throw new Refusal('provider_disconnected');
-      const params:FieldOpenParams = {origin,table,recordId,field:'script',...(editor && {preferredEditor:editor})};
+      const params:FieldOpenParams = {origin,table,recordId,field,...(editor && {preferredEditor:editor})};
       const result:FieldOpenResult = await session.call('field.open',params,35000);
       if (!['delivered','launched','choose','none','not_configured','not_found','no_answer'].includes(result?.route)
         || typeof result.path !== 'string' || !Array.isArray(result.choices)) throw new Refusal('invalid_reply');
