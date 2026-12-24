@@ -1,0 +1,60 @@
+*nowsync-client.txt*  NowSync local editor                     *nowsync-client*
+
+REQUIREMENTS                                            *nowsync-client-setup*
+
+Neovim 0.10 or newer and nowsync on PATH. Add clients/neovim to
+'runtimepath'. The default starts a connection when a UI attaches.
+To change settings during startup use >
+    require('nowsync_client').setup({
+      cmd = { '/path/to/nowsync' },
+      autostart = false,
+    })
+<
+cmd is an argument list. The plugin appends connect. Use
+:checkhealth nowsync_client to check the program and connection.
+The service selects an editor using its registered working directory.
+
+COMMANDS                                                        *:NowSyncLocal*
+
+:NowSyncLocal start     Start or reconnect immediately. After a disconnect
+                        retries back off from 1 to 30 seconds, ending after
+                        eight retries. A version mismatch requires an update.
+:NowSyncLocal stop      Stop retries and this editor's proxy. The shared
+                        service stays available to other clients.
+:NowSyncLocal status    Show connection state, negotiated version, workspace
+                        and the current file's local state when known.
+:NowSyncLocal info      Look up origin, record name, ID, table, field,
+                        revision and disk state without a browser read.
+:NowSyncLocal refresh   Read again via the connected browser. An updated
+                        file reloads if the buffer is still clean. Local
+                        changes stay in place. Use diff to compare.
+:NowSyncLocal diff      Open three read-only scratch windows in a new tab.
+                        Base is the last projected version. Local shows
+                        disk, excluding unsaved edits. Remote is a fresh
+                        browser read. Use |:tabclose| to dismiss them.
+
+Open the field from the NowSync browser extension. The plugin focuses an
+existing window across tabs and splits if leaving would lose edits.
+Use |:write| to save locally. The plugin preserves UTF-8, line endings and
+the presence or absence of a final newline. Omit ++ options when writing.
+A copy has no inherited record identity. |:saveas| detaches the buffer.
+No command sends edits to the instance.
+
+STATUS AND MAPPINGS                                  *nowsync-client-statusline*
+
+require('nowsync_client').statusline() returns an empty string for unrelated
+buffers. For projected files it reports unsaved edits or the last known
+disk state. Synced means equal to the stored base at the last check.
+Modified means different from that base. Saved locally means comparison
+is pending or unavailable. Offline indicates a disconnected client. >
+    vim.opt.statusline:append(" %{v:lua.require'nowsync_client'.statusline()}")
+<
+Only these normal-mode targets are defined. Bind any of them yourself.
+
+    <Plug>(NowSyncLocal-start)          <Plug>(NowSyncLocal-stop)
+    <Plug>(NowSyncLocal-status)         <Plug>(NowSyncLocal-info)
+    <Plug>(NowSyncLocal-refresh)        <Plug>(NowSyncLocal-diff)
+>
+    vim.keymap.set('n', '<leader>nr', '<Plug>(NowSyncLocal-refresh)')
+<
+ vim:tw=78:ts=8:noet:ft=help:norl:

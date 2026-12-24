@@ -5,8 +5,10 @@ import "testing"
 func TestTransitions(t *testing.T) {
 	// Group expected results by event so every absent source is checked for refusal.
 	expected := map[Event]map[State]State{
-		Check:                      {Staged: Checking, Held: Checking},
+		Check:                      {Staged: Checking, Held: Checking, AwaitingApproval: Checking},
 		ChecksPassed:               {Checking: AwaitingApproval},
+		ValuePresentCaptureMissing: {Verifying: Saved},
+		NotSaved:                   {Verifying: Rejected},
 		Approve:                    {AwaitingApproval: Ready},
 		Dispatch:                   {Ready: Dispatching},
 		Acknowledged:               {Dispatching: Verifying},
@@ -18,8 +20,9 @@ func TestTransitions(t *testing.T) {
 		Refused:                    {Dispatching: Rejected},
 		ValuePresentCaptureUnknown: {Verifying: Unknown},
 		Reconcile:                  {Unknown: Verifying},
+		Discard:                    {Held: Discarded, Conflict: Discarded},
 	}
-	if len(expected) != int(eventCount)-1 || stateCount != 12 {
+	if len(expected) != int(eventCount)-1 || stateCount != 14 {
 		t.Fatal("update matrix")
 	}
 	for s := State(1); s < stateCount; s++ {
@@ -34,7 +37,8 @@ func TestTransitions(t *testing.T) {
 		if s == Dispatching || s == Verifying {
 			want = Unknown
 		}
-		if s == Checking {
+		// A review does not survive the service that made it.
+		if s == Checking || s == AwaitingApproval || s == Ready {
 			want = Staged
 		}
 		if Recover(s) != want {

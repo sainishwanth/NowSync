@@ -1,0 +1,31 @@
+# NowSync browser extension
+
+Opens a saved ServiceNow script in your editor. The signed-in page does the reading. Cookies and the session token stay in the page.
+
+Development ID: `fkkjlbnipecgbggiglbjmjhidjjemmgp`
+
+## Set up
+
+1. Build: `npm ci && npm run build` in this directory. Load `dist` as an unpacked extension.
+2. Install the native host for your browser, using the ID above:
+
+   `nowsync host install --browser chrome --extension-id fkkjlbnipecgbggiglbjmjhidjjemmgp`
+
+   `brave`, `chromium` and `edge` work the same way. `nowsync host status` shows what is installed.
+3. Open the instance, click the toolbar icon, then Connect. That grants this origin only.
+4. On a saved Script Include, choose Open in editor. Alt+Shift+O opens it in the default editor.
+
+The Phase 0 preview still works when the service is not running.
+
+## What it reads
+
+Same-origin GETs to `/api/now/table`, with `sysparm_display_value=false` and `sysparm_exclude_reference_link=true`. Lists use `sysparm_limit` 2 unless noted.
+
+- Who is signed in: `sys_user` where `sys_id=javascript:gs.getUserID()`, fields `sys_id,name,user_name`. Exactly one row is accepted.
+- Current update set and scope: `sys_user_preference` where `user={id}^nameINsys_update_set,apps.current_app` (limit 10, fields `name,value`). Then `sys_update_set/{id}` (`sys_id,name,state`) and `sys_scope/{id}` (`sys_id,name`). `global` needs no second read.
+- Production hint: `sys_properties` where `name=glide.installation.production`, field `value`. `true` or `false` wins. Otherwise a host that looks like a developer, test or UAT instance is not treated as production.
+- The saved script: `/{table}/{sys_id}` with `sys_id`, `name`, the requested field, and `sys_scope,sys_scope.scope,sys_mod_count,sys_updated_on,sys_updated_by`. The user is read again afterwards; a different user is refused.
+
+The toolbar preview of a Script Include is a separate GET of `sys_script_include/{sys_id}` with `sys_id,name,script,sys_scope,sys_scope.name,sys_mod_count,sys_updated_on,sys_updated_by,active`.
+
+A field omitted from the reply is hidden. HTTP 403 is denied, 404 is missing. A login page or 401 means the session has ended.

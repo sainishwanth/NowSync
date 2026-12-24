@@ -23,7 +23,7 @@ func daemon(l paths.Locations, stderr io.Writer) int {
 	claimed := e == nil
 	if claimed {
 		defer f.Close()
-		e = service.Run(ctx, l.Dir, l.Queue)
+		e = service.Run(ctx, service.Options{Dir: l.Dir, Queue: l.Queue, Config: l.Config, Workspace: l.Workspace, Version: version})
 	}
 	switch {
 	case e == nil:

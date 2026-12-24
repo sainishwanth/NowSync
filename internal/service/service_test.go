@@ -21,7 +21,7 @@ func TestLoser(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer f.Close()
-	if e = Run(t.Context(), d, path); !errors.Is(e, ErrAlreadyRunning) {
+	if e = Run(t.Context(), Options{Dir: d, Queue: path}); !errors.Is(e, ErrAlreadyRunning) {
 		t.Fatal(e)
 	}
 	if _, e = os.Stat(path); !os.IsNotExist(e) {
@@ -64,7 +64,7 @@ func TestShutdown(t *testing.T) {
 			defer cancel()
 			l := &pipes{make(chan net.Conn), make(chan struct{})}
 			done := make(chan error, 1)
-			go func() { done <- serve(ctx, l, nil, 100*time.Millisecond) }()
+			go func() { done <- serve(ctx, l, newHub(nil, Options{}), 100*time.Millisecond) }()
 			if phase != "before" {
 				c := l.connect(t)
 				if phase == "writing" {
@@ -94,7 +94,7 @@ func TestLimits(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	l := &pipes{make(chan net.Conn), make(chan struct{})}
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, l, nil, time.Second) }()
+	go func() { done <- serve(ctx, l, newHub(nil, Options{}), time.Second) }()
 	defer func() { cancel(); <-done }()
 	var idle net.Conn
 	for range maxSessions {

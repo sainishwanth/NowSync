@@ -10,24 +10,32 @@ import (
 
 type Job struct {
 	Status
-	Client string
-	Update domain.Update
+	Projection, Created, Updated int64
+	Metadata                     string
+	Client                       string
+	Update                       domain.Update
 }
 
-const selectJob = `SELECT id,client,operation,origin,table_name,sys_id,field,principal,domain,generation,scope,update_set,base,snapshot,state,version FROM jobs `
+const selectJob = `SELECT id,client,operation,origin,table_name,sys_id,field,principal,domain,generation,scope,update_set,base,snapshot,state,version,updated_at,
+ coalesce((SELECT projection FROM edits WHERE job=jobs.id),0),
+ coalesce((SELECT created FROM edits WHERE job=jobs.id),updated_at),
+ coalesce((SELECT previous FROM edits WHERE job=jobs.id),x''),
+ coalesce((SELECT metadata FROM edits WHERE job=jobs.id),x''),
+ coalesce((SELECT entries FROM edits WHERE job=jobs.id),'') FROM jobs `
 
 func scanJob(row *sql.Row) (Job, error) {
 	var j Job
 	var r domain.Record
 	var field string
-	var blob []byte
+	var blob, before []byte
 	u := &j.Update
 	i := &u.Identity
-	err := row.Scan(&j.ID, &j.Client, &u.Operation, &r.Origin, &r.Table, &r.SysID, &field, &i.Principal, &i.Domain, &i.Generation, &i.Scope, &i.UpdateSet, &u.Base, &blob, &j.State, &j.Version)
+	err := row.Scan(&j.ID, &j.Client, &u.Operation, &r.Origin, &r.Table, &r.SysID, &field, &i.Principal, &i.Domain, &i.Generation, &i.Scope, &i.UpdateSet, &u.Base, &blob, &j.State, &j.Version, &j.Updated, &j.Projection, &j.Created, &before, &j.Metadata, &u.Entries)
 	if err != nil {
 		return Job{}, err
 	}
 	u.Target, err = domain.NewTarget(r.Origin, r.Table, r.SysID, field)
+	u.Before = domain.Freeze(before)
 	u.Value = domain.Freeze(blob)
 	return j, err
 }
@@ -35,14 +43,21 @@ func scanJob(row *sql.Row) (Job, error) {
 func (s *Store) Job(id int64) (Job, error) { return scanJob(s.db.QueryRow(selectJob+"WHERE id=?", id)) }
 
 func (s *Store) Stage(client string, u domain.Update) (int64, error) {
-	if client == "" || !u.Valid() {
+	return s.StageEdit(client, u, 0, nil)
+}
+func (s *Store) StageEdit(client string, u domain.Update, projection int64, metadata []byte) (int64, error) {
+	if client == "" || (!u.Valid() && (projection == 0 || u.Base == "" || u.Operation == "" || u.Identity.Principal == "")) {
 		return 0, domain.InvalidUpdate
 	}
 	var id int64
 	err := write(s.db, func(tx *sql.Tx) error {
 		j, err := scanJob(tx.QueryRow(selectJob+"WHERE client=? AND operation=?", client, u.Operation))
 		if err == nil {
-			if j.Update != u {
+			if projection != 0 {
+				if j.Projection != projection || j.Update.Value != u.Value {
+					return domain.Outcome("operation_reused")
+				}
+			} else if j.Update != u {
 				return errors.New("operation reused with different content")
 			}
 			id = j.ID
@@ -52,7 +67,7 @@ func (s *Store) Stage(client string, u domain.Update) (int64, error) {
 			return err
 		}
 		var pending int64
-		err = tx.QueryRow("SELECT coalesce(sum(length(snapshot)),0) FROM jobs WHERE state NOT IN (?,?,?)", domain.Verified, domain.Rejected, domain.Conflict).Scan(&pending)
+		err = tx.QueryRow("SELECT coalesce(sum(length(snapshot)),0) FROM jobs WHERE state NOT IN (?,?,?,?)", domain.Verified, domain.Rejected, domain.Conflict, domain.Discarded).Scan(&pending)
 		if err != nil {
 			return err
 		}
@@ -61,8 +76,11 @@ func (s *Store) Stage(client string, u domain.Update) (int64, error) {
 			return &LimitError{Limit: s.limit, Pending: pending}
 		}
 		r, i := u.Target.QueueKey(), u.Identity
-		err = tx.QueryRow(`INSERT INTO jobs VALUES(NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1) RETURNING id`,
+		err = tx.QueryRow(`INSERT INTO jobs VALUES(NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,unixepoch()) RETURNING id`,
 			client, u.Operation, r.Origin, r.Table, r.SysID, u.Target.Field(), i.Principal, i.Domain, i.Generation, i.Scope, i.UpdateSet, u.Base, blob, domain.Staged).Scan(&id)
+		if err == nil && projection != 0 {
+			_, err = tx.Exec("INSERT INTO edits(job,projection,previous,metadata) VALUES(?,?,?,?)", id, projection, u.Before.Bytes(), metadata)
+		}
 		if err == nil && s.stageBoundary != nil {
 			s.stageBoundary(false)
 		}
@@ -84,7 +102,7 @@ func (s *Store) Advance(id int64, state domain.State, version int64, event domai
 	if event == domain.Dispatch {
 		return Job{}, errors.New("use Dispatch")
 	}
-	return s.advance(id, state, version, event)
+	return s.advance(id, state, version, event, nil, nil)
 }
 
 // Dispatch invokes send once outside the transaction. On provider error the
@@ -93,7 +111,7 @@ func (s *Store) Dispatch(id, version int64, send func(domain.Update) error) (Job
 	if send == nil {
 		return Job{}, domain.InvalidUpdate
 	}
-	j, err := s.advance(id, domain.Ready, version, domain.Dispatch)
+	j, err := s.advance(id, domain.Ready, version, domain.Dispatch, nil, nil)
 	if err != nil {
 		return Job{}, err
 	}
@@ -111,7 +129,13 @@ func (s *Store) Dispatch(id, version int64, send func(domain.Update) error) (Job
 	return j, domain.DeliveryUnknown
 }
 
-func (s *Store) advance(id int64, state domain.State, version int64, event domain.Event) (Job, error) {
+func (s *Store) AdvanceEdit(j Job, event domain.Event, data []byte) (Job, error) {
+	if event == domain.Dispatch {
+		return Job{}, domain.InvalidUpdate
+	}
+	return s.advance(j.ID, j.State, j.Version, event, data, &j.Update)
+}
+func (s *Store) advance(id int64, state domain.State, version int64, event domain.Event, data []byte, u *domain.Update) (Job, error) {
 	next, err := domain.Transition(state, event)
 	if err != nil {
 		return Job{}, err
@@ -133,9 +157,26 @@ func (s *Store) advance(id int64, state domain.State, version int64, event domai
 			if err != nil {
 				return err
 			}
+			if !busy && j.Projection != 0 {
+				if err = remember(tx, j.Projection, j.ID, "replaced", j.Update.Base, j.Update.Before); err != nil {
+					return err
+				}
+			}
 			if busy {
 				return ErrBusy
 			}
+		}
+		if u != nil {
+			i := u.Identity
+			if _, err = tx.Exec("UPDATE jobs SET generation=?,scope=?,update_set=? WHERE id=?", i.Generation, i.Scope, i.UpdateSet, id); err != nil {
+				return err
+			}
+			if _, err = tx.Exec("UPDATE edits SET metadata=?,entries=? WHERE job=?", data, u.Entries, id); err != nil {
+				return err
+			}
+			j.Update.Identity = i
+			j.Update.Entries = u.Entries
+			j.Metadata = string(data)
 		}
 		return change(tx, &j.Status, next)
 	})
@@ -146,7 +187,7 @@ func (s *Store) advance(id int64, state domain.State, version int64, event domai
 }
 
 func change(tx *sql.Tx, j *Status, next domain.State) error {
-	err := tx.QueryRow("UPDATE jobs SET state=?,version=version+1 WHERE id=? AND state=? AND version=? RETURNING version", next, j.ID, j.State, j.Version).Scan(&j.Version)
+	err := tx.QueryRow("UPDATE jobs SET state=?,version=version+1,updated_at=unixepoch() WHERE id=? AND state=? AND version=? RETURNING version", next, j.ID, j.State, j.Version).Scan(&j.Version)
 	if err == sql.ErrNoRows {
 		return ErrStale
 	}
@@ -208,4 +249,8 @@ func (s *Store) StatusContext(ctx context.Context, id int64) (Status, error) {
 	var j Status
 	err := s.db.QueryRowContext(ctx, "SELECT id,state,version FROM jobs WHERE id=?", id).Scan(&j.ID, &j.State, &j.Version)
 	return j, err
+}
+
+func (s *Store) SetEntries(id, version int64, entries string) error {
+	return s.one("UPDATE edits SET entries=? WHERE job=? AND EXISTS(SELECT 1 FROM jobs WHERE id=? AND version=? AND state=?)", entries, id, id, version, domain.Ready)
 }

@@ -17,6 +17,7 @@ var (
 	ErrUpgradeServer = errors.New("incompatible protocol: upgrade server")
 	ErrMissing       = errors.New("job not found")
 	ErrRPC           = errors.New("service request failed or invalid reply")
+	ErrStopping      = errors.New("service did not stop in time")
 )
 
 const Major = 1
@@ -29,8 +30,8 @@ type Client struct {
 
 func (c *Client) Close() error { return c.conn.Close() }
 
-func exchange(ctx context.Context, c net.Conn, method string, params any) (any, error) {
-	deadline := time.Now().Add(5 * time.Second)
+func exchange(ctx context.Context, c net.Conn, method string, params any, limit time.Duration) (any, error) {
+	deadline := time.Now().Add(limit)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}
@@ -70,13 +71,19 @@ func exchange(ctx context.Context, c net.Conn, method string, params any) (any, 
 			}
 			return nil, ErrUpgradeServer
 		}
-		return nil, ErrRPC
+		return nil, &p.Refusal{Data: data}
 	}
 	return reply, nil
 }
 
+var wanted = []string{"job.inspect", "events.resume", "field.open", "field.refresh", "field.diff", "service.inspect", "service.stop", "job.export", "job.discard", "job.list", "edit.stage", "edit.review", "edit.commit", "edit.cancel", "job.reconcile", "history.list", "history.read", "conflict.resolve"}
+
 func hello(ctx context.Context, c net.Conn) (*Client, error) {
-	r, e := exchange(ctx, c, "session.hello", p.SessionHelloParams{Kind: "cli", ClientID: "nowsync", Major: Major, Minor: Minor, Wanted: []p.Capability{{Name: "job.inspect", Version: 1}, {Name: "events.resume", Version: 1}}})
+	h := p.SessionHelloParams{Kind: "cli", ClientID: "nowsync", Major: Major, Minor: Minor}
+	for _, name := range wanted {
+		h.Wanted = append(h.Wanted, p.Capability{Name: name, Version: 1})
+	}
+	r, e := exchange(ctx, c, "session.hello", h, quick)
 	if e != nil {
 		return nil, e
 	}
@@ -90,15 +97,15 @@ func hello(ctx context.Context, c net.Conn) (*Client, error) {
 	return &Client{c, v}, nil
 }
 
-func (c *Client) call(ctx context.Context, name string, params any) (any, error) {
+func (c *Client) call(ctx context.Context, name string, params any, limit time.Duration) (any, error) {
 	if !slices.Contains(c.Version.Enabled, p.Capability{Name: name, Version: 1}) {
 		return nil, ErrUpgradeServer
 	}
-	return exchange(ctx, c.conn, name, params)
+	return exchange(ctx, c.conn, name, params, limit)
 }
 
 func (c *Client) Job(ctx context.Context, id string) (string, error) {
-	r, e := c.call(ctx, "job.inspect", p.JobInspectParams{JobID: id})
+	r, e := c.call(ctx, "job.inspect", p.JobInspectParams{JobID: id}, quick)
 	if e != nil {
 		return "", e
 	}
@@ -106,7 +113,7 @@ func (c *Client) Job(ctx context.Context, id string) (string, error) {
 }
 
 func (c *Client) Events(ctx context.Context, cursor uint32) (p.EventsResumeResult, error) {
-	r, e := c.call(ctx, "events.resume", p.EventsResumeParams{Cursor: cursor})
+	r, e := c.call(ctx, "events.resume", p.EventsResumeParams{Cursor: cursor}, quick)
 	if e != nil {
 		return p.EventsResumeResult{}, e
 	}

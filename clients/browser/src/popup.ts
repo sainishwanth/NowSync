@@ -1,3 +1,5 @@
+import type {FieldOpenResult,Instance} from '../../../contracts/v1/types.js';
+import type {Look} from './page.js';
 import {probe} from './probe.js';
 
 const el = (id:string) => document.getElementById(id)!;
@@ -14,6 +16,7 @@ const messages = {
   form:'Open a saved Script Include, not a list or REST API Explorer. If the form is embedded, try opening it in a new tab.',
   changed:'The form changed during the read. Refresh to check the current record.',
   network:'The request failed or redirected. Check your connection and sign-in.',
+  large:'The saved record is too large for preview.',
   timeout:'The instance did not respond in time. Try again.'
 };
 // Successful HTTP responses that still contain no usable record.
@@ -71,5 +74,96 @@ async function read() {
     notice('Tab unavailable','Reopen NowSync on the loaded form and check extension access for this site.');
   } finally { refresh.disabled = false; }
 }
-refresh.onclick = read;
-void read();
+
+
+const connect = el('connect') as HTMLButtonElement, open = el('open') as HTMLButtonElement;
+const feedback = el('feedback');
+const send = (message:object)=>chrome.runtime.sendMessage(message);
+const advice:Record<string,string> = {
+  missing:'Native host unavailable. Install NowSync for this browser.',
+  failed:'The native host failed. Run nowsync doctor and refresh.',
+  connecting:'Reconnecting to NowSync. Try again.',
+  extension_old:'Update the NowSync extension and reload it.',
+  service_old:'Update the NowSync service and restart it.',
+  invalid_params:'The service refused this request. Check the supported instance domain and update NowSync.',
+  not_signed_in:'Sign in to the instance and refresh.',
+  tab_unavailable:'Open a tab on the instance and refresh.',
+  instance_unavailable:'Check the instance and Table API access.',
+  not_connected:'Connect this instance first.',
+  no_record:'Open a saved Script Include and refresh.',
+  identity_changed:'Your account changed. Refresh and open again.',
+  timeout:'The request timed out. Try again.',
+  too_large:'The record exceeds the size limit.'
+};
+type Outcome = {result?:FieldOpenResult,problem?:string,host?:string,access?:string};
+type State = Outcome & {origin?:string,connected:boolean,look:Look,instance?:Instance,last?:Outcome};
+const editorName = (name?:string)=>name === 'neovim' ? 'Neovim' : name === 'vscode' ? 'VS Code' : 'the editor';
+function explain({result:r,problem,host,access}:Outcome) {
+  el('install').hidden = host !== 'missing';
+  if (host && host !== 'ready') return advice[host];
+  if (problem === 'field_unavailable') return access === 'hidden' ? 'The API hid the script field. Check field permissions.'
+    : access === 'denied' ? 'Access denied. Check Table API permissions.' : 'Record or field missing. Refresh the form.';
+  if (problem) return advice[problem] ?? 'NowSync refused the request. Run nowsync doctor and try again.';
+  if (!r) return '';
+  const name = editorName(r.editor);
+  const route = {
+    delivered:'Opened in '+name+'.', launched:'Started '+name+'. Waiting for it to open the file.',
+    choose:'Choose an editor and open again.', none:'File only.',
+    not_found:'Editor not found. Choose another editor.', not_configured:'Editor not configured. Choose another editor.',
+    no_answer:'The editor did not confirm. Check the editor or choose another.'
+  };
+  return [r.state === 'local_changes' && 'Local changes kept.',route[r.route],
+    r.choices.length && 'Available editors include '+r.choices.map(editorName).join(', ')+'.',r.path].filter(Boolean).join(' ');
+}
+el('command').textContent = 'nowsync host install --browser chrome --extension-id '+chrome.runtime.id;
+el('copy').onclick = async ()=>{
+  try {
+    await navigator.clipboard.writeText(el('command').textContent!);
+    feedback.textContent = 'Command copied.';
+  } catch { feedback.textContent = 'Select and copy the command manually.'; }
+};
+async function connection() {
+  const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
+  const tabId = tab?.id;
+  const state:State = await send({do:'state',tabId,url:tab?.url});
+  const {origin,connected,instance} = state;
+  el('connection').hidden = !origin;
+  if (!origin) return;
+  const {record,unsaved} = state.look;
+  el('instance').textContent = origin;
+  connect.textContent = connected ? 'Disconnect' : 'Connect';
+  el('context').textContent = instance ? [instance.user.name,'Scope '+(instance.scope?.name ?? 'unknown'),
+    'Update set '+(instance.updateSet?.name ?? 'unknown'),instance.production && 'Treat as production'].filter(Boolean).join(' · ') : '';
+  el('draft').textContent = unsaved ? 'Unsaved changes stay here. NowSync opens the saved version.' : '';
+  el('actions').hidden = !connected || !record;
+  feedback.textContent = explain(state.problem || state.host && state.host !== 'ready' ? state : state.last ?? state);
+  connect.onclick = async ()=>{
+    connect.disabled = true;
+    try {
+      if (!connected) {
+        const expected = send({do:'expect',origin});
+        const granted = await chrome.permissions.request({origins:[origin+'/*']});
+        await expected;
+        if (!granted) { feedback.textContent = 'Site access was declined.'; return; }
+      }
+      await send({do:connected?'disconnect':'connect',origin});
+      await connection();
+    } catch { feedback.textContent = 'Could not change site access. Check browser permissions.'; }
+    finally { connect.disabled = false; connect.focus(); }
+  };
+  open.onclick = async ()=>{
+    if (!record) return;
+    open.disabled = true;
+    feedback.textContent = 'Opening saved version…';
+    try {
+      feedback.textContent = explain(await send({do:'open',origin,tabId,recordId:record.id,table:record.table,
+        editor:(el('editor') as HTMLSelectElement).value}));
+    } catch { feedback.textContent = 'Refresh NowSync and try again.'; }
+    finally { open.disabled = false; open.focus(); }
+  };
+}
+async function update() {
+  await Promise.all([read(),connection().catch(()=>{ feedback.textContent = 'Reload the extension and try again.'; })]);
+}
+refresh.onclick = update;
+void update();

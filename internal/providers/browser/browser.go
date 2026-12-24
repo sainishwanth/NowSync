@@ -1,0 +1,234 @@
+// Package browser reads fields through a signed-in browser. The browser may
+// disappear at any moment, and nothing it returns is taken on trust.
+package browser
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"strconv"
+	"sync"
+
+	"github.com/sainishwanth/NowSync/internal/domain"
+	p "github.com/sainishwanth/NowSync/internal/protocol"
+)
+
+// Caller sends one request to the browser and returns the decoded reply.
+type Caller interface {
+	Call(ctx context.Context, method string, params any) (any, error)
+}
+
+type Provider struct {
+	peer       Caller
+	connection string
+	mu         sync.Mutex
+	instance   p.Instance
+}
+
+func New(peer Caller, connection string, i p.Instance) *Provider {
+	return &Provider{peer: peer, connection: connection, instance: i}
+}
+
+// Instance is what the browser last said about its session.
+func (b *Provider) Instance() p.Instance {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.instance
+}
+
+func (b *Provider) identity(i p.Instance) domain.Identity {
+	id := domain.Identity{Principal: i.User.ID, Generation: b.connection}
+	if i.Scope != nil {
+		id.Scope = i.Scope.ID
+	}
+	if i.UpdateSet != nil {
+		id.UpdateSet = i.UpdateSet.ID
+	}
+	return id
+}
+
+func (b *Provider) Describe(ctx context.Context) (domain.Identity, error) {
+	known := b.Instance()
+	reply, err := b.call(ctx, "provider.identity", p.ProviderIdentityParams{Origin: known.Origin})
+	if err != nil {
+		return domain.Identity{}, err
+	}
+	now := reply.(*p.ProviderIdentityReply).Result
+	if now.Origin != known.Origin {
+		return domain.Identity{}, domain.InvalidReply
+	}
+	if now.User.ID != known.User.ID {
+		return domain.Identity{}, domain.IdentityChanged
+	}
+	b.mu.Lock()
+	b.instance = now
+	b.mu.Unlock()
+	return b.identity(now), nil
+}
+
+// Record adds what the workspace shows to the field itself.
+type Record struct {
+	domain.Field
+	Name, Scope, ScopeID, UpdatedOn, UpdatedBy string
+}
+
+func (b *Provider) Read(ctx context.Context, t domain.Target) (domain.Field, error) {
+	r, err := b.Fetch(ctx, t)
+	return r.Field, err
+}
+
+func (b *Provider) Fetch(ctx context.Context, t domain.Target) (Record, error) {
+	want, instance := t.QueueKey(), b.Instance()
+	if _, ok := domain.Describe(want.Table, t.Field()); !ok {
+		return Record{}, domain.UnsupportedField
+	}
+	if want.Origin != instance.Origin {
+		return Record{}, domain.ProviderUnavailable
+	}
+	reply, err := b.call(ctx, "provider.read", p.ProviderReadParams{Origin: want.Origin, Table: want.Table, RecordID: want.SysID, Fields: []string{t.Field()}})
+	if err != nil {
+		return Record{}, err
+	}
+	got := reply.(*p.ProviderReadReply).Result
+	if got.Origin != want.Origin || got.Table != want.Table || got.RecordID != want.SysID || len(got.Fields) != 1 || got.Fields[0].Field != t.Field() {
+		return Record{}, domain.InvalidReply
+	}
+	if got.UserID != instance.User.ID {
+		return Record{}, domain.IdentityChanged
+	}
+	r := Record{Field: domain.Field{Target: t, Identity: b.identity(instance), Access: access[got.Fields[0].Access]}}
+	text := got.Fields[0].Text
+	if r.Access == domain.Present {
+		if text == nil || got.Revision == nil {
+			return Record{}, domain.InvalidReply
+		}
+		if len(*text) >= p.MaxFrame {
+			return Record{}, domain.TooLarge
+		}
+		r.Value = domain.Freeze([]byte(*text))
+	} else if text != nil {
+		return Record{}, domain.InvalidReply
+	}
+	for to, from := range map[*string]*string{&r.Revision: got.Revision, &r.Name: got.Name, &r.UpdatedOn: got.UpdatedOn, &r.UpdatedBy: got.UpdatedBy} {
+		if from != nil {
+			*to = *from
+		}
+	}
+	if got.Scope != nil {
+		r.Scope = got.Scope.Name
+		r.ScopeID = got.Scope.ID
+	}
+	return r, nil
+}
+
+var access = map[p.Access]domain.Access{"present": domain.Present, "missing": domain.Missing, "hidden": domain.Hidden, "denied": domain.Denied}
+
+// call passes on only the outcomes that a browser can know about.
+func (b *Provider) call(ctx context.Context, method string, params any) (any, error) {
+	reply, err := b.peer.Call(ctx, method, params)
+	var refusal *p.Refusal
+	if !errors.As(err, &refusal) {
+		return reply, err
+	}
+	switch outcome := domain.Outcome(refusal.Data.Outcome); outcome {
+	case domain.NotSignedIn, domain.TabUnavailable, domain.IdentityChanged, domain.Timeout, domain.TooLarge:
+		return nil, outcome
+	}
+	return nil, domain.InstanceUnavailable
+}
+
+func (b *Provider) GuardedUpdate(ctx context.Context, u domain.Update) error {
+	i := b.Instance()
+	r := u.Target.QueueKey()
+	desc, ok := domain.Describe(r.Table, u.Target.Field())
+	if !ok || !desc.Writable || !u.Valid() || u.Entries == "" || i.Production || i.Origin != r.Origin || b.identity(i) != u.Identity {
+		return domain.UnsupportedGuard
+	}
+	q := p.ProviderUpdateParams{Origin: r.Origin, Table: r.Table, RecordID: r.SysID, Field: u.Target.Field(), Text: string(u.Value.Bytes()), Revision: u.Base, OperationID: u.Operation, ScopeID: u.Identity.Scope, UserID: u.Identity.Principal, UpdateSetID: u.Identity.UpdateSet}
+	reply, err := b.peer.Call(ctx, "provider.update", q)
+	if err != nil {
+		var f *p.Refusal
+		if errors.As(err, &f) && f.Data.Outcome == "update_rejected" {
+			return domain.InvalidUpdate
+		}
+		return domain.DeliveryUnknown
+	}
+	got := reply.(*p.ProviderUpdateReply).Result
+	if got.Origin != r.Origin || got.Table != r.Table || got.RecordID != r.SysID {
+		return domain.DeliveryUnknown
+	}
+	return nil
+}
+func (b *Provider) entries(ctx context.Context, u domain.Update) (map[string]uint64, error) {
+	r := u.Target.QueueKey()
+	i := b.Instance()
+	if !u.Valid() || r.Origin != i.Origin || i.User.ID != u.Identity.Principal {
+		return nil, domain.CaptureUnknown
+	}
+	reply, err := b.call(ctx, "provider.capture", p.ProviderCaptureParams{Origin: r.Origin, Table: r.Table, RecordID: r.SysID, UpdateSetID: u.Identity.UpdateSet})
+	if err != nil {
+		return nil, err
+	}
+	got := reply.(*p.ProviderCaptureReply).Result
+	if got.Origin != r.Origin || got.Table != r.Table || got.RecordID != r.SysID {
+		return nil, domain.InvalidReply
+	}
+	entries := map[string]uint64{}
+	for _, entry := range got.Entries {
+		if entry.UpdateSetID != u.Identity.UpdateSet {
+			continue
+		}
+		n, e := strconv.ParseUint(entry.Revision, 10, 64)
+		_, duplicate := entries[entry.ID]
+		if e != nil || duplicate {
+			return nil, domain.InvalidReply
+		}
+		entries[entry.ID] = n
+	}
+	return entries, nil
+}
+func (b *Provider) Baseline(ctx context.Context, u domain.Update) (string, error) {
+	entries, e := b.entries(ctx, u)
+	if e != nil {
+		return "", e
+	}
+	raw, e := json.Marshal(entries)
+	return string(raw), e
+}
+func (b *Provider) Reconcile(ctx context.Context, u domain.Update) (domain.Observation, error) {
+	var o domain.Observation
+	if !u.Valid() {
+		return o, domain.CaptureUnknown
+	}
+	field, e := b.Read(ctx, u.Target)
+	if e != nil {
+		return o, e
+	}
+	o.Field = field
+	var before map[string]uint64
+	if json.Unmarshal([]byte(u.Entries), &before) != nil || before == nil {
+		return o, nil
+	}
+	after, e := b.entries(ctx, u)
+	if e != nil {
+		return o, e
+	}
+	o.CaptureRead = true
+	for id, n := range after {
+		if old, ok := before[id]; !ok || n > old {
+			o.Capture = domain.Capture{Update: u, Revision: field.Revision}
+			break
+		}
+	}
+	return o, nil
+}
+func (b *Provider) Capture(ctx context.Context, u domain.Update) (domain.Capture, error) {
+	o, e := b.Reconcile(ctx, u)
+	if e != nil {
+		return domain.Capture{}, e
+	}
+	if o.Evidence(u).Capture != domain.Proven {
+		return domain.Capture{}, domain.CaptureUnknown
+	}
+	return o.Capture, nil
+}

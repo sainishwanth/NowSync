@@ -37,8 +37,8 @@ func TestFixtures(t *testing.T) {
 }
 
 func TestReplySchemasDisjoint(t *testing.T) {
-	p := []byte(`{"jsonrpc":"2.0","id":0,"result":{"receipt":"r"},"error":{"code":-32000,"message":"held","data":{"outcome":"wrong_scope"}}}`)
-	for _, name := range []string{"Failure", "EditCommitReply"} {
+	p := []byte(`{"jsonrpc":"2.0","id":0,"result":{"state":"discarded"},"error":{"code":-32000,"message":"held","data":{"outcome":"wrong_scope"}}}`)
+	for _, name := range []string{"Failure", "JobDiscardReply"} {
 		if valid(schema.Defs[name], p) {
 			t.Error(name, "accepts mixed reply")
 		}
@@ -46,10 +46,10 @@ func TestReplySchemasDisjoint(t *testing.T) {
 }
 
 func TestStage(t *testing.T) {
-	p := []byte(`{"jsonrpc":"2.0","id":0,"method":"edit.stage","params":{"handle":"h","leaseEpoch":1,"base":"b","snapshot":"λ\r\n","intent":"manual","operationId":"op"}}`)
+	p := []byte(`{"jsonrpc":"2.0","id":0,"method":"edit.stage","params":{"handle":"h","text":"λ\r\n","intent":"explicit","operationId":"op"}}`)
 	msg, err := DecodeRequest(p)
 	stage, ok := msg.(*EditStageRequest)
-	if err != nil || !ok || stage.ID == nil || string(*stage.ID) != "0" || stage.Params.Snapshot != "λ\r\n" {
+	if err != nil || !ok || stage.ID == nil || string(*stage.ID) != "0" || stage.Params.Text == nil || *stage.Params.Text != "λ\r\n" {
 		t.Fatal("stage did not preserve ID and bytes")
 	}
 	for _, bad := range []string{"\xff", `\ud800`} {

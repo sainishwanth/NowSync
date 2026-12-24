@@ -1,0 +1,203 @@
+package service
+
+import (
+	"context"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/sainishwanth/NowSync/internal/config"
+	"github.com/sainishwanth/NowSync/internal/domain"
+	p "github.com/sainishwanth/NowSync/internal/protocol"
+	"github.com/sainishwanth/NowSync/internal/providers/browser"
+	"github.com/sainishwanth/NowSync/internal/store"
+	"github.com/sainishwanth/NowSync/internal/workspace"
+)
+
+// hub knows every connected client and routes work between them.
+type hub struct {
+	store   *store.Store
+	files   *workspace.Workspace
+	options Options
+	stop    func()
+	now     func() time.Time
+	launch  func(argv []string, dir string, failed func()) error
+	wait    waits
+
+	mu            sync.Mutex
+	serial        int
+	members       []*member
+	registrations []registration // newest last
+	editors       []editor       // newest last
+	starting      map[p.Editor]time.Time
+	fields        map[domain.Target]chan struct{}
+}
+
+// waits are the deadlines that contracts/v1/README.md promises.
+type waits struct{ read, identity, open, state time.Duration }
+
+type registration struct {
+	member   *member
+	provider *browser.Provider
+}
+
+type editor struct {
+	member *member
+	info   p.EditorInfo
+}
+
+func newHub(s *store.Store, o Options) *hub {
+	return &hub{store: s, files: workspace.New(s), options: o, stop: func() {}, now: time.Now, launch: launch,
+		wait:     waits{read: 20 * time.Second, identity: 5 * time.Second, open: 5 * time.Second, state: 3 * time.Second},
+		starting: map[p.Editor]time.Time{}, fields: map[domain.Target]chan struct{}{}}
+}
+
+func (h *hub) join(m *member) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.members = append(h.members, m)
+}
+
+func (h *hub) leave(m *member) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.members = slices.DeleteFunc(h.members, func(x *member) bool { return x == m })
+	h.registrations = slices.DeleteFunc(h.registrations, func(r registration) bool { return r.member == m })
+	h.editors = slices.DeleteFunc(h.editors, func(e editor) bool { return e.member == m })
+}
+
+// name returns a new identifier. The caller holds the lock.
+func (h *hub) name(prefix string) string {
+	h.serial++
+	return prefix + strconv.Itoa(h.serial)
+}
+
+func (h *hub) registerProvider(m *member, i p.Instance) (any, error) {
+	if !slices.Contains(m.enabled, p.Capability{Name: "provider.read", Version: 1}) {
+		return nil, errUnsupported
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.registrations = slices.DeleteFunc(h.registrations, func(r registration) bool {
+		return r.member == m && r.provider.Instance().Origin == i.Origin
+	})
+	connection := h.name("c")
+	h.registrations = append(h.registrations, registration{m, browser.New(m, connection, i)})
+	return p.ProviderRegisterResult{Connection: connection}, nil
+}
+
+// provider finds the browser session to read through. A browser only reaches its
+// own instances. For other callers the account must be clear: principal is the
+// one the file was opened with, or empty.
+func (h *hub) provider(m *member, origin, principal string) (*browser.Provider, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var found *browser.Provider
+	other := false
+	for _, r := range slices.Backward(h.registrations) {
+		i := r.provider.Instance()
+		if i.Origin != origin || m.kind == "browser" && r.member != m {
+			continue
+		}
+		switch {
+		case principal != "" && i.User.ID != principal:
+			other = true
+		case found == nil:
+			found = r.provider
+		case found.Instance().User.ID != i.User.ID:
+			return nil, domain.AccountAmbiguous
+		}
+	}
+	if found == nil && other {
+		return nil, domain.IdentityChanged
+	}
+	if found == nil {
+		return nil, domain.ProviderUnavailable
+	}
+	return found, nil
+}
+
+func (h *hub) settings() (config.Config, string, error) {
+	c, err := config.Load(h.options.Config)
+	if err != nil {
+		return c, "", domain.InvalidConfig
+	}
+	if c.Workspace != "" {
+		return c, c.Workspace, nil
+	}
+	return c, h.options.Workspace, nil
+}
+
+func (h *hub) registerEditor(m *member, q p.EditorRegisterParams) (any, error) {
+	if q.Surface != m.kind || !slices.Contains(q.Actions, "open") || !slices.Contains(q.Actions, "state") {
+		return nil, errParams
+	}
+	_, root, err := h.settings()
+	if err != nil {
+		return nil, err
+	}
+	// Starting an editor does not create the folder.
+	if real, e := filepath.EvalSymlinks(root); e == nil {
+		root = real
+	}
+	page, err := h.store.Resume(math.MaxUint32)
+	if err != nil {
+		return nil, err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.editors = slices.DeleteFunc(h.editors, func(e editor) bool { return e.member == m })
+	info := p.EditorInfo{SessionID: h.name("e"), Surface: q.Surface, Workspace: q.Workspace, Actions: []string{"open", "state"}}
+	h.editors = append(h.editors, editor{m, info})
+	delete(h.starting, q.Surface)
+	return p.EditorRegisterResult{SessionID: info.SessionID, WorkspaceRoot: root, Cursor: uint32(page.Cursor)}, nil
+}
+
+func (h *hub) inspect(ctx context.Context) p.ServiceInspectResult {
+	r := p.ServiceInspectResult{Version: h.options.Version, Pid: uint32(os.Getpid()), Browsers: []p.BrowserInfo{}, Editors: []p.EditorInfo{}}
+	if _, root, err := h.settings(); err == nil {
+		r.WorkspaceRoot = &root
+	}
+	h.mu.Lock()
+	members, registrations := slices.Clone(h.members), slices.Clone(h.registrations)
+	for _, e := range h.editors {
+		r.Editors = append(r.Editors, e.info)
+	}
+	h.mu.Unlock()
+	// Ask again now: a session may have ended since it was registered.
+	infos := make([]p.InstanceInfo, len(registrations))
+	var wg sync.WaitGroup
+	for i, reg := range registrations {
+		wg.Go(func() {
+			ctx, cancel := context.WithTimeout(ctx, h.wait.identity)
+			defer cancel()
+			_, err := reg.provider.Describe(ctx)
+			infos[i].Instance = reg.provider.Instance()
+			if err != nil {
+				problem := "internal_error"
+				if outcome, ok := err.(domain.Outcome); ok {
+					problem = string(outcome)
+				}
+				infos[i].Problem = &problem
+			}
+		})
+	}
+	wg.Wait()
+	for _, m := range members {
+		if m.kind != "browser" {
+			continue
+		}
+		info := p.BrowserInfo{ClientID: m.clientID, Instances: []p.InstanceInfo{}}
+		for i, reg := range registrations {
+			if reg.member == m {
+				info.Instances = append(info.Instances, infos[i])
+			}
+		}
+		r.Browsers = append(r.Browsers, info)
+	}
+	return r
+}
