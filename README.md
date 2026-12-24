@@ -1,29 +1,94 @@
-# NowSync · Phase 0
+# NowSync
 
-Preview the last saved version of a ServiceNow Script Include in Chrome or Brave. Unsaved edits stay on the form. This browser-only build does not require SN Utils, a backend or an editor plugin.
+Edit a saved ServiceNow script in your own editor. NowSync reads and writes through a browser tab you are already signed in to. It does not need an application registry, an OAuth setup, or any other change on the instance.
 
-## Build and test
+The session cookie and the user token stay in the page. The script text crosses only the private connection between the browser and a service running on your computer.
 
-From the repository root with Node 26 and npm:
+## What you can do
+
+- Connect one instance at a time from the browser extension. The grant is that origin only.
+- Open a saved Script Include into a file under `~/NowSync`, or a folder you choose.
+- Refresh it. Local edits, including unsaved text in an editor, are kept and reported. They are never overwritten.
+- Compare the file with the instance.
+- Push that one field after a review. Pushing is off until you turn it on for that instance. An instance that looks like production stays read-only.
+
+Only `sys_script_include.script` can be opened or pushed. Other script types come later.
+
+The toolbar can still preview a Script Include when the service is not running. That preview does not open a file.
+
+## Try it
+
+You need Go and Node.js.
 
 ```sh
-cd clients/browser
-npm ci
-npm test
-BROWSER_PATH=/usr/bin/brave npm run e2e
+go build -o nowsync ./cmd/nowsync
+cd clients/browser && npm ci && npm test && npm run build
 ```
 
-`npm test` builds `dist` with TypeScript. The last command uses a temporary browser profile and a synthetic form with intercepted HTTP requests. Change `BROWSER_PATH` to your Chromium executable. The test triggers the actual toolbar action without connecting to ServiceNow.
+Load `clients/browser/dist` as an unpacked extension in Chrome, Brave, Chromium or Edge. This development build has a fixed id, `fkkjlbnipecgbggiglbjmjhidjjemmgp`. Point the browser at the program you built:
 
-## Load and check on a PDI
+```sh
+nowsync host install --browser chrome --extension-id fkkjlbnipecgbggiglbjmjhidjjemmgp
+nowsync config set default-editor neovim
+nowsync doctor
+```
 
-1. Open `brave://extensions` or `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `clients/browser/dist`. After rebuilding, reload the extension.
-2. Sign in to an authorized HTTPS instance under `service-now.com`. Open an existing Script Include, not the list or API Explorer. No property changes are needed for this test.
-3. Click **NowSync**. Check for **GET 200** and compare the name, sys_id, scope, revision and saved source. If the embedded form is not detected, open the form directly in a new tab.
-4. Click **Refresh** to repeat the read. On a list or new form, expect **No request**. On failure, record the status and diagnostic only, not tokens or source.
+Use `brave`, `chromium` or `edge` instead of `chrome` if that is the browser you loaded. Open the instance, click the NowSync icon and choose Connect. On a saved Script Include, choose Open in editor, or press Alt+Shift+O.
 
-The live check so far covered a direct form URL. Refresh, the form inside the navigation shell and the list case have only been exercised by the offline browser harness.
+`nowsync help` lists every command. The ones you will use first:
 
-## Trust boundary
+| Command | What it does |
+|---|---|
+| `nowsync open <origin> <sys_id>` | Read the script and open the file |
+| `nowsync refresh <file>` | Read again, and keep local edits |
+| `nowsync diff <file>` | Show the server text beside the file |
+| `nowsync push enable <origin>` | Allow pushes, after you confirm the limit below |
+| `nowsync push <file>` | Review, then send that field once |
+| `nowsync history <file>` | Show text that a push replaced |
+| `nowsync doctor` | Say what is missing and the next step |
+| `nowsync stop` | Stop the service so an upgrade can replace it |
 
-The popup uses `activeTab` and `scripting` on demand. `src/probe.ts` runs in the page’s main world, so use it only on trusted instances. It checks the form identity and makes a same-origin Table API GET by sys_id using the browser session and the page’s user token when available. The extension does not request cookie access or persistent host permissions, save scripts, send telemetry or perform writes. The popup renders source as text. A successful fixture test does not prove live session access.
+The service starts when a command needs it. `nowsync status` does not start it unless you pass `--start`.
+
+Settings live in `nowsync config`. `default-editor` is `neovim`, `vscode`, `ask` or `none`. `editor.neovim` and `editor.vscode` are the program and its arguments, passed literally, with `{file}` replaced by the path. There is no shell. Details are in [cmd/nowsync/README.md](cmd/nowsync/README.md).
+
+## How a push stays honest
+
+The documented Table API cannot say "save only if nobody else changed this". NowSync does not call a push atomic.
+
+1. It reads the record again immediately before the update and stops if the revision, text, user, scope or update set differs from the review.
+2. It sends one update for the reviewed field. It never sends that update again on its own.
+3. It reads the record back. The text must match and the revision must have moved by one. Anything else is a possible overlap.
+4. It looks for a new update-set entry for that record. Without one, the result is "saved, capture not proven", not verified.
+
+Someone else can still change the record between the check and the update. The previous text stays in local history. Run `nowsync push enable` only after you accept that.
+
+Every REST call the extension makes is listed in [clients/browser/README.md](clients/browser/README.md).
+
+## Tests
+
+```sh
+go test -race ./...
+cd clients/browser && npm test
+```
+
+The Go tests run on Linux, Windows and macOS in CI. The extension tests use a fake instance and do not contact ServiceNow. A save on a real personal developer instance has not been recorded for this tree.
+
+`npm run e2e` in `clients/browser` drives the toolbar in a temporary browser profile. Set `BROWSER_PATH` to Chrome, Brave or Chromium. It does not sign in anywhere.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `cmd/nowsync` | The command, the service and the browser's native host |
+| `contracts/v1` | The messages the service and its clients share |
+| `clients/browser` | The extension |
+| `docs/planning` | Scope, architecture and the roadmap |
+
+Set `NOWSYNC_ROOT` to a private absolute folder when you want a trial kept apart from your real queue. On Linux and macOS keep that path short. A socket path is limited to about 104 bytes.
+
+## Not in this tree yet
+
+- A signed installer for Windows, macOS or Linux.
+- Business rules, client scripts and other fields.
+- A VS Code extension. A Neovim client is developed on its own branch and is not in this checkout.
