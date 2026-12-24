@@ -56,10 +56,12 @@ func TestOpenInEditor(t *testing.T) {
 	if got := b.open("ask"); !sameEditors(got.Choices, "neovim") {
 		t.Fatalf("%+v", got)
 	}
+	e.request("editor.state")
 	got := b.open("neovim")
 	if got.Route != "delivered" || got.Editor == nil || *got.Editor != "neovim" {
 		t.Fatalf("%+v", got)
 	}
+	e.request("editor.state")
 	if params := e.request("editor.open"); !strings.Contains(params, `"localChanges":false`) || !strings.Contains(params, `"name":"Greeting"`) {
 		t.Fatal(params)
 	}
@@ -90,7 +92,9 @@ func TestNearestEditor(t *testing.T) {
 	if got := b.open("vscode"); got.Route != "delivered" {
 		t.Fatalf("%+v", got)
 	}
+	near.request("editor.state")
 	near.request("editor.open")
+	far.request("editor.state")
 	if len(far.seen) != 0 {
 		t.Fatal("opened in the other window")
 	}
