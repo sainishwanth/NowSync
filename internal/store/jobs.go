@@ -52,7 +52,7 @@ func (s *Store) Stage(client string, u domain.Update) (int64, error) {
 			return err
 		}
 		var pending int64
-		err = tx.QueryRow("SELECT coalesce(sum(length(snapshot)),0) FROM jobs WHERE state NOT IN (?,?,?)", domain.Verified, domain.Rejected, domain.Conflict).Scan(&pending)
+		err = tx.QueryRow("SELECT coalesce(sum(length(snapshot)),0) FROM jobs WHERE state NOT IN (?,?,?,?)", domain.Verified, domain.Rejected, domain.Conflict, domain.Discarded).Scan(&pending)
 		if err != nil {
 			return err
 		}
@@ -61,7 +61,7 @@ func (s *Store) Stage(client string, u domain.Update) (int64, error) {
 			return &LimitError{Limit: s.limit, Pending: pending}
 		}
 		r, i := u.Target.QueueKey(), u.Identity
-		err = tx.QueryRow(`INSERT INTO jobs VALUES(NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1) RETURNING id`,
+		err = tx.QueryRow(`INSERT INTO jobs VALUES(NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,unixepoch()) RETURNING id`,
 			client, u.Operation, r.Origin, r.Table, r.SysID, u.Target.Field(), i.Principal, i.Domain, i.Generation, i.Scope, i.UpdateSet, u.Base, blob, domain.Staged).Scan(&id)
 		if err == nil && s.stageBoundary != nil {
 			s.stageBoundary(false)
@@ -146,7 +146,7 @@ func (s *Store) advance(id int64, state domain.State, version int64, event domai
 }
 
 func change(tx *sql.Tx, j *Status, next domain.State) error {
-	err := tx.QueryRow("UPDATE jobs SET state=?,version=version+1 WHERE id=? AND state=? AND version=? RETURNING version", next, j.ID, j.State, j.Version).Scan(&j.Version)
+	err := tx.QueryRow("UPDATE jobs SET state=?,version=version+1,updated_at=unixepoch() WHERE id=? AND state=? AND version=? RETURNING version", next, j.ID, j.State, j.Version).Scan(&j.Version)
 	if err == sql.ErrNoRows {
 		return ErrStale
 	}

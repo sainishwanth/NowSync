@@ -62,10 +62,7 @@ func rootFor(t *testing.T) paths.Locations {
 }
 
 func TestBinary(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "now 字.exe")
-	if out, e := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); e != nil {
-		t.Fatal(e, string(out))
-	}
+	bin := binary(t)
 	check := func(t *testing.T, want string, args ...string) {
 		t.Helper()
 		out, e := command(bin, args...).CombinedOutput()
@@ -214,8 +211,8 @@ func seed(t *testing.T, path string) {
 		t.Fatal(e)
 	}
 	defer db.Close()
-	// Version two only added this index.
-	if _, e = db.Exec("DROP INDEX by_record; PRAGMA user_version=1"); e != nil {
+	// Undo what versions two and three added.
+	if _, e = db.Exec("DROP INDEX by_record; DROP TABLE opens; DROP TABLE projections; ALTER TABLE jobs DROP COLUMN updated_at; PRAGMA user_version=1"); e != nil {
 		t.Fatal(e)
 	}
 }

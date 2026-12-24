@@ -18,8 +18,9 @@ func TestTransitions(t *testing.T) {
 		Refused:                    {Dispatching: Rejected},
 		ValuePresentCaptureUnknown: {Verifying: Unknown},
 		Reconcile:                  {Unknown: Verifying},
+		Discard:                    {Held: Discarded, Conflict: Discarded},
 	}
-	if len(expected) != int(eventCount)-1 || stateCount != 12 {
+	if len(expected) != int(eventCount)-1 || stateCount != 13 {
 		t.Fatal("update matrix")
 	}
 	for s := State(1); s < stateCount; s++ {

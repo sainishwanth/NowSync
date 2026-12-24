@@ -1,0 +1,322 @@
+package workspace
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/sainishwanth/NowSync/internal/domain"
+	"github.com/sainishwanth/NowSync/internal/store"
+)
+
+type fixture struct {
+	*Workspace
+	root, queue string
+}
+
+func setup(t *testing.T) *fixture {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{root: filepath.Join(dir, "work 字"), queue: filepath.Join(dir, "state", "queue.db")}
+	f.reopen(t)
+	if f.root, err = Root(f.root); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// reopen forgets everything in memory, as a restarted service does.
+func (f *fixture) reopen(t *testing.T) {
+	t.Helper()
+	if f.Workspace != nil {
+		f.store.Close()
+	}
+	s, err := store.Open(f.queue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	f.Workspace = New(s)
+}
+
+const (
+	idA = "11111111111111111111111111111111"
+	idB = "22222222222222222222222222222222"
+)
+
+func remote(id, name, revision, text string) Remote {
+	target, err := domain.NewTarget("https://acmedev.service-now.com", "sys_script_include", id, "script")
+	if err != nil {
+		panic(err)
+	}
+	return Remote{Target: target, Name: name, Scope: "x_acme_app", Principal: "dev", Revision: revision, Text: domain.Freeze([]byte(text))}
+}
+
+func clean(string) string { return "" }
+
+func (f *fixture) write(t *testing.T, r Remote, blocked func(string) string) Result {
+	t.Helper()
+	got, err := f.Write(f.root, r, blocked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func (f *fixture) path(parts ...string) string {
+	return filepath.Join(append([]string{f.root, "acmedev", "x_acme_app", "sys_script_include"}, parts...)...)
+}
+
+func content(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func edit(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWrite(t *testing.T) {
+	f := setup(t)
+	text := "\ufeffvar a = 'λ';\r\n\tb\n\n// no newline at the end"
+	got := f.write(t, remote(idA, "Greeting", "7", text), clean)
+	want := f.path("Greeting.script.js")
+	if got.State != Created || File(got.Projection) != want || got.Projection.Revision != "7" || got.RemoteChanged {
+		t.Fatal("create", got.State, File(got.Projection))
+	}
+	if content(t, want) != text {
+		t.Fatal("changed bytes")
+	}
+	if got = f.write(t, remote(idA, "Greeting", "7", text), clean); got.State != Unchanged {
+		t.Fatal("repeat", got.State)
+	}
+	// The name is only for display: a renamed record keeps its file.
+	if got = f.write(t, remote(idA, "Renamed", "8", ""), clean); got.State != Updated || !got.RemoteChanged || File(got.Projection) != want || content(t, want) != "" {
+		t.Fatal("update", got.State)
+	}
+	entries, err := os.ReadDir(f.path())
+	if err != nil || len(entries) != 1 {
+		t.Fatal("left temporary files", entries, err)
+	}
+}
+
+func TestLocalChanges(t *testing.T) {
+	f := setup(t)
+	file := File(f.write(t, remote(idA, "Greeting", "7", "one"), clean).Projection)
+	edit(t, file, "mine")
+	for _, r := range []Remote{remote(idA, "Greeting", "7", "one"), remote(idA, "Greeting", "8", "two")} {
+		got := f.write(t, r, clean)
+		if got.State != LocalChanges || got.Cause != CauseDisk || got.RemoteChanged != (r.Revision == "8") || got.Projection.Revision != "7" {
+			t.Fatal(got.State, got.Cause, got.RemoteChanged, got.Projection.Revision)
+		}
+		if content(t, file) != "mine" || got.Projection.Base != domain.Freeze([]byte("one")) || got.Projection.Next != r.Text {
+			t.Fatal("lost a version")
+		}
+	}
+	// Taking over the server text by hand resolves it.
+	edit(t, file, "two")
+	if got := f.write(t, remote(idA, "Greeting", "8", "two"), clean); got.State != Updated && got.State != Unchanged || got.Projection.Revision != "8" {
+		t.Fatal("not resolved", got.State)
+	}
+}
+
+func TestUnsavedEditor(t *testing.T) {
+	f := setup(t)
+	never := func(string) string { t.Error("asked about a file nobody can have open"); return "" }
+	file := File(f.write(t, remote(idA, "Greeting", "7", "one"), never).Projection)
+	for _, cause := range []string{CauseUnsaved, CauseNoAnswer} {
+		blocked := func(path string) string {
+			if path != file {
+				t.Error("asked about", path)
+			}
+			return cause
+		}
+		if got := f.write(t, remote(idA, "Greeting", "8", "two"), blocked); got.State != LocalChanges || got.Cause != cause || content(t, file) != "one" {
+			t.Fatal(got.State, got.Cause)
+		}
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.write(t, remote(idA, "Greeting", "8", "two"), clean); got.State != Created || content(t, file) != "two" {
+		t.Fatal("deleted file", got.State)
+	}
+}
+
+func TestEditDuringWrite(t *testing.T) {
+	f := setup(t)
+	file := File(f.write(t, remote(idA, "Greeting", "7", "one"), clean).Projection)
+	f.boundary = func(step string) {
+		if step == "staged" {
+			edit(t, file, "typed just now")
+		}
+	}
+	got := f.write(t, remote(idA, "Greeting", "8", "two"), clean)
+	if got.State != LocalChanges || content(t, file) != "typed just now" {
+		t.Fatal("overwrote a concurrent save", got.State)
+	}
+}
+
+func TestCrash(t *testing.T) {
+	for _, step := range []string{"staged", "renamed"} {
+		for _, first := range []bool{true, false} {
+			f := setup(t)
+			if !first {
+				f.write(t, remote(idA, "Greeting", "7", "one"), clean)
+			}
+			f.boundary = func(at string) {
+				if at == step {
+					panic("crash")
+				}
+			}
+			func() {
+				defer func() { recover() }()
+				f.Write(f.root, remote(idA, "Greeting", "8", "two"), clean)
+				t.Error("survived")
+			}()
+			f.reopen(t)
+			file := f.path("Greeting.script.js")
+			if step == "renamed" {
+				p, err := f.Resolve(file)
+				if err != nil || p.Revision != "8" || p.Base != domain.Freeze([]byte("two")) {
+					t.Fatal("forgot the finished rename", first, p.Revision, err)
+				}
+			}
+			got := f.write(t, remote(idA, "Greeting", "9", "three"), clean)
+			if got.State == LocalChanges || content(t, file) != "three" {
+				t.Fatal("mistook its own write for a local edit", step, first, got.State)
+			}
+			if entries, _ := os.ReadDir(f.path()); len(entries) != 1 {
+				t.Fatal("left temporary files", entries)
+			}
+		}
+	}
+}
+
+func TestCollisions(t *testing.T) {
+	f := setup(t)
+	a := f.write(t, remote(idA, "Greeting", "7", "a"), clean)
+	b := f.write(t, remote(idB, "greeting", "1", "b"), clean)
+	if File(b.Projection) != f.path("greeting-22222222.script.js") || content(t, File(a.Projection)) != "a" {
+		t.Fatal("case-fold collision", b.Projection.Path)
+	}
+	foreign := f.path("Other.script.js")
+	edit(t, foreign, "not ours")
+	c := f.write(t, remote("33333333333333333333333333333333", "Other", "1", "c"), clean)
+	if File(c.Projection) != f.path("Other-33333333.script.js") || content(t, foreign) != "not ours" {
+		t.Fatal("took over an unknown file", c.Projection.Path)
+	}
+}
+
+func TestSafeNames(t *testing.T) {
+	for name, want := range map[string]string{
+		"Greeting": "Greeting", "My Util-2_x.y": "My Util-2_x.y", "../../etc/passwd": "_.._etc_passwd", "..": "unnamed", "": "unnamed", "   ": "unnamed",
+		`a\b:c*d?e"f<g>h|i`: "a_b_c_d_e_f_g_h_i", "CON": "_CON", "nul": "_nul", "com1.x": "_com1.x", "LPT9 ": "_LPT9", "console": "console",
+		".hidden": "hidden", "trail. .": "trail", "a\x00\nb": "a__b", "Grüße": "Gr__e", "%PATH%": "_PATH_", "-rf": "-rf",
+	} {
+		if got := safe(name); got != want {
+			t.Errorf("%q became %q, want %q", name, got, want)
+		}
+	}
+	if got := safe(strings.Repeat("x", 300)); len(got) != 80 {
+		t.Error("length", len(got))
+	}
+}
+
+func TestHostileNames(t *testing.T) {
+	f := setup(t)
+	r := remote(idA, "../../../evil", "1", "x")
+	r.Scope = ".."
+	got := f.write(t, r, clean)
+	rel, err := filepath.Rel(f.root, File(got.Projection))
+	if err != nil || !filepath.IsLocal(rel) || strings.Count(filepath.ToSlash(rel), "/") != 3 {
+		t.Fatal("escaped", rel)
+	}
+}
+
+func TestSymlinks(t *testing.T) {
+	f := setup(t)
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(f.root, "acmedev")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skip("creating symlinks needs a privilege on Windows")
+		}
+		t.Fatal(err)
+	}
+	if _, err := f.Write(f.root, remote(idA, "Greeting", "1", "x"), clean); !errors.Is(err, domain.FileUnavailable) {
+		t.Fatal("followed a linked directory", err)
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Fatal("wrote outside the workspace")
+	}
+	if err := os.Remove(filepath.Join(f.root, "acmedev")); err != nil {
+		t.Fatal(err)
+	}
+	file := File(f.write(t, remote(idA, "Greeting", "1", "x"), clean).Projection)
+	victim := filepath.Join(outside, "victim")
+	edit(t, victim, "x")
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, file); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write(f.root, remote(idA, "Greeting", "2", "y"), clean); !errors.Is(err, domain.FileUnavailable) || content(t, victim) != "x" {
+		t.Fatal("followed a linked file", err)
+	}
+}
+
+func TestResolve(t *testing.T) {
+	f := setup(t)
+	want := f.write(t, remote(idA, "Greeting", "7", "one"), clean).Projection
+	file := File(want)
+	if p, err := f.Resolve(file); err != nil || p != want {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(f.root, link); err == nil {
+		if p, err := f.Resolve(filepath.Join(link, filepath.FromSlash(want.Path))); err != nil || p.ID != want.ID {
+			t.Fatal("not found through a linked folder", err)
+		}
+	} else if runtime.GOOS != "windows" {
+		t.Fatal(err)
+	}
+	edit(t, f.path("Unknown.script.js"), "")
+	for _, path := range []string{f.path("Unknown.script.js"), f.root, "Greeting.script.js", filepath.Join(f.root, "..", "Greeting.script.js"), filepath.Join(f.root, "none", "x.js")} {
+		if _, err := f.Resolve(path); !errors.Is(err, domain.NotInWorkspace) {
+			t.Error("resolved", path, err)
+		}
+	}
+	states := func(want string) {
+		t.Helper()
+		_, state, err := f.Local(want2(f, t, file))
+		if err != nil || state != want {
+			t.Fatal(state, err)
+		}
+	}
+	states(Synced)
+	edit(t, file, "mine")
+	states(Modified)
+	os.Remove(file)
+	states(Missing)
+}
+
+func want2(f *fixture, t *testing.T, file string) store.Projection {
+	p, err := f.Resolve(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}

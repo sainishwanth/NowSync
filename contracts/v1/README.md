@@ -1,0 +1,206 @@
+# NowSync local protocol, version 1
+
+JSON-RPC 2.0 between the local service and its clients: the browser extension, the editors and the `nowsync` command.
+`schema.json` is authoritative. `types.ts` and `internal/protocol/types_gen.go` are generated from it with `go generate ./internal/contractgen`.
+`fixtures/messages.json` holds valid and invalid example messages that every client can test against.
+
+## Transport
+
+| Client | How it connects | Framing | Largest message |
+|---|---|---|---|
+| Browser extension | `chrome.runtime.connectNative("com.nowsync.host")` | Chrome native messaging | browser to service 8 MiB, service to browser 1 MiB |
+| Editor | child process `nowsync connect` | one JSON message per line on stdin and stdout | 8 MiB |
+| Command line | the private local socket or named pipe | 4-byte big-endian length | 8 MiB |
+
+`nowsync connect` and the native host start the service when it is not running. They exit when either side closes; a client reconnects by starting
+again and must then repeat `session.hello` and its registrations. Diagnostics go to stderr only and never contain message content.
+
+A message over the limit never closes the connection. The side that waits for it gets a `too_large` error instead.
+
+## Sessions run both ways
+
+- The first message must be `session.hello`. Nothing else is accepted before it.
+- After that **both sides may send requests at any time**. A message with `method` is a request; a message with `result` or `error` is a reply.
+- Each side numbers its own requests. The service uses `"s1"`, `"s2"`, …; a client may use the same values without a clash.
+- Replies can arrive in another order than the requests. Match them by `id`.
+- Keep answering while your own request is open. During `field.open` the service sends `provider.read` to the same browser, and during
+  `field.refresh` it sends `editor.state` to the same editor. A client that waits without reading blocks itself until the deadline.
+- The service waits a limited time for a reply (see the table). A late reply is ignored. There is no cancel message.
+- The service runs at most 8 field operations per session and has at most 16 open requests to one client. Beyond that the caller gets `busy`.
+- When a client disconnects, everything waiting for it ends at once with `provider_disconnected`. When the caller disconnects, its work is cancelled.
+
+Reject unknown members in requests. Ignore unknown members in replies.
+
+## Hello
+
+`wanted` lists what the client uses, including the requests it can **answer**. The reply says what is enabled and why something is not.
+A client may use only enabled operations. Capability versions are all `1`.
+
+| Kind | Wants |
+|---|---|
+| `browser` | `provider.register`, `provider.read`, `provider.identity`, `field.open` |
+| `neovim`, `vscode` | `editor.register`, `editor.open`, `editor.state`, `field.open`, `field.refresh`, `field.diff`, `workspace.resolve` |
+| `cli` | `field.open`, `field.refresh`, `field.diff`, `workspace.resolve`, `service.inspect`, `service.stop`, `job.export`, `job.discard` |
+
+`session.hello`, `job.inspect` and `events.resume` are available to every kind. An operation that belongs to another kind is answered with
+`unsupported`. In particular a browser cannot read local files: `field.diff` and `workspace.resolve` are refused.
+
+## Operations
+
+### Client to service
+
+| Operation | From | Input → output |
+|---|---|---|
+| `provider.register` | browser | Origin, user, session scope, update set, production flag → `connection`. Send it once per connected instance, and again whenever user, scope or update set changes: the newest registration replaces the previous one for that origin. Leave `scope` or `updateSet` out when unknown; never guess. |
+| `field.open` | any | Origin, table, record, field, `preferredEditor` → file and route. Reads the record, writes the file, opens the editor. |
+| `field.refresh` | editor, cli | Path → file state. Reads the record again and updates the file if nothing local would be lost. |
+| `field.diff` | editor, cli | Path → `base`, `local` and `remote` text. Reads the record; writes nothing. |
+| `workspace.resolve` | editor, cli | Path → origin, table, record, field and whether the file differs from its base. No network. |
+| `editor.register` | editor | Surface, actions, optional folder open in this editor → `sessionId`, `workspaceRoot`. Lasts as long as the connection. |
+| `service.inspect` | cli | → version, browsers with their instances, editors. |
+| `service.stop` | cli | → `stopping`. The service answers, then exits. |
+| `job.inspect`, `events.resume` | any | Job state and changes since a cursor. |
+| `job.export` | cli | Job → its text. Held and conflict jobs only. |
+| `job.discard` | cli | Job → `discarded`. Held and conflict jobs only. The text is removed from the job; older database backups may still hold it. |
+
+### Service to client
+
+| Operation | To | Deadline | Input → output |
+|---|---|---|---|
+| `provider.read` | browser | 20 s | Origin, table, record, fields → raw values and evidence |
+| `provider.identity` | browser | 5 s | Origin → the same shape as `provider.register`, read again now |
+| `editor.open` | editor | 5 s | File and record → `opened` |
+| `editor.state` | editor | 3 s | Path → `open`, `unsaved` |
+
+### Defined for the next release, not used yet
+
+`provider.update` and `provider.capture` are in the schema so that clients can prepare. The service neither sends nor enables them; in `hello`
+they come back as `unavailable`. `session.describe` and the `edit.*` and `job.reconcile` operations are also answered with `unsupported`.
+
+## Rules for the browser
+
+- Answer `provider.read` only for an origin that the user connected and that this session registered, and keep your own list of permitted tables and fields.
+- Repeat `origin`, `table` and `recordId` exactly as requested, and return exactly the requested fields, each once. `userId` is the signed-in user
+  who performed this read. The service refuses the reply if any of this differs.
+- `text` is the raw stored value, unchanged. Send it only with `access: "present"`; an empty script is present with `""`.
+- `missing`: the record or field does not exist. `hidden`: the API left the field out. `denied`: the API refused access.
+  With several requested fields each has its own value. A `present` field needs `revision`, the raw `sys_mod_count`.
+- `updatedOn` is the raw UTC value of `sys_updated_on`. `scope` is the scope of the record, not of the session; its `name` is the technical name such as `x_acme_app`.
+- `production` is a hint from the instance. Send `true` when in doubt.
+- When a read cannot be done, answer with an error whose `data.outcome` is one of `not_signed_in`, `tab_unavailable`, `instance_unavailable`,
+  `identity_changed`, `timeout` or `too_large`. Any other outcome is treated as `instance_unavailable`. Never put response text, tokens or cookies into an error.
+
+## Rules for editors
+
+- `actions` must contain `open` and `state`; unknown actions are ignored. `surface` must equal the kind from `hello`.
+- `workspace` is the absolute folder open in this window. With several windows of one editor, the service prefers the one whose folder contains the file.
+- `editor.open` can arrive right after `editor.register`: this is the open that started the editor. It is delivered once. If the file is already open
+  (for example from the launch command), focus it and answer `opened: true`.
+- `localChanges: true` means the file on disk holds edits that are not on the instance. Offer `field.diff`.
+- `editor.state` asks about one file. Answer quickly and truthfully: with `unsaved: true` the service does not touch the file. No answer counts as unsaved.
+- After `field.refresh` returns `updated` or `created`, reload the buffer from disk.
+
+## Results
+
+`state` of a file:
+
+| Value | Meaning |
+|---|---|
+| `created` | The file did not exist and was written |
+| `updated` | The file now holds the current server text |
+| `unchanged` | The file already held it |
+| `local_changes` | Nothing was written. The local version stays; the server version is kept for comparison. `cause`: `disk` (file edited), `unsaved` (an editor has unsaved edits), `no_answer` (an editor did not say) |
+
+`revision` is the base of the local file, `remoteRevision` the one just read. `remoteChanged` says whether the
+server text had changed since the base that the file had before this operation.
+
+`route` of an open:
+
+| Value | Meaning |
+|---|---|
+| `delivered` | The editor in `editor` confirmed the open |
+| `launched` | It was started and receives the open when it registers, within 60 seconds |
+| `choose` | `ask` was requested or configured: offer `choices` and call `field.open` again with the answer |
+| `none` | Only the file was written |
+| `not_configured`, `not_found` | No launch command, or its program is missing. The file is written; `choices` lists the editors that can be used |
+| `no_answer` | The editor is running but did not confirm |
+
+## Errors
+
+Every error has `error.data.outcome`. `message` repeats it and is not meant for display.
+
+| Code | Outcome | What to do |
+|---|---|---|
+| -32700 | `parse_error` | Fix the client |
+| -32600 | `invalid_request` | Fix the client. Before `hello` it also ends the session |
+| -32601 | `method_not_found` | Fix the client |
+| -32602 | `invalid_params` | Fix the client |
+| -32603 | `internal_error` | Run `nowsync doctor` |
+| -32001 | `unsupported` | Not available to this client or in this version |
+| -32002 | `job_not_found` | Refresh the job list |
+| -32000 | `incompatible_major` | Upgrade the side named in `upgrade` |
+| -32000 | `provider_unavailable` | No browser is connected to this instance: open it in the browser and connect it |
+| -32000 | `provider_disconnected` | The browser went away during the request: try again |
+| -32000 | `account_ambiguous` | Two browsers use different accounts: open the field from the intended one |
+| -32000 | `identity_changed` | The signed-in user is not the one this file was opened with, or changed: open the field from the browser again |
+| -32000 | `not_signed_in`, `tab_unavailable`, `instance_unavailable` | Reported by the browser: sign in, open a tab, or check the instance |
+| -32000 | `timeout` | No answer in time: try again |
+| -32000 | `too_large` | The text does not fit into one message |
+| -32000 | `invalid_reply` | The browser returned something else than was asked: report a bug |
+| -32000 | `busy` | Wait for running operations |
+| -32000 | `unsupported_field` | NowSync does not handle this table and field |
+| -32000 | `field_unavailable` | `access` says why: `missing`, `hidden` or `denied` |
+| -32000 | `not_in_workspace` | The file does not belong to a record |
+| -32000 | `file_unavailable` | The file or folder cannot be read or written, or is in use |
+| -32000 | `invalid_config` | Run `nowsync config list` |
+| -32000 | `job_active` | Only held and conflict jobs can be exported or discarded |
+
+## Worked example: open
+
+The user clicks *Open in editor*. `B` is the browser, `E` the editor, `S` the service.
+
+```text
+B→S {"jsonrpc":"2.0","id":1,"method":"session.hello","params":{"major":1,"minor":1,"clientId":"chrome-1","kind":"browser","wanted":[
+      {"name":"provider.register","version":1},{"name":"provider.read","version":1},{"name":"provider.identity","version":1},{"name":"field.open","version":1}]}}
+S→B {"jsonrpc":"2.0","id":1,"result":{"major":1,"minor":1,"enabled":[…],"disabled":[]}}
+B→S {"jsonrpc":"2.0","id":2,"method":"provider.register","params":{"origin":"https://acmedev.service-now.com",
+      "user":{"id":"22222222222222222222222222222222","name":"Dev Example"},"scope":{"id":"global","name":"Global"},
+      "updateSet":{"id":"33333333333333333333333333333333","name":"Greeting work","state":"in progress"},"production":false}}
+S→B {"jsonrpc":"2.0","id":2,"result":{"connection":"c1"}}
+
+B→S {"jsonrpc":"2.0","id":3,"method":"field.open","params":{"origin":"https://acmedev.service-now.com","table":"sys_script_include",
+      "recordId":"11111111111111111111111111111111","field":"script","preferredEditor":"neovim"}}
+S→B {"jsonrpc":"2.0","id":"s1","method":"provider.read","params":{"origin":"https://acmedev.service-now.com","table":"sys_script_include",
+      "recordId":"11111111111111111111111111111111","fields":["script"]}}
+B→S {"jsonrpc":"2.0","id":"s1","result":{"origin":"https://acmedev.service-now.com","table":"sys_script_include",
+      "recordId":"11111111111111111111111111111111","userId":"22222222222222222222222222222222","name":"Greeting","revision":"7",
+      "updatedOn":"2026-01-02 03:04:05","updatedBy":"dev.example","scope":{"id":"global","name":"global"},
+      "fields":[{"field":"script","access":"present","text":"var Greeting = …"}]}}
+```
+
+The service writes `acmedev/global/sys_script_include/Greeting.script.js` below the workspace root and asks the editor:
+
+```text
+S→E {"jsonrpc":"2.0","id":"s1","method":"editor.open","params":{"openId":"1","handle":"1","path":"/home/dev/NowSync/acmedev/global/sys_script_include/Greeting.script.js",
+      "origin":"https://acmedev.service-now.com","table":"sys_script_include","recordId":"11111111111111111111111111111111","field":"script",
+      "name":"Greeting","revision":"7","localChanges":false,"production":false}}
+E→S {"jsonrpc":"2.0","id":"s1","result":{"opened":true}}
+S→B {"jsonrpc":"2.0","id":3,"result":{"handle":"1","path":"…/Greeting.script.js","revision":"7","remoteRevision":"7","state":"created",
+      "remoteChanged":false,"route":"delivered","editor":"neovim","choices":[],"production":false}}
+```
+
+If no Neovim was connected, the reply would say `"route":"launched"`, and `editor.open` would follow the new editor's `editor.register`.
+
+## Worked example: refresh
+
+```text
+E→S {"jsonrpc":"2.0","id":9,"method":"field.refresh","params":{"path":"/home/dev/NowSync/acmedev/global/sys_script_include/Greeting.script.js"}}
+S→B {"jsonrpc":"2.0","id":"s2","method":"provider.read","params":{…}}
+B→S {"jsonrpc":"2.0","id":"s2","result":{…,"revision":"8",…}}
+S→E {"jsonrpc":"2.0","id":"s2","method":"editor.state","params":{"path":"…/Greeting.script.js"}}
+E→S {"jsonrpc":"2.0","id":"s2","result":{"open":true,"unsaved":true}}
+S→E {"jsonrpc":"2.0","id":9,"result":{"handle":"1","path":"…/Greeting.script.js","revision":"7","remoteRevision":"8",
+      "state":"local_changes","cause":"unsaved","remoteChanged":true}}
+```
+
+Nothing was written. With `"unsaved":false` and an unedited file the result would be `"state":"updated"` with `"revision":"8"`, and the editor would reload.

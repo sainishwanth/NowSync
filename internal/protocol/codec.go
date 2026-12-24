@@ -162,6 +162,12 @@ func DecodeReply(method string, p []byte) (any, error) {
 	return decode(op.name+"Reply", p, op.reply())
 }
 
+// IsReply reports whether a frame answers a request instead of making one.
+func IsReply(b []byte) bool {
+	var fields map[string]jsontext.Value
+	return json.Unmarshal(b, &fields) == nil && fields["method"] == nil && (fields["result"] != nil || fields["error"] != nil)
+}
+
 // RequestError classifies a rejected frame without reflecting unvalidated IDs or payloads.
 // A nil failure denotes a notification.
 func RequestError(b []byte) *Failure {

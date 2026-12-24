@@ -36,7 +36,7 @@ func exchange(t *testing.T, c net.Conn, q, method string) any {
 func client(t *testing.T, s *store.Store) net.Conn {
 	a, b := net.Pipe()
 	done := make(chan struct{})
-	go func() { session(t.Context(), a, s, time.Second); close(done) }()
+	go func() { session(t.Context(), a, newHub(s, Options{}), time.Second); close(done) }()
 	b.SetDeadline(time.Now().Add(3 * time.Second))
 	t.Cleanup(func() {
 		b.Close()

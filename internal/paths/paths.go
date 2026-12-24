@@ -9,13 +9,26 @@ import (
 	"github.com/sainishwanth/NowSync/internal/ipc"
 )
 
-type Locations struct{ Dir, Queue, Endpoint string }
+type Locations struct{ Dir, Queue, Endpoint, Config, Workspace string }
 
 func Resolve() (Locations, error) {
 	root := os.Getenv("NOWSYNC_ROOT")
 	dir := root
+	settings, workspace := root, filepath.Join(root, "workspace")
 	if root == "" {
-		var err error
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return Locations{}, err
+		}
+		workspace = filepath.Join(home, "NowSync")
+		if settings, err = os.UserConfigDir(); err != nil {
+			return Locations{}, err
+		}
+		if runtime.GOOS == "linux" {
+			settings = filepath.Join(settings, "nowsync")
+		} else {
+			settings = filepath.Join(settings, "NowSync")
+		}
 		dir, err = ipc.RuntimeDir()
 		if err != nil {
 			return Locations{}, err
@@ -24,18 +37,10 @@ func Resolve() (Locations, error) {
 		case "windows":
 			root = dir
 		case "darwin":
-			home, e := os.UserHomeDir()
-			if e != nil {
-				return Locations{}, e
-			}
 			root = filepath.Join(home, "Library", "Application Support", "NowSync")
 		default:
 			base := os.Getenv("XDG_STATE_HOME")
 			if !filepath.IsAbs(base) {
-				home, e := os.UserHomeDir()
-				if e != nil {
-					return Locations{}, e
-				}
 				base = filepath.Join(home, ".local", "state")
 			}
 			root = filepath.Join(base, "nowsync")
@@ -46,5 +51,5 @@ func Resolve() (Locations, error) {
 	}
 	dir = filepath.Clean(dir)
 	endpoint, err := ipc.Address(dir)
-	return Locations{dir, filepath.Join(root, "queue.db"), endpoint}, err
+	return Locations{dir, filepath.Join(root, "queue.db"), endpoint, filepath.Join(settings, "config.json"), workspace}, err
 }

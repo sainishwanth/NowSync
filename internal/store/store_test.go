@@ -88,7 +88,7 @@ func fixture(t *testing.T, op string) domain.Update {
 func TestStoredStates(t *testing.T) {
 	for i, state := range []domain.State{
 		domain.Staged, domain.Checking, domain.AwaitingApproval, domain.Ready, domain.Dispatching, domain.Verifying,
-		domain.Verified, domain.Held, domain.Conflict, domain.Unknown, domain.Rejected,
+		domain.Verified, domain.Held, domain.Conflict, domain.Unknown, domain.Rejected, domain.Discarded,
 	} {
 		if int(state) != i+1 {
 			t.Errorf("state %d is stored as %d", i+1, state)
@@ -130,7 +130,7 @@ func TestUpgrade(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = s.db.Exec("DROP INDEX IF EXISTS by_record;PRAGMA user_version=1"); e != nil {
+	if _, e = s.db.Exec("DROP INDEX IF EXISTS by_record;DROP TABLE opens;DROP TABLE projections;ALTER TABLE jobs DROP COLUMN updated_at;PRAGMA user_version=1"); e != nil {
 		t.Fatal(e)
 	}
 	if e = migrate(s.db, 1, []string{"", "CREATE TABLE interrupted(x); INVALID"}); e == nil {

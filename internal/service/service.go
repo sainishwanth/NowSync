@@ -13,17 +13,24 @@ import (
 	"github.com/sainishwanth/NowSync/internal/store"
 )
 
-// Run uses a stable, private queue path independent of the runtime directory.
-func Run(ctx context.Context, dir, path string) error {
-	return withOwner(path, func(s *store.Store) error {
+type Options struct {
+	Dir       string // of the local endpoint
+	Queue     string // independent of the runtime directory
+	Config    string
+	Workspace string // used when the configuration names none
+	Version   string
+}
+
+func Run(ctx context.Context, o Options) error {
+	return withOwner(o.Queue, func(s *store.Store) error {
 		if ctx.Err() != nil {
 			return nil
 		}
-		l, err := listen(dir)
+		l, err := listen(o.Dir)
 		if err != nil {
 			return err
 		}
-		return serve(ctx, l, s, 5*time.Second)
+		return serve(ctx, l, newHub(s, o), 5*time.Second)
 	})
 }
 
@@ -51,13 +58,16 @@ func withOwner(path string, fn func(*store.Store) error) (result error) {
 	if err = s.Recover(); err != nil {
 		return err
 	}
+	// Leftovers never keep the service from starting. The next start tries again.
+	s.Clean(time.Now())
 	return fn(s)
 }
 
 const maxSessions = 32
 
-func serve(ctx context.Context, l net.Listener, s *store.Store, timeout time.Duration) error {
+func serve(ctx context.Context, l net.Listener, h *hub, timeout time.Duration) error {
 	ctx, cancel := context.WithCancel(ctx)
+	h.stop = cancel
 	closed := make(chan struct{})
 	context.AfterFunc(ctx, func() { l.Close(); close(closed) })
 	var wg sync.WaitGroup
@@ -73,7 +83,7 @@ func serve(ctx context.Context, l net.Listener, s *store.Store, timeout time.Dur
 		}
 		select {
 		case slots <- struct{}{}:
-			wg.Go(func() { defer func() { <-slots }(); session(ctx, c, s, timeout) })
+			wg.Go(func() { defer func() { <-slots }(); session(ctx, c, h, timeout) })
 		default:
 			c.Close()
 		}

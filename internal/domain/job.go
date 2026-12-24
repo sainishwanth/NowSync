@@ -16,6 +16,7 @@ const (
 	Conflict
 	Unknown
 	Rejected
+	Discarded
 	stateCount
 )
 
@@ -37,6 +38,7 @@ const (
 	Refused
 	ValuePresentCaptureUnknown
 	Reconcile
+	Discard
 	eventCount
 )
 
@@ -47,7 +49,8 @@ var transitions = map[State]map[Event]State{
 	Ready:            {Dispatch: Dispatching, Hold: Held, Mismatch: Conflict, Cancel: Held},
 	Dispatching:      {Acknowledged: Verifying, Uncertain: Unknown, Cancel: Unknown, Refused: Rejected},
 	Verifying:        {ValueAndCaptureProven: Verified, Mismatch: Conflict, Uncertain: Unknown, Cancel: Unknown, ValuePresentCaptureUnknown: Unknown},
-	Held:             {Check: Checking},
+	Held:             {Check: Checking, Discard: Discarded},
+	Conflict:         {Discard: Discarded},
 	Unknown:          {Reconcile: Verifying},
 }
 

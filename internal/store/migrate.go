@@ -31,6 +31,25 @@ var migrations = []string{
     DELETE FROM outbox WHERE sequence<=new.sequence-1024;
  END;`,
 	`CREATE INDEX by_record ON jobs(origin,table_name,sys_id,state)`,
+	// Jobs from before this version count their 30 days from the upgrade.
+	`ALTER TABLE jobs ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
+ UPDATE jobs SET updated_at=unixepoch();
+ CREATE TABLE projections(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    origin TEXT NOT NULL, table_name TEXT NOT NULL, sys_id TEXT NOT NULL, field TEXT NOT NULL,
+    root TEXT NOT NULL, path TEXT NOT NULL, folded TEXT NOT NULL,
+    name TEXT NOT NULL, principal TEXT NOT NULL,
+    base BLOB, revision TEXT NOT NULL DEFAULT '',
+    next BLOB NOT NULL, next_revision TEXT NOT NULL,
+    UNIQUE(root,origin,table_name,sys_id,field), UNIQUE(root,folded)
+ ) STRICT;
+ CREATE TABLE opens(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    editor TEXT NOT NULL,
+    projection_id INTEGER NOT NULL REFERENCES projections(id),
+    production INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+    UNIQUE(editor,projection_id)
+ ) STRICT;`,
 }
 
 func migrate(db *sql.DB, version int, steps []string) error {

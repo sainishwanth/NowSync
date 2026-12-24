@@ -18,6 +18,21 @@ const (
 	FieldUnavailable Outcome = "field_unavailable"
 	InvalidUpdate    Outcome = "invalid_update"
 	NoChange         Outcome = "no_change"
+
+	ProviderUnavailable  Outcome = "provider_unavailable"
+	ProviderDisconnected Outcome = "provider_disconnected"
+	AccountAmbiguous     Outcome = "account_ambiguous"
+	NotSignedIn          Outcome = "not_signed_in"
+	TabUnavailable       Outcome = "tab_unavailable"
+	InstanceUnavailable  Outcome = "instance_unavailable"
+	Timeout              Outcome = "timeout"
+	TooLarge             Outcome = "too_large"
+	InvalidReply         Outcome = "invalid_reply"
+	Busy                 Outcome = "busy"
+	UnsupportedField     Outcome = "unsupported_field"
+	NotInWorkspace       Outcome = "not_in_workspace"
+	FileUnavailable      Outcome = "file_unavailable"
+	InvalidConfig        Outcome = "invalid_config"
 )
 
 type Access uint8

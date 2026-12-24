@@ -1,0 +1,363 @@
+// Package workspace keeps one file per opened field. The database decides which
+// record a file belongs to; names on disk are for people.
+package workspace
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/sainishwanth/NowSync/internal/domain"
+	"github.com/sainishwanth/NowSync/internal/store"
+)
+
+const (
+	Created      = "created"
+	Updated      = "updated"
+	Unchanged    = "unchanged"
+	LocalChanges = "local_changes"
+
+	CauseDisk     = "disk"
+	CauseUnsaved  = "unsaved"
+	CauseNoAnswer = "no_answer"
+
+	Synced   = "synced"
+	Modified = "modified"
+	Missing  = "missing"
+)
+
+// Remote is the server's version of a field.
+type Remote struct {
+	Target                           domain.Target
+	Name, Scope, Principal, Revision string
+	Text                             domain.Snapshot
+}
+
+type Result struct {
+	Projection    store.Projection
+	State, Cause  string
+	RemoteChanged bool // since the base the file had before
+}
+
+// Workspace expects its caller to handle one field at a time.
+type Workspace struct {
+	store    *store.Store
+	boundary func(step string) // crash and race injection in tests
+}
+
+func New(s *store.Store) *Workspace { return &Workspace{store: s, boundary: func(string) {}} }
+
+// Root creates the folder and returns the path the database uses for it.
+func Root(dir string) (string, error) {
+	if !filepath.IsAbs(dir) || os.MkdirAll(dir, 0700) != nil {
+		return "", domain.FileUnavailable
+	}
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", domain.FileUnavailable
+	}
+	return root, nil
+}
+
+func File(p store.Projection) string { return filepath.Join(p.Root, filepath.FromSlash(p.Path)) }
+
+// Write brings the file up to date unless that would lose something local.
+// blocked asks the editors and returns a cause when one may hold unsaved edits.
+func (w *Workspace) Write(root string, r Remote, blocked func(path string) string) (Result, error) {
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return Result{}, domain.FileUnavailable
+	}
+	defer dir.Close()
+	p, err := w.expect(dir, root, r)
+	if err != nil {
+		return Result{}, err
+	}
+	disk, err := read(dir, p.Path)
+	if err != nil {
+		return Result{}, err
+	}
+	result := Result{Projection: p, State: Unchanged, RemoteChanged: p.Settled && p.Base != p.Next}
+	held := func(cause string) (Result, error) {
+		if !p.Settled {
+			// Something else appeared where the first version should go.
+			return Result{}, domain.FileUnavailable
+		}
+		result.State, result.Cause = LocalChanges, cause
+		return result, nil
+	}
+	switch {
+	case disk == (onDisk{true, false, p.Next}):
+		if result.RemoteChanged {
+			result.State = Updated
+		}
+	case disk.exists && !(p.Settled && disk == onDisk{true, false, p.Base}):
+		return held(CauseDisk)
+	default:
+		if p.Settled {
+			if cause := blocked(File(p)); cause != "" {
+				return held(cause)
+			}
+		}
+		err = w.replace(dir, p, disk)
+		if err == errChanged {
+			return held(CauseDisk)
+		}
+		if err != nil {
+			return Result{}, domain.FileUnavailable
+		}
+		result.State = Updated
+		if !disk.exists {
+			result.State = Created
+		}
+	}
+	if err = w.settle(&result.Projection); err != nil {
+		return Result{}, err
+	}
+	return result, nil
+}
+
+// expect records the new text before any file is touched.
+func (w *Workspace) expect(dir *os.Root, root string, r Remote) (store.Projection, error) {
+	p, err := w.store.Projection(root, r.Target)
+	if err == sql.ErrNoRows {
+		return w.reserve(dir, root, r)
+	}
+	if err != nil {
+		return p, err
+	}
+	if err = w.recover(dir, &p); err != nil {
+		return p, err
+	}
+	p.Name, p.Principal, p.NextRevision, p.Next = r.Name, r.Principal, r.Revision, r.Text
+	return p, w.store.Expect(p.ID, p.Name, p.Principal, p.NextRevision, p.Next)
+}
+
+func (w *Workspace) reserve(dir *os.Root, root string, r Remote) (store.Projection, error) {
+	record := r.Target.QueueKey()
+	d, ok := domain.Describe(record.Table, r.Target.Field())
+	if !ok {
+		return store.Projection{}, domain.UnsupportedField
+	}
+	host := strings.TrimPrefix(record.Origin, "https://")
+	folder := path.Join(safe(strings.TrimSuffix(host, ".service-now.com")), safe(r.Scope), safe(record.Table))
+	p := store.Projection{Target: r.Target, Root: root, Name: r.Name, Principal: r.Principal, Next: r.Text, NextRevision: r.Revision}
+	for _, suffix := range []string{"", "-" + record.SysID[:8], "-" + record.SysID} {
+		p.Path = path.Join(folder, safe(r.Name)+suffix+"."+safe(d.Field)+"."+d.Extension)
+		// A file we do not know is somebody's work, unless it already is this text.
+		disk, err := read(dir, p.Path)
+		if err != nil {
+			return p, err
+		}
+		if disk.exists && disk != (onDisk{true, false, p.Next}) {
+			continue
+		}
+		p.ID, err = w.store.Reserve(p)
+		if err != store.ErrTaken {
+			return p, err
+		}
+	}
+	return p, domain.FileUnavailable
+}
+
+// recover finishes a write that was interrupted between rename and commit.
+func (w *Workspace) recover(dir *os.Root, p *store.Projection) error {
+	if p.Settled && p.Base == p.Next {
+		return nil
+	}
+	disk, err := read(dir, p.Path)
+	if err != nil {
+		return err
+	}
+	if disk != (onDisk{true, false, p.Next}) {
+		return nil
+	}
+	return w.settle(p)
+}
+
+func (w *Workspace) settle(p *store.Projection) error {
+	if err := w.store.Settle(p.ID); err != nil {
+		return err
+	}
+	p.Settled, p.Base, p.Revision = true, p.Next, p.NextRevision
+	return nil
+}
+
+var errChanged = errors.New("file changed during the write")
+
+func (w *Workspace) replace(dir *os.Root, p store.Projection, before onDisk) error {
+	folder := path.Dir(p.Path)
+	if err := dir.MkdirAll(folder, 0700); err != nil {
+		return err
+	}
+	mode := os.FileMode(0600)
+	if info, err := dir.Lstat(p.Path); err == nil {
+		mode = info.Mode().Perm()
+	}
+	// The fixed name lets the next write remove what a crash left behind.
+	staged := path.Join(folder, fmt.Sprintf(".nowsync-%d.tmp", p.ID))
+	dir.Remove(staged)
+	f, err := dir.OpenFile(staged, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(p.Next.Bytes())
+	err = errors.Join(err, f.Sync(), f.Close())
+	if err == nil {
+		w.boundary("staged")
+		var now onDisk
+		if now, err = read(dir, p.Path); err == nil && now != before {
+			err = errChanged
+		}
+	}
+	if err == nil {
+		err = dir.Rename(staged, p.Path)
+	}
+	if err != nil {
+		dir.Remove(staged)
+		return err
+	}
+	// Not every system can sync a directory. A lost rename is found on the next read.
+	if parent, e := dir.Open(folder); e == nil {
+		parent.Sync()
+		parent.Close()
+	}
+	w.boundary("renamed")
+	return nil
+}
+
+type onDisk struct {
+	exists, oversized bool
+	text              domain.Snapshot
+}
+
+// MaxText is more than any field that fits into one message.
+const MaxText = 8 << 20
+
+// read refuses links and special files on the way, also inside the workspace.
+func read(dir *os.Root, name string) (onDisk, error) {
+	for at := path.Dir(name); at != "."; at = path.Dir(at) {
+		info, err := dir.Lstat(at)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil || !info.IsDir() {
+			return onDisk{}, domain.FileUnavailable
+		}
+	}
+	info, err := dir.Lstat(name)
+	if os.IsNotExist(err) {
+		return onDisk{}, nil
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return onDisk{}, domain.FileUnavailable
+	}
+	f, err := dir.Open(name)
+	if err != nil {
+		return onDisk{}, domain.FileUnavailable
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, MaxText+1))
+	if err != nil {
+		return onDisk{}, domain.FileUnavailable
+	}
+	if len(b) > MaxText {
+		return onDisk{exists: true, oversized: true}, nil
+	}
+	return onDisk{true, false, domain.Freeze(b)}, nil
+}
+
+// Local compares the file with its base.
+func (w *Workspace) Local(p store.Projection) (domain.Snapshot, string, error) {
+	dir, err := os.OpenRoot(p.Root)
+	if err != nil {
+		return domain.Snapshot{}, "", domain.FileUnavailable
+	}
+	defer dir.Close()
+	disk, err := read(dir, p.Path)
+	switch {
+	case err != nil:
+		return domain.Snapshot{}, "", err
+	case !disk.exists:
+		return domain.Snapshot{}, Missing, nil
+	case disk.oversized:
+		return domain.Snapshot{}, Modified, domain.TooLarge
+	case disk.text == p.Base:
+		return disk.text, Synced, nil
+	}
+	return disk.text, Modified, nil
+}
+
+// Resolve finds the record of a file. The path may reach the workspace through
+// links, other upper and lower case, or Windows short names.
+func (w *Workspace) Resolve(file string) (store.Projection, error) {
+	none := store.Projection{}
+	if !filepath.IsAbs(file) {
+		return none, domain.NotInWorkspace
+	}
+	folder, err := filepath.EvalSymlinks(filepath.Dir(file))
+	if err != nil {
+		return none, domain.NotInWorkspace
+	}
+	roots, err := w.store.Roots()
+	if err != nil {
+		return none, err
+	}
+	for _, root := range roots {
+		rel, ok := below(root, folder)
+		if !ok {
+			continue
+		}
+		name := path.Join(rel, filepath.Base(file))
+		p, err := w.store.ProjectionAt(root, name)
+		if err == sql.ErrNoRows {
+			continue
+		}
+		if err != nil {
+			return none, err
+		}
+		if p.Path != name && !same(File(p), file) {
+			continue
+		}
+		dir, err := os.OpenRoot(root)
+		if err != nil {
+			return none, domain.FileUnavailable
+		}
+		err = w.recover(dir, &p)
+		dir.Close()
+		if err != nil {
+			return none, err
+		}
+		if p.Settled {
+			return p, nil
+		}
+	}
+	return none, domain.NotInWorkspace
+}
+
+func same(a, b string) bool {
+	x, e := os.Lstat(a)
+	y, f := os.Lstat(b)
+	return e == nil && f == nil && os.SameFile(x, y)
+}
+
+// below walks up from folder to root and returns the way back down.
+func below(root, folder string) (string, bool) {
+	rel := ""
+	for {
+		if same(root, folder) {
+			return rel, true
+		}
+		parent := filepath.Dir(folder)
+		if parent == folder {
+			return "", false
+		}
+		rel = path.Join(filepath.Base(folder), rel)
+		folder = parent
+	}
+}

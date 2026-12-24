@@ -1,0 +1,112 @@
+package client
+
+import (
+	"context"
+	"net"
+	"time"
+
+	"github.com/sainishwanth/NowSync/internal/ipc"
+	"github.com/sainishwanth/NowSync/internal/paths"
+	p "github.com/sainishwanth/NowSync/internal/protocol"
+)
+
+const (
+	quick = 5 * time.Second
+	// slow covers a read through the browser, the question to the editors and the open.
+	slow = 40 * time.Second
+)
+
+// Dial returns a connection without a hello, for a client that brings its own.
+// It starts the service when needed.
+func Dial(ctx context.Context) (net.Conn, error) {
+	c, e := Connect(ctx)
+	if e != nil {
+		return nil, e
+	}
+	c.Close()
+	l, e := paths.Resolve()
+	if e != nil {
+		return nil, e
+	}
+	conn, e := ipc.Dial(ctx, l.Dir)
+	if e != nil {
+		return nil, ErrEndpoint
+	}
+	return conn, nil
+}
+
+func (c *Client) Open(ctx context.Context, q p.FieldOpenParams) (p.FieldOpenResult, error) {
+	r, e := c.call(ctx, "field.open", q, slow)
+	if e != nil {
+		return p.FieldOpenResult{}, e
+	}
+	return r.(*p.FieldOpenReply).Result, nil
+}
+
+func (c *Client) Refresh(ctx context.Context, file string) (p.FieldRefreshResult, error) {
+	r, e := c.call(ctx, "field.refresh", p.FieldRefreshParams{Path: file}, slow)
+	if e != nil {
+		return p.FieldRefreshResult{}, e
+	}
+	return r.(*p.FieldRefreshReply).Result, nil
+}
+
+func (c *Client) Diff(ctx context.Context, file string) (p.FieldDiffResult, error) {
+	r, e := c.call(ctx, "field.diff", p.FieldDiffParams{Path: file}, slow)
+	if e != nil {
+		return p.FieldDiffResult{}, e
+	}
+	return r.(*p.FieldDiffReply).Result, nil
+}
+
+func (c *Client) Inspect(ctx context.Context) (p.ServiceInspectResult, error) {
+	r, e := c.call(ctx, "service.inspect", p.ServiceInspectParams{}, slow)
+	if e != nil {
+		return p.ServiceInspectResult{}, e
+	}
+	return r.(*p.ServiceInspectReply).Result, nil
+}
+
+func (c *Client) Export(ctx context.Context, id string) (string, error) {
+	r, e := c.call(ctx, "job.export", p.JobExportParams{JobID: id}, quick)
+	if e != nil {
+		return "", e
+	}
+	return r.(*p.JobExportReply).Result.Text, nil
+}
+
+func (c *Client) Discard(ctx context.Context, id string) error {
+	_, e := c.call(ctx, "job.discard", p.JobDiscardParams{JobID: id}, quick)
+	return e
+}
+
+// Stop ends a running service and waits until it has released its files, so that
+// the program can be replaced. It returns ErrStopped when none is running.
+func Stop(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	c, e := Probe(ctx)
+	if e != nil {
+		return e
+	}
+	defer c.Close()
+	l, e := paths.Resolve()
+	if e != nil {
+		return e
+	}
+	pid, _ := l.Owner()
+	if _, e = c.call(ctx, "service.stop", p.ServiceStopParams{}, quick); e != nil {
+		return e
+	}
+	for {
+		// A client may already have started the next service.
+		if now, _ := l.Owner(); now == 0 || pid > 0 && now > 0 && now != pid {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ErrStopping
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
