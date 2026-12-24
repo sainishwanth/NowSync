@@ -47,6 +47,9 @@ jobs:
       - name: Test with the race detector
         if: runner.os == 'Linux'
         run: go test -race ./...
+      - name: Unsigned package
+        shell: bash
+        run: go run ./packaging && ls -l nowsync-*.zip
 
   browser:
     name: Browser extension

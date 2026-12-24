@@ -83,12 +83,14 @@ The Go tests run on Linux, Windows and macOS in CI. The extension tests use a fa
 | `cmd/nowsync` | The command, the service and the browser's native host |
 | `contracts/v1` | The messages the service and its clients share |
 | `clients/browser` | The extension |
+| `clients/neovim` | The Neovim client (`:NowSyncLocal`) |
+| `clients/vscode` | The VS Code client |
+| `packaging` | An unsigned zip of the program for this computer |
 | `docs/planning` | Scope, architecture and the roadmap |
 
 Set `NOWSYNC_ROOT` to a private absolute folder when you want a trial kept apart from your real queue. On Linux and macOS keep that path short. A socket path is limited to about 104 bytes.
 
 ## Not in this tree yet
 
-- A signed installer for Windows, macOS or Linux.
+- A signed installer, notarisation, or an auto-update. `go run ./packaging` only zips the program for the computer it is built on.
 - Business rules, client scripts and other fields.
-- A VS Code extension. A Neovim client is developed on its own branch and is not in this checkout.
