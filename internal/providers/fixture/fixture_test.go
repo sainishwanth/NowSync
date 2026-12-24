@@ -103,10 +103,10 @@ func TestDelivery(t *testing.T) {
 		event domain.Event
 		value domain.Snapshot
 	}{
-		{LostBefore, domain.DeliveryUnknown, domain.Mismatch, initial.Value},
+		{LostBefore, domain.DeliveryUnknown, domain.NotSaved, initial.Value},
 		{LostAfter, domain.DeliveryUnknown, domain.ValueAndCaptureProven, edit.Value},
 		{Normalize, nil, domain.Mismatch, domain.Freeze([]byte("// 雪\n"))},
-		{Omit, nil, domain.Mismatch, initial.Value},
+		{Omit, nil, domain.NotSaved, initial.Value},
 		{Unproven, nil, domain.ValuePresentCaptureUnknown, edit.Value},
 	} {
 		p := setup(initial, Step{Update, tc.fault}, Step{Reconcile, None}, Step{Read, None})

@@ -38,7 +38,7 @@ A client may use only enabled operations. Capability versions are all `1`.
 
 | Kind | Wants |
 |---|---|
-| `browser` | `provider.register`, `provider.read`, `provider.identity`, `field.open` |
+| `browser` | `provider.register`, `provider.read`, `provider.identity`, `provider.update`, `provider.capture`, `field.open` |
 | `neovim`, `vscode` | `editor.register`, `editor.open`, `editor.state`, `field.open`, `field.refresh`, `field.diff`, `workspace.resolve` |
 | `cli` | `field.open`, `field.refresh`, `field.diff`, `workspace.resolve`, `service.inspect`, `service.stop`, `job.export`, `job.discard` |
 
@@ -74,8 +74,13 @@ A client may use only enabled operations. Capability versions are all `1`.
 
 ### Defined for the next release, not used yet
 
-`provider.update` and `provider.capture` are in the schema so that clients can prepare. The service neither sends nor enables them; in `hello`
-they come back as `unavailable`. `session.describe` and the `edit.*` and `job.reconcile` operations are also answered with `unsupported`.
+Negotiate version 1 of provider.identity, provider.read, provider.update and provider.capture for checked push.
+For provider.capture return all sys_update_xml entries for exactly the requested record and set. Each revision is
+the entry’s own sys_mod_count. Return [] only for known absence. Report inaccessible evidence as capture_unknown.
+For provider.update check the supplied account, scope, set and record revision, then PATCH the single allowlisted
+field once. Never retry. Return the updated record metadata. Use update_rejected only for a definite refusal.
+A missing or ambiguous reply means delivery_unknown. Both operations have a 20 second deadline.
+See fixtures/messages.json for complete request and reply examples. session.describe remains unsupported.
 
 ## Rules for the browser
 

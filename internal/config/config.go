@@ -22,7 +22,12 @@ const (
 	None = "none"
 )
 
+type Push struct {
+	Enabled    bool `json:"enabled"`
+	DefaultSet bool `json:"defaultSet,omitempty"`
+}
 type Config struct {
+	Push          map[string]Push     `json:"push,omitempty"`
 	DefaultEditor string              `json:"defaultEditor,omitempty"`
 	Editors       map[string][]string `json:"editors,omitempty"`
 	Workspace     string              `json:"workspace,omitempty"`

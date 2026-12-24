@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"sync"
 
 	"github.com/sainishwanth/NowSync/internal/domain"
@@ -190,7 +191,8 @@ func (p *Provider) GuardedUpdate(ctx context.Context, u domain.Update) error {
 		case SwitchSet:
 			p.field.Identity.UpdateSet += "-other"
 		case ConcurrentEdit:
-			p.field.Revision += "."
+			n, _ := strconv.Atoi(p.field.Revision)
+			p.field.Revision = strconv.Itoa(n + 1)
 			p.field.Value = domain.Freeze(append(p.field.Value.Bytes(), []byte("// concurrent")...))
 		case None, LostBefore, LostAfter, Omit, Normalize, Unproven:
 		default:
@@ -215,7 +217,8 @@ func (p *Provider) GuardedUpdate(ctx context.Context, u domain.Update) error {
 		if f == Normalize {
 			p.field.Value = domain.Freeze(bytes.ReplaceAll(u.Value.Bytes(), []byte("\r\n"), []byte("\n")))
 		}
-		p.field.Revision += "."
+		n, _ := strconv.Atoi(p.field.Revision)
+		p.field.Revision = strconv.Itoa(n + 1)
 		p.proof = domain.Capture{Update: u, Revision: p.field.Revision}
 		if f == Unproven {
 			p.proof = domain.Capture{}
@@ -254,6 +257,7 @@ func (p *Provider) Reconcile(ctx context.Context, u domain.Update) (o domain.Obs
 		}
 		o.Field = p.field
 		if p.proof.Update == u {
+			o.CaptureRead = true
 			o.Capture = p.proof
 		}
 		switch o.Event(u) {

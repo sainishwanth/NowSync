@@ -50,6 +50,14 @@ var migrations = []string{
     production INTEGER NOT NULL, expires_at INTEGER NOT NULL,
     UNIQUE(editor,projection_id)
  ) STRICT;`,
+	`CREATE TABLE history(id INTEGER PRIMARY KEY AUTOINCREMENT,projection INTEGER NOT NULL,
+ source TEXT NOT NULL,revision TEXT NOT NULL,body BLOB NOT NULL,saved INTEGER NOT NULL,job INTEGER NOT NULL) STRICT;
+ CREATE INDEX history_field ON history(projection,id);
+ CREATE TABLE edits(
+ job INTEGER PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+ projection INTEGER NOT NULL, previous BLOB NOT NULL, metadata BLOB NOT NULL,
+ entries TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL DEFAULT (unixepoch())
+ ) STRICT;`,
 }
 
 func migrate(db *sql.DB, version int, steps []string) error {

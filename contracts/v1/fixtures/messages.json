@@ -225,13 +225,13 @@
     "name": "edit.stage",
     "valid": true,
     "replyTo": "",
-    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"edit.stage\",\"params\":{\"handle\":\"h\",\"leaseEpoch\":1,\"base\":\"b\",\"snapshot\":\"\",\"intent\":\"manual\",\"operationId\":\"op\"}}"
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"edit.stage\",\"params\":{\"path\":\"/w/Greeting.script.js\",\"intent\":\"explicit\",\"operationId\":\"op\"}}"
   },
   {
     "name": "edit.stage reply",
     "valid": true,
     "replyTo": "edit.stage",
-    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"jobId\":\"j\"}}"
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"jobId\":\"4\",\"state\":\"staged\",\"origin\":\"https://acmedev.service-now.com\",\"table\":\"sys_script_include\",\"recordId\":\"11111111111111111111111111111111\",\"field\":\"script\",\"path\":\"/w/Greeting.script.js\",\"name\":\"Greeting\",\"baseRevision\":\"7\",\"problems\":[],\"createdAt\":\"2026-01-02T03:04:05Z\",\"updatedAt\":\"2026-01-02T03:04:05Z\"}}"
   },
   {
     "name": "edit.review",
@@ -243,13 +243,13 @@
     "name": "edit.review reply",
     "valid": true,
     "replyTo": "edit.review",
-    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"diff\":\"\",\"principal\":\"dev\",\"updateSet\":\"set\",\"scope\":\"app\",\"preconditions\":[\"guard\"],\"reviewId\":\"r\",\"expiresAt\":\"2026-01-01T00:00:00Z\"}}"
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"job\":{\"jobId\":\"4\",\"state\":\"awaiting_approval\",\"origin\":\"https://acmedev.service-now.com\",\"table\":\"sys_script_include\",\"recordId\":\"11111111111111111111111111111111\",\"field\":\"script\",\"path\":\"/w/Greeting.script.js\",\"name\":\"Greeting\",\"baseRevision\":\"7\",\"problems\":[],\"createdAt\":\"2026-01-02T03:04:05Z\",\"updatedAt\":\"2026-01-02T03:04:05Z\"},\"base\":\"a\\n\",\"local\":\"b\\n\",\"remote\":\"a\\n\",\"remoteRevision\":\"7\",\"user\":{\"id\":\"22222222222222222222222222222222\",\"name\":\"Dev Example\"},\"scope\":{\"id\":\"global\",\"name\":\"Global\"},\"updateSet\":{\"id\":\"33333333333333333333333333333333\",\"name\":\"Greeting work\",\"state\":\"in progress\",\"isDefault\":false},\"production\":false,\"guard\":\"checked\",\"preconditions\":[],\"reviewId\":\"r1\",\"expiresAt\":\"2026-01-02T03:09:05Z\"}}"
   },
   {
     "name": "edit.commit reply",
     "valid": true,
     "replyTo": "edit.commit",
-    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"receipt\":\"proof\"}}"
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"jobId\":\"4\",\"state\":\"verified\",\"origin\":\"https://acmedev.service-now.com\",\"table\":\"sys_script_include\",\"recordId\":\"11111111111111111111111111111111\",\"field\":\"script\",\"path\":\"/w/Greeting.script.js\",\"name\":\"Greeting\",\"user\":{\"id\":\"22222222222222222222222222222222\",\"name\":\"Dev Example\"},\"scope\":{\"id\":\"global\",\"name\":\"Global\"},\"updateSet\":{\"id\":\"33333333333333333333333333333333\",\"name\":\"Greeting work\",\"state\":\"in progress\"},\"baseRevision\":\"7\",\"revision\":\"8\",\"value\":\"matched\",\"capture\":\"proven\",\"problems\":[],\"createdAt\":\"2026-01-02T03:04:05Z\",\"updatedAt\":\"2026-01-02T03:05:05Z\"}}"
   },
   {
     "name": "job.inspect",
@@ -273,7 +273,7 @@
     "name": "job.reconcile reply",
     "valid": true,
     "replyTo": "job.reconcile",
-    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"state\":\"verified\",\"evidence\":[\"capture\"]}}"
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"jobId\":\"4\",\"state\":\"unknown\",\"origin\":\"https://acmedev.service-now.com\",\"table\":\"sys_script_include\",\"recordId\":\"11111111111111111111111111111111\",\"field\":\"script\",\"baseRevision\":\"7\",\"value\":\"unknown\",\"capture\":\"unknown\",\"problems\":[\"timeout\"],\"createdAt\":\"2026-01-02T03:04:05Z\",\"updatedAt\":\"2026-01-02T03:05:05Z\"}}"
   },
   {
     "name": "events.resume reply",
@@ -327,5 +327,33 @@
   {"name": "job.discard", "valid": true, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"job.discard\",\"params\":{\"jobId\":\"1\"}}"},
   {"name": "job.discard reply", "valid": true, "replyTo": "job.discard", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"state\":\"discarded\"}}"},
   {"name": "denied failure", "valid": true, "replyTo": "field.open", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32000,\"message\":\"field_unavailable\",\"data\":{\"outcome\":\"field_unavailable\",\"access\":\"denied\"}}}"},
-  {"name": "too large failure", "valid": true, "replyTo": "provider.read", "wire": "{\"jsonrpc\":\"2.0\",\"id\":\"s1\",\"error\":{\"code\":-32000,\"message\":\"too_large\",\"data\":{\"outcome\":\"too_large\"}}}"}
+  {"name": "too large failure", "valid": true, "replyTo": "provider.read", "wire": "{\"jsonrpc\":\"2.0\",\"id\":\"s1\",\"error\":{\"code\":-32000,\"message\":\"too_large\",\"data\":{\"outcome\":\"too_large\"}}}"},
+  {"name": "edit.stage a snapshot", "valid": true, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"edit.stage\",\"params\":{\"handle\":\"1\",\"text\":\"// λ\\r\\n\",\"intent\":\"explicit\",\"operationId\":\"op\"}}"},
+  {"name": "edit.stage autosave", "valid": false, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"edit.stage\",\"params\":{\"path\":\"/w/a.js\",\"intent\":\"autosave\",\"operationId\":\"op\"}}"},
+  {"name": "edit.stage without intent", "valid": false, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"edit.stage\",\"params\":{\"path\":\"/w/a.js\",\"operationId\":\"op\"}}"},
+  {"name": "edit.stage without operation", "valid": false, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"edit.stage\",\"params\":{\"path\":\"/w/a.js\",\"intent\":\"explicit\"}}"},
+  {"name": "edit.review blocked", "valid": true, "replyTo": "edit.review", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"job\":{\"jobId\":\"4\",\"state\":\"conflict\",\"origin\":\"https://acmedev.service-now.com\",\"table\":\"sys_script_include\",\"recordId\":\"11111111111111111111111111111111\",\"field\":\"script\",\"baseRevision\":\"7\",\"problems\":[\"stale_base\"],\"createdAt\":\"2026-01-02T03:04:05Z\",\"updatedAt\":\"2026-01-02T03:04:05Z\"},\"base\":\"a\\n\",\"local\":\"b\\n\",\"remote\":\"c\\n\",\"remoteRevision\":\"8\",\"user\":{\"id\":\"22222222222222222222222222222222\",\"name\":\"Dev Example\"},\"production\":true,\"guard\":\"checked\",\"preconditions\":[\"stale_base\",\"scope_unknown\",\"set_unknown\",\"push_disabled\",\"production\"]}}"},
+  {"name": "edit.review unknown precondition", "valid": false, "replyTo": "edit.review", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"job\":{\"jobId\":\"4\",\"state\":\"held\",\"origin\":\"https://acmedev.service-now.com\",\"table\":\"sys_script_include\",\"recordId\":\"11111111111111111111111111111111\",\"field\":\"script\",\"baseRevision\":\"7\",\"problems\":[],\"createdAt\":\"2026-01-02T03:04:05Z\",\"updatedAt\":\"2026-01-02T03:04:05Z\"},\"base\":\"\",\"local\":\"\",\"remote\":\"\",\"remoteRevision\":\"8\",\"user\":{\"id\":\"22222222222222222222222222222222\",\"name\":\"Dev\"},\"production\":false,\"guard\":\"checked\",\"preconditions\":[\"fine\"]}}"},
+  {"name": "edit.review atomic", "valid": false, "replyTo": "edit.review", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"job\":{\"jobId\":\"4\",\"state\":\"held\",\"origin\":\"https://acmedev.service-now.com\",\"table\":\"sys_script_include\",\"recordId\":\"11111111111111111111111111111111\",\"field\":\"script\",\"baseRevision\":\"7\",\"problems\":[],\"createdAt\":\"2026-01-02T03:04:05Z\",\"updatedAt\":\"2026-01-02T03:04:05Z\"},\"base\":\"\",\"local\":\"\",\"remote\":\"\",\"remoteRevision\":\"8\",\"user\":{\"id\":\"22222222222222222222222222222222\",\"name\":\"Dev\"},\"production\":false,\"guard\":\"atomic\",\"preconditions\":[]}}"},
+  {"name": "edit.commit saved", "valid": true, "replyTo": "edit.commit", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"jobId\":\"4\",\"state\":\"saved\",\"origin\":\"https://acmedev.service-now.com\",\"table\":\"sys_script_include\",\"recordId\":\"11111111111111111111111111111111\",\"field\":\"script\",\"baseRevision\":\"7\",\"revision\":\"9\",\"value\":\"matched\",\"capture\":\"not_proven\",\"problems\":[\"overlap_possible\"],\"createdAt\":\"2026-01-02T03:04:05Z\",\"updatedAt\":\"2026-01-02T03:05:05Z\"}}"},
+  {"name": "edit.commit invented evidence", "valid": false, "replyTo": "edit.commit", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"jobId\":\"4\",\"state\":\"saved\",\"origin\":\"https://acmedev.service-now.com\",\"table\":\"sys_script_include\",\"recordId\":\"11111111111111111111111111111111\",\"field\":\"script\",\"baseRevision\":\"7\",\"value\":\"probably\",\"problems\":[],\"createdAt\":\"2026-01-02T03:04:05Z\",\"updatedAt\":\"2026-01-02T03:05:05Z\"}}"},
+  {"name": "edit.cancel", "valid": true, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"edit.cancel\",\"params\":{\"jobId\":\"4\"}}"},
+  {"name": "edit.cancel reply", "valid": true, "replyTo": "edit.cancel", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"jobId\":\"4\",\"state\":\"held\",\"origin\":\"https://acmedev.service-now.com\",\"table\":\"sys_script_include\",\"recordId\":\"11111111111111111111111111111111\",\"field\":\"script\",\"baseRevision\":\"7\",\"problems\":[],\"createdAt\":\"2026-01-02T03:04:05Z\",\"updatedAt\":\"2026-01-02T03:05:05Z\"}}"},
+  {"name": "job.reconcile with a resend", "valid": false, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"job.reconcile\",\"params\":{\"jobId\":\"4\",\"resend\":true}}"},
+  {"name": "job.list", "valid": true, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"job.list\",\"params\":{}}"},
+  {"name": "job.list reply", "valid": true, "replyTo": "job.list", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"jobs\":[{\"jobId\":\"4\",\"state\":\"staged\",\"origin\":\"https://acmedev.service-now.com\",\"table\":\"sys_script_include\",\"recordId\":\"11111111111111111111111111111111\",\"field\":\"script\",\"baseRevision\":\"7\",\"problems\":[],\"createdAt\":\"2026-01-02T03:04:05Z\",\"updatedAt\":\"2026-01-02T03:04:05Z\"}]}}"},
+  {"name": "job.changed", "valid": true, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"method\":\"job.changed\",\"params\":{\"cursor\":9,\"job\":{\"jobId\":\"4\",\"state\":\"dispatching\",\"origin\":\"https://acmedev.service-now.com\",\"table\":\"sys_script_include\",\"recordId\":\"11111111111111111111111111111111\",\"field\":\"script\",\"baseRevision\":\"7\",\"problems\":[],\"createdAt\":\"2026-01-02T03:04:05Z\",\"updatedAt\":\"2026-01-02T03:04:05Z\"}}}"},
+  {"name": "push.status", "valid": true, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"push.status\",\"params\":{\"origin\":\"https://acmedev.service-now.com\"}}"},
+  {"name": "push.status cannot enable", "valid": false, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"push.status\",\"params\":{\"origin\":\"https://acmedev.service-now.com\",\"enabled\":true}}"},
+  {"name": "push.status reply", "valid": true, "replyTo": "push.status", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"origin\":\"https://acmedev.service-now.com\",\"enabled\":true,\"defaultSet\":false,\"guard\":\"checked\"}}"},
+  {"name": "conflict.resolve", "valid": true, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"conflict.resolve\",\"params\":{\"path\":\"/w/Greeting.script.js\",\"keep\":\"local\",\"remoteRevision\":\"8\"}}"},
+  {"name": "conflict.resolve both", "valid": false, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"conflict.resolve\",\"params\":{\"path\":\"/w/Greeting.script.js\",\"keep\":\"both\",\"remoteRevision\":\"8\"}}"},
+  {"name": "conflict.resolve unreviewed", "valid": false, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"conflict.resolve\",\"params\":{\"path\":\"/w/Greeting.script.js\",\"keep\":\"remote\"}}"},
+  {"name": "conflict.resolve reply", "valid": true, "replyTo": "conflict.resolve", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"handle\":\"1\",\"path\":\"/w/Greeting.script.js\",\"revision\":\"8\",\"state\":\"modified\"}}"},
+  {"name": "history.list", "valid": true, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"history.list\",\"params\":{\"path\":\"/w/Greeting.script.js\"}}"},
+  {"name": "history.list reply", "valid": true, "replyTo": "history.list", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"entries\":[{\"id\":\"3\",\"source\":\"replaced\",\"revision\":\"7\",\"savedAt\":\"2026-01-02T03:04:05Z\",\"jobId\":\"4\"}]}}"},
+  {"name": "history.read", "valid": true, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"history.read\",\"params\":{\"path\":\"/w/Greeting.script.js\",\"id\":\"3\"}}"},
+  {"name": "history.read reply", "valid": true, "replyTo": "history.read", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"text\":\"// λ\\n\"}}"},
+  {"name": "provider.register default set", "valid": true, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"provider.register\",\"params\":{\"origin\":\"https://acmedev.service-now.com\",\"user\":{\"id\":\"22222222222222222222222222222222\",\"name\":\"Dev Example\"},\"updateSet\":{\"id\":\"33333333333333333333333333333333\",\"name\":\"Default\",\"state\":\"in progress\",\"isDefault\":true},\"production\":false}}"},
+  {"name": "provider.update refused by the instance", "valid": true, "replyTo": "provider.update", "wire": "{\"jsonrpc\":\"2.0\",\"id\":\"s1\",\"error\":{\"code\":-32000,\"message\":\"update_rejected\",\"data\":{\"outcome\":\"update_rejected\"}}}"}
 ]

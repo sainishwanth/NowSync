@@ -130,7 +130,7 @@ func TestUpgrade(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = s.db.Exec("DROP INDEX IF EXISTS by_record;DROP TABLE opens;DROP TABLE projections;ALTER TABLE jobs DROP COLUMN updated_at;PRAGMA user_version=1"); e != nil {
+	if _, e = s.db.Exec("DROP INDEX IF EXISTS by_record;DROP TABLE history;DROP TABLE edits;DROP TABLE opens;DROP TABLE projections;ALTER TABLE jobs DROP COLUMN updated_at;PRAGMA user_version=1"); e != nil {
 		t.Fatal(e)
 	}
 	if e = migrate(s.db, 1, []string{"", "CREATE TABLE interrupted(x); INVALID"}); e == nil {
@@ -158,7 +158,7 @@ func TestUpgrade(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer backup.Close()
-	j, e = scanJob(backup.QueryRow(selectJob))
+	j, e = scanJob(backup.QueryRow(`SELECT id,client,operation,origin,table_name,sys_id,field,principal,domain,generation,scope,update_set,base,snapshot,state,version,0,0,0,x'',x'','' FROM jobs`))
 	if e != nil || j.Update != u {
 		t.Fatal("bad backup", e)
 	}

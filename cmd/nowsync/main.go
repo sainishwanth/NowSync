@@ -37,6 +37,12 @@ type status struct {
 const usage = `Usage: nowsync <command> [--json]
   open <origin> <sys_id> [--table T] [--field F]
                      Open a field in the default editor (a connected browser reads it)
+  push enable <origin> [--yes] | push disable <origin>
+  push <file> [--yes]
+  conflict <file> --keep local|remote
+  history <file> [--show ID]
+  jobs [--json]
+  job reconcile <id>
   refresh <file>     Get the current server version, keeping local edits
   diff <file>        Compare the server version with the file
   doctor             Check service, browser, editors and workspace
@@ -65,6 +71,7 @@ also: the versions differ (diff), local edits were kept (refresh), problems foun
 6 startup failure or timeout, 7 queue failure, 8 job not found, 9 operation refused.`
 
 type options struct {
+	yes                   bool
 	name, action          string
 	id                    string // of a job
 	args                  []string
@@ -126,7 +133,33 @@ func parse(args []string) (options, bool) {
 	case "status":
 		o.start = len(words) == 1 && words[0] == "--start"
 		return o, len(words) == 0 || o.start
+	case "push":
+		if o.json {
+			return o, false
+		}
+		if i := slices.Index(words, "--yes"); i >= 0 {
+			o.yes = true
+			words = slices.Delete(words, i, i+1)
+		}
+		if len(words) > 0 && (words[0] == "enable" || words[0] == "disable") {
+			o.action = words[0]
+			words = words[1:]
+		}
+		o.args = words
+		return o, len(words) == 1 && words[0] != "" && !strings.HasPrefix(words[0], "--")
+	case "jobs":
+		return o, len(words) == 0
+	case "history":
+		o.args, ok = flags(words, map[string]*string{"--show": &o.id})
+		return o, ok && len(o.args) == 1 && !o.json
+	case "conflict":
+		o.args, ok = flags(words, map[string]*string{"--keep": &o.action})
+		return o, ok && len(o.args) == 1 && !o.json && (o.action == "local" || o.action == "remote")
 	case "job":
+		if len(words) == 2 && words[0] == "reconcile" {
+			o.action = "reconcile"
+			return o, number(words[1])
+		}
 		if len(words) > 0 && words[0] == "discard" {
 			o.action = "discard"
 			words, ok = flags(words[1:], map[string]*string{"--export": &o.export})
@@ -255,6 +288,10 @@ func run(args []string, out, stderr io.Writer) int {
 		return a.connect()
 	case "native-host":
 		return a.nativeHost()
+	case "push":
+		if o.action != "" {
+			return a.setPush()
+		}
 	case "config":
 		return a.config()
 	case "host":
@@ -281,6 +318,9 @@ func run(args []string, out, stderr io.Writer) int {
 		return a.diff(ctx, c)
 	case "events":
 		return a.events(ctx, c)
+	}
+	if o.name == "push" || o.name == "history" || o.name == "conflict" || o.name == "jobs" || o.action == "reconcile" {
+		return a.pushCommand(ctx, c)
 	}
 	if o.action == "discard" {
 		return a.discard(ctx, c)

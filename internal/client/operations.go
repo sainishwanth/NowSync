@@ -110,3 +110,8 @@ func Stop(ctx context.Context) error {
 		}
 	}
 }
+
+// PushCall allows for both preflight and readback through the browser.
+func (c *Client) PushCall(ctx context.Context, method string, params any) (any, error) {
+	return c.call(ctx, method, params, 3*slow)
+}

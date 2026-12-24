@@ -20,6 +20,7 @@ type CaptureEntry struct {
 	UpdatedBy   Label    `json:"updatedBy"`
 	UpdatedOn   Stamp    `json:"updatedOn"`
 }
+type CaptureEvidence = string
 type Cause = string
 type Change struct {
 	Cursor Count `json:"cursor"`
@@ -27,10 +28,48 @@ type Change struct {
 	State  State `json:"state"`
 }
 type Code = int32
+type ConflictResolveMethod = string
+type ConflictResolveParams struct {
+	Keep           Keep     `json:"keep"`
+	Path           Path     `json:"path"`
+	RemoteRevision Revision `json:"remoteRevision"`
+}
+type ConflictResolveReply struct {
+	ID      ID                    `json:"id"`
+	JSONRPC RPC                   `json:"jsonrpc"`
+	Result  ConflictResolveResult `json:"result"`
+}
+type ConflictResolveRequest struct {
+	ID      *ID                   `json:"id,omitempty"`
+	JSONRPC RPC                   `json:"jsonrpc"`
+	Method  ConflictResolveMethod `json:"method"`
+	Params  ConflictResolveParams `json:"params"`
+}
+type ConflictResolveResult struct {
+	Handle   Key        `json:"handle"`
+	Path     Path       `json:"path"`
+	Revision Revision   `json:"revision"`
+	State    LocalState `json:"state"`
+}
 type Count = uint32
 type Disabled struct {
 	Name   Key    `json:"name"`
 	Reason Reason `json:"reason"`
+}
+type EditCancelMethod = string
+type EditCancelParams struct {
+	JobID Key `json:"jobId"`
+}
+type EditCancelReply struct {
+	ID      ID  `json:"id"`
+	JSONRPC RPC `json:"jsonrpc"`
+	Result  Job `json:"result"`
+}
+type EditCancelRequest struct {
+	ID      *ID              `json:"id,omitempty"`
+	JSONRPC RPC              `json:"jsonrpc"`
+	Method  EditCancelMethod `json:"method"`
+	Params  EditCancelParams `json:"params"`
 }
 type EditCommitMethod = string
 type EditCommitParams struct {
@@ -38,18 +77,15 @@ type EditCommitParams struct {
 	ReviewID Key `json:"reviewId"`
 }
 type EditCommitReply struct {
-	ID      ID               `json:"id"`
-	JSONRPC RPC              `json:"jsonrpc"`
-	Result  EditCommitResult `json:"result"`
+	ID      ID  `json:"id"`
+	JSONRPC RPC `json:"jsonrpc"`
+	Result  Job `json:"result"`
 }
 type EditCommitRequest struct {
 	ID      *ID              `json:"id,omitempty"`
 	JSONRPC RPC              `json:"jsonrpc"`
 	Method  EditCommitMethod `json:"method"`
 	Params  EditCommitParams `json:"params"`
-}
-type EditCommitResult struct {
-	Receipt Key `json:"receipt"`
 }
 type EditReviewMethod = string
 type EditReviewParams struct {
@@ -67,38 +103,38 @@ type EditReviewRequest struct {
 	Params  EditReviewParams `json:"params"`
 }
 type EditReviewResult struct {
-	Diff          Text  `json:"diff"`
-	ExpiresAt     Text  `json:"expiresAt"`
-	Preconditions []Key `json:"preconditions"`
-	Principal     Key   `json:"principal"`
-	ReviewID      Key   `json:"reviewId"`
-	Scope         Key   `json:"scope"`
-	UpdateSet     Key   `json:"updateSet"`
+	Base           Text       `json:"base"`
+	ExpiresAt      *Time      `json:"expiresAt,omitempty"`
+	Guard          Guard      `json:"guard"`
+	Job            Job        `json:"job"`
+	Local          Text       `json:"local"`
+	Preconditions  []Outcome  `json:"preconditions"`
+	Production     Boolean    `json:"production"`
+	Remote         Text       `json:"remote"`
+	RemoteRevision Revision   `json:"remoteRevision"`
+	ReviewID       *Key       `json:"reviewId,omitempty"`
+	Scope          *Scope     `json:"scope,omitempty"`
+	UpdateSet      *UpdateSet `json:"updateSet,omitempty"`
+	User           User       `json:"user"`
 }
 type EditStageMethod = string
 type EditStageParams struct {
-	Base           Key    `json:"base"`
-	BufferRevision *Count `json:"bufferRevision,omitempty"`
-	FileID         *Key   `json:"fileId,omitempty"`
-	Handle         Key    `json:"handle"`
-	Intent         Intent `json:"intent"`
-	LeaseEpoch     Count  `json:"leaseEpoch"`
-	OperationID    Key    `json:"operationId"`
-	Snapshot       Text   `json:"snapshot"`
+	Handle      *Key   `json:"handle,omitempty"`
+	Intent      Intent `json:"intent"`
+	OperationID Key    `json:"operationId"`
+	Path        *Path  `json:"path,omitempty"`
+	Text        *Text  `json:"text,omitempty"`
 }
 type EditStageReply struct {
-	ID      ID              `json:"id"`
-	JSONRPC RPC             `json:"jsonrpc"`
-	Result  EditStageResult `json:"result"`
+	ID      ID  `json:"id"`
+	JSONRPC RPC `json:"jsonrpc"`
+	Result  Job `json:"result"`
 }
 type EditStageRequest struct {
 	ID      *ID             `json:"id,omitempty"`
 	JSONRPC RPC             `json:"jsonrpc"`
 	Method  EditStageMethod `json:"method"`
 	Params  EditStageParams `json:"params"`
-}
-type EditStageResult struct {
-	JobID Key `json:"jobId"`
 }
 type Editor = string
 type EditorChoice = string
@@ -300,6 +336,52 @@ type FieldValue struct {
 	Text   *Text  `json:"text,omitempty"`
 }
 type FileState = string
+type Guard = string
+type HistoryEntry struct {
+	ID       Key           `json:"id"`
+	JobID    *Key          `json:"jobId,omitempty"`
+	Revision Revision      `json:"revision"`
+	SavedAt  Time          `json:"savedAt"`
+	Source   HistorySource `json:"source"`
+}
+type HistoryListMethod = string
+type HistoryListParams struct {
+	Path Path `json:"path"`
+}
+type HistoryListReply struct {
+	ID      ID                `json:"id"`
+	JSONRPC RPC               `json:"jsonrpc"`
+	Result  HistoryListResult `json:"result"`
+}
+type HistoryListRequest struct {
+	ID      *ID               `json:"id,omitempty"`
+	JSONRPC RPC               `json:"jsonrpc"`
+	Method  HistoryListMethod `json:"method"`
+	Params  HistoryListParams `json:"params"`
+}
+type HistoryListResult struct {
+	Entries []HistoryEntry `json:"entries"`
+}
+type HistoryReadMethod = string
+type HistoryReadParams struct {
+	ID   Key  `json:"id"`
+	Path Path `json:"path"`
+}
+type HistoryReadReply struct {
+	ID      ID                `json:"id"`
+	JSONRPC RPC               `json:"jsonrpc"`
+	Result  HistoryReadResult `json:"result"`
+}
+type HistoryReadRequest struct {
+	ID      *ID               `json:"id,omitempty"`
+	JSONRPC RPC               `json:"jsonrpc"`
+	Method  HistoryReadMethod `json:"method"`
+	Params  HistoryReadParams `json:"params"`
+}
+type HistoryReadResult struct {
+	Text Text `json:"text"`
+}
+type HistorySource = string
 type ID = json.RawMessage
 type Instance struct {
 	Origin     Origin     `json:"origin"`
@@ -313,6 +395,44 @@ type InstanceInfo struct {
 	Problem  *Outcome `json:"problem,omitempty"`
 }
 type Intent = string
+type Job struct {
+	BaseRevision Revision         `json:"baseRevision"`
+	Capture      *CaptureEvidence `json:"capture,omitempty"`
+	CreatedAt    Time             `json:"createdAt"`
+	Field        Field            `json:"field"`
+	JobID        Key              `json:"jobId"`
+	Name         *Label           `json:"name,omitempty"`
+	Origin       Origin           `json:"origin"`
+	Path         *Path            `json:"path,omitempty"`
+	Problems     []Outcome        `json:"problems"`
+	RecordID     RecordID         `json:"recordId"`
+	Revision     *Revision        `json:"revision,omitempty"`
+	Scope        *Scope           `json:"scope,omitempty"`
+	State        State            `json:"state"`
+	Table        Table            `json:"table"`
+	UpdateSet    *UpdateSet       `json:"updateSet,omitempty"`
+	UpdatedAt    Time             `json:"updatedAt"`
+	User         *User            `json:"user,omitempty"`
+	Value        *ValueEvidence   `json:"value,omitempty"`
+}
+type JobChangedMethod = string
+type JobChangedParams struct {
+	Cursor Count `json:"cursor"`
+	Job    Job   `json:"job"`
+}
+type JobChangedReply struct {
+	ID      ID               `json:"id"`
+	JSONRPC RPC              `json:"jsonrpc"`
+	Result  JobChangedResult `json:"result"`
+}
+type JobChangedRequest struct {
+	ID      *ID              `json:"id,omitempty"`
+	JSONRPC RPC              `json:"jsonrpc"`
+	Method  JobChangedMethod `json:"method"`
+	Params  JobChangedParams `json:"params"`
+}
+type JobChangedResult struct {
+}
 type JobDiscardMethod = string
 type JobDiscardParams struct {
 	JobID Key `json:"jobId"`
@@ -368,14 +488,31 @@ type JobInspectResult struct {
 	Evidence []Key `json:"evidence"`
 	State    State `json:"state"`
 }
+type JobListMethod = string
+type JobListParams struct {
+}
+type JobListReply struct {
+	ID      ID            `json:"id"`
+	JSONRPC RPC           `json:"jsonrpc"`
+	Result  JobListResult `json:"result"`
+}
+type JobListRequest struct {
+	ID      *ID           `json:"id,omitempty"`
+	JSONRPC RPC           `json:"jsonrpc"`
+	Method  JobListMethod `json:"method"`
+	Params  JobListParams `json:"params"`
+}
+type JobListResult struct {
+	Jobs []Job `json:"jobs"`
+}
 type JobReconcileMethod = string
 type JobReconcileParams struct {
 	JobID Key `json:"jobId"`
 }
 type JobReconcileReply struct {
-	ID      ID                 `json:"id"`
-	JSONRPC RPC                `json:"jsonrpc"`
-	Result  JobReconcileResult `json:"result"`
+	ID      ID  `json:"id"`
+	JSONRPC RPC `json:"jsonrpc"`
+	Result  Job `json:"result"`
 }
 type JobReconcileRequest struct {
 	ID      *ID                `json:"id,omitempty"`
@@ -383,10 +520,7 @@ type JobReconcileRequest struct {
 	Method  JobReconcileMethod `json:"method"`
 	Params  JobReconcileParams `json:"params"`
 }
-type JobReconcileResult struct {
-	Evidence []Key `json:"evidence"`
-	State    State `json:"state"`
-}
+type Keep = string
 type Key = string
 type Kind = string
 type Label = string
@@ -511,6 +645,27 @@ type ProviderUpdateResult struct {
 	UpdatedBy Label    `json:"updatedBy"`
 	UpdatedOn Stamp    `json:"updatedOn"`
 }
+type PushStatusMethod = string
+type PushStatusParams struct {
+	Origin Origin `json:"origin"`
+}
+type PushStatusReply struct {
+	ID      ID               `json:"id"`
+	JSONRPC RPC              `json:"jsonrpc"`
+	Result  PushStatusResult `json:"result"`
+}
+type PushStatusRequest struct {
+	ID      *ID              `json:"id,omitempty"`
+	JSONRPC RPC              `json:"jsonrpc"`
+	Method  PushStatusMethod `json:"method"`
+	Params  PushStatusParams `json:"params"`
+}
+type PushStatusResult struct {
+	DefaultSet Boolean `json:"defaultSet"`
+	Enabled    Boolean `json:"enabled"`
+	Guard      Guard   `json:"guard"`
+	Origin     Origin  `json:"origin"`
+}
 type RPC = string
 type Reason = string
 type RecordID = string
@@ -611,16 +766,19 @@ type Stamp = string
 type State = string
 type Table = string
 type Text = string
+type Time = string
 type UpdateSet struct {
-	ID    RecordID `json:"id"`
-	Name  Label    `json:"name"`
-	State Label    `json:"state"`
+	ID        RecordID `json:"id"`
+	IsDefault *Boolean `json:"isDefault,omitempty"`
+	Name      Label    `json:"name"`
+	State     Label    `json:"state"`
 }
 type Upgrade = string
 type User struct {
 	ID   RecordID `json:"id"`
 	Name Label    `json:"name"`
 }
+type ValueEvidence = string
 type WorkspaceResolveMethod = string
 type WorkspaceResolveParams struct {
 	Path Path `json:"path"`
@@ -676,4 +834,11 @@ var operations = map[string]struct {
 	"service.stop":      {"ServiceStop", func() any { return new(ServiceStopRequest) }, func() any { return new(ServiceStopReply) }},
 	"job.export":        {"JobExport", func() any { return new(JobExportRequest) }, func() any { return new(JobExportReply) }},
 	"job.discard":       {"JobDiscard", func() any { return new(JobDiscardRequest) }, func() any { return new(JobDiscardReply) }},
+	"edit.cancel":       {"EditCancel", func() any { return new(EditCancelRequest) }, func() any { return new(EditCancelReply) }},
+	"job.list":          {"JobList", func() any { return new(JobListRequest) }, func() any { return new(JobListReply) }},
+	"job.changed":       {"JobChanged", func() any { return new(JobChangedRequest) }, func() any { return new(JobChangedReply) }},
+	"push.status":       {"PushStatus", func() any { return new(PushStatusRequest) }, func() any { return new(PushStatusReply) }},
+	"conflict.resolve":  {"ConflictResolve", func() any { return new(ConflictResolveRequest) }, func() any { return new(ConflictResolveReply) }},
+	"history.list":      {"HistoryList", func() any { return new(HistoryListRequest) }, func() any { return new(HistoryListReply) }},
+	"history.read":      {"HistoryRead", func() any { return new(HistoryReadRequest) }, func() any { return new(HistoryReadReply) }},
 }

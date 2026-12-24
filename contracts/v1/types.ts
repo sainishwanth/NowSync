@@ -16,6 +16,7 @@ export type CaptureEntry = {
   updatedBy: Label;
   updatedOn: Stamp;
 };
+export type CaptureEvidence = "proven" | "not_proven" | "unknown";
 export type Cause = "disk" | "unsaved" | "no_answer";
 export type Change = {
   cursor: Count;
@@ -23,10 +24,54 @@ export type Change = {
   state: State;
 };
 export type Code = number;
+export type ConflictResolveMethod = "conflict.resolve";
+export type ConflictResolveParams = {
+  keep: Keep;
+  path: Path;
+  remoteRevision: Revision;
+};
+export type ConflictResolveReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: ConflictResolveResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type ConflictResolveRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: ConflictResolveMethod;
+  params: ConflictResolveParams;
+};
+export type ConflictResolveResult = {
+  handle: Key;
+  path: Path;
+  revision: Revision;
+  state: LocalState;
+};
 export type Count = number;
 export type Disabled = {
   name: Key;
   reason: Reason;
+};
+export type EditCancelMethod = "edit.cancel";
+export type EditCancelParams = {
+  jobId: Key;
+};
+export type EditCancelReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: Job;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type EditCancelRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: EditCancelMethod;
+  params: EditCancelParams;
 };
 export type EditCommitMethod = "edit.commit";
 export type EditCommitParams = {
@@ -36,7 +81,7 @@ export type EditCommitParams = {
 export type EditCommitReply = {
   id: ID;
   jsonrpc: RPC;
-  result: EditCommitResult;
+  result: Job;
   method?: never;
   params?: never;
   error?: never;
@@ -46,9 +91,6 @@ export type EditCommitRequest = {
   jsonrpc: RPC;
   method: EditCommitMethod;
   params: EditCommitParams;
-};
-export type EditCommitResult = {
-  receipt: Key;
 };
 export type EditReviewMethod = "edit.review";
 export type EditReviewParams = {
@@ -69,29 +111,32 @@ export type EditReviewRequest = {
   params: EditReviewParams;
 };
 export type EditReviewResult = {
-  diff: Text;
-  expiresAt: Text;
-  preconditions: Key[];
-  principal: Key;
-  reviewId: Key;
-  scope: Key;
-  updateSet: Key;
+  base: Text;
+  expiresAt?: Time;
+  guard: Guard;
+  job: Job;
+  local: Text;
+  preconditions: Outcome[];
+  production: Boolean;
+  remote: Text;
+  remoteRevision: Revision;
+  reviewId?: Key;
+  scope?: Scope;
+  updateSet?: UpdateSet;
+  user: User;
 };
 export type EditStageMethod = "edit.stage";
 export type EditStageParams = {
-  base: Key;
-  bufferRevision?: Count;
-  fileId?: Key;
-  handle: Key;
+  handle?: Key;
   intent: Intent;
-  leaseEpoch: Count;
   operationId: Key;
-  snapshot: Text;
+  path?: Path;
+  text?: Text;
 };
 export type EditStageReply = {
   id: ID;
   jsonrpc: RPC;
-  result: EditStageResult;
+  result: Job;
   method?: never;
   params?: never;
   error?: never;
@@ -101,9 +146,6 @@ export type EditStageRequest = {
   jsonrpc: RPC;
   method: EditStageMethod;
   params: EditStageParams;
-};
-export type EditStageResult = {
-  jobId: Key;
 };
 export type Editor = "neovim" | "vscode";
 export type EditorChoice = "neovim" | "vscode" | "ask" | "none";
@@ -329,6 +371,58 @@ export type FieldValue = {
   text?: Text;
 };
 export type FileState = "created" | "updated" | "unchanged" | "local_changes";
+export type Guard = "checked";
+export type HistoryEntry = {
+  id: Key;
+  jobId?: Key;
+  revision: Revision;
+  savedAt: Time;
+  source: HistorySource;
+};
+export type HistoryListMethod = "history.list";
+export type HistoryListParams = {
+  path: Path;
+};
+export type HistoryListReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: HistoryListResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type HistoryListRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: HistoryListMethod;
+  params: HistoryListParams;
+};
+export type HistoryListResult = {
+  entries: HistoryEntry[];
+};
+export type HistoryReadMethod = "history.read";
+export type HistoryReadParams = {
+  id: Key;
+  path: Path;
+};
+export type HistoryReadReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: HistoryReadResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type HistoryReadRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: HistoryReadMethod;
+  params: HistoryReadParams;
+};
+export type HistoryReadResult = {
+  text: Text;
+};
+export type HistorySource = "replaced" | "server" | "local";
 export type ID = Key | Code;
 export type Instance = {
   origin: Origin;
@@ -341,7 +435,48 @@ export type InstanceInfo = {
   instance: Instance;
   problem?: Outcome;
 };
-export type Intent = "draft" | "manual" | "autosave";
+export type Intent = "explicit";
+export type Job = {
+  baseRevision: Revision;
+  capture?: CaptureEvidence;
+  createdAt: Time;
+  field: Field;
+  jobId: Key;
+  name?: Label;
+  origin: Origin;
+  path?: Path;
+  problems: Outcome[];
+  recordId: RecordID;
+  revision?: Revision;
+  scope?: Scope;
+  state: State;
+  table: Table;
+  updateSet?: UpdateSet;
+  updatedAt: Time;
+  user?: User;
+  value?: ValueEvidence;
+};
+export type JobChangedMethod = "job.changed";
+export type JobChangedParams = {
+  cursor: Count;
+  job: Job;
+};
+export type JobChangedReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: JobChangedResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type JobChangedRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: JobChangedMethod;
+  params: JobChangedParams;
+};
+export type JobChangedResult = {
+};
 export type JobDiscardMethod = "job.discard";
 export type JobDiscardParams = {
   jobId: Key;
@@ -406,6 +541,26 @@ export type JobInspectResult = {
   evidence: Key[];
   state: State;
 };
+export type JobListMethod = "job.list";
+export type JobListParams = {
+};
+export type JobListReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: JobListResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type JobListRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: JobListMethod;
+  params: JobListParams;
+};
+export type JobListResult = {
+  jobs: Job[];
+};
 export type JobReconcileMethod = "job.reconcile";
 export type JobReconcileParams = {
   jobId: Key;
@@ -413,7 +568,7 @@ export type JobReconcileParams = {
 export type JobReconcileReply = {
   id: ID;
   jsonrpc: RPC;
-  result: JobReconcileResult;
+  result: Job;
   method?: never;
   params?: never;
   error?: never;
@@ -424,17 +579,14 @@ export type JobReconcileRequest = {
   method: JobReconcileMethod;
   params: JobReconcileParams;
 };
-export type JobReconcileResult = {
-  evidence: Key[];
-  state: State;
-};
+export type Keep = "local" | "remote";
 export type Key = string;
 export type Kind = "browser" | "neovim" | "vscode" | "cli";
 export type Label = string;
 export type LocalState = "synced" | "modified" | "missing";
 export type Null = null;
 export type Origin = string;
-export type Outcome = "stale_base" | "wrong_scope" | "unsupported_guard" | "identity_changed" | "approval_expired" | "capture_unknown" | "delivery_unknown" | "set_changed" | "field_unavailable" | "invalid_update" | "no_change" | "incompatible_major" | "parse_error" | "invalid_request" | "method_not_found" | "invalid_params" | "unsupported" | "job_not_found" | "internal_error" | "provider_unavailable" | "provider_disconnected" | "account_ambiguous" | "not_signed_in" | "tab_unavailable" | "instance_unavailable" | "timeout" | "too_large" | "invalid_reply" | "busy" | "unsupported_field" | "not_in_workspace" | "file_unavailable" | "invalid_config" | "job_active";
+export type Outcome = "stale_base" | "wrong_scope" | "unsupported_guard" | "identity_changed" | "approval_expired" | "capture_unknown" | "delivery_unknown" | "set_changed" | "field_unavailable" | "invalid_update" | "no_change" | "incompatible_major" | "parse_error" | "invalid_request" | "method_not_found" | "invalid_params" | "unsupported" | "job_not_found" | "internal_error" | "provider_unavailable" | "provider_disconnected" | "account_ambiguous" | "not_signed_in" | "tab_unavailable" | "instance_unavailable" | "timeout" | "too_large" | "invalid_reply" | "busy" | "unsupported_field" | "not_in_workspace" | "file_unavailable" | "invalid_config" | "job_active" | "push_disabled" | "production" | "field_read_only" | "scope_unknown" | "set_unknown" | "set_closed" | "default_set" | "unresolved_push" | "overlap_possible" | "update_rejected" | "provider_read_only" | "wrong_state" | "operation_reused" | "queue_full" | "no_conflict" | "unsaved_edits" | "history_not_found";
 export type Path = string;
 export type ProviderCaptureMethod = "provider.capture";
 export type ProviderCaptureParams = {
@@ -567,6 +719,30 @@ export type ProviderUpdateResult = {
   updatedBy: Label;
   updatedOn: Stamp;
 };
+export type PushStatusMethod = "push.status";
+export type PushStatusParams = {
+  origin: Origin;
+};
+export type PushStatusReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: PushStatusResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type PushStatusRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: PushStatusMethod;
+  params: PushStatusParams;
+};
+export type PushStatusResult = {
+  defaultSet: Boolean;
+  enabled: Boolean;
+  guard: Guard;
+  origin: Origin;
+};
 export type RPC = "2.0";
 export type Reason = "unavailable" | "version_mismatch";
 export type RecordID = string;
@@ -676,11 +852,13 @@ export type SessionHelloResult = {
   minor: Count;
 };
 export type Stamp = string;
-export type State = "staged" | "checking" | "awaiting_approval" | "ready" | "dispatching" | "verifying" | "verified" | "held" | "conflict" | "unknown" | "rejected" | "discarded";
+export type State = "staged" | "checking" | "awaiting_approval" | "ready" | "dispatching" | "verifying" | "verified" | "held" | "conflict" | "unknown" | "rejected" | "discarded" | "saved";
 export type Table = string;
 export type Text = string;
+export type Time = string;
 export type UpdateSet = {
   id: RecordID;
+  isDefault?: Boolean;
   name: Label;
   state: Label;
 };
@@ -689,6 +867,7 @@ export type User = {
   id: RecordID;
   name: Label;
 };
+export type ValueEvidence = "matched" | "mismatch" | "not_saved" | "unknown";
 export type WorkspaceResolveMethod = "workspace.resolve";
 export type WorkspaceResolveParams = {
   path: Path;
@@ -718,4 +897,4 @@ export type WorkspaceResolveResult = {
   state: LocalState;
   table: Table;
 };
-export type Message = Failure | SessionHelloRequest | SessionHelloReply | SessionDescribeRequest | SessionDescribeReply | EditorRegisterRequest | EditorRegisterReply | FieldOpenRequest | FieldOpenReply | EditStageRequest | EditStageReply | EditReviewRequest | EditReviewReply | EditCommitRequest | EditCommitReply | JobInspectRequest | JobInspectReply | JobReconcileRequest | JobReconcileReply | EventsResumeRequest | EventsResumeReply | ProviderRegisterRequest | ProviderRegisterReply | ProviderIdentityRequest | ProviderIdentityReply | ProviderReadRequest | ProviderReadReply | ProviderUpdateRequest | ProviderUpdateReply | ProviderCaptureRequest | ProviderCaptureReply | EditorOpenRequest | EditorOpenReply | EditorStateRequest | EditorStateReply | FieldRefreshRequest | FieldRefreshReply | FieldDiffRequest | FieldDiffReply | WorkspaceResolveRequest | WorkspaceResolveReply | ServiceInspectRequest | ServiceInspectReply | ServiceStopRequest | ServiceStopReply | JobExportRequest | JobExportReply | JobDiscardRequest | JobDiscardReply;
+export type Message = Failure | SessionHelloRequest | SessionHelloReply | SessionDescribeRequest | SessionDescribeReply | EditorRegisterRequest | EditorRegisterReply | FieldOpenRequest | FieldOpenReply | EditStageRequest | EditStageReply | EditReviewRequest | EditReviewReply | EditCommitRequest | EditCommitReply | JobInspectRequest | JobInspectReply | JobReconcileRequest | JobReconcileReply | EventsResumeRequest | EventsResumeReply | ProviderRegisterRequest | ProviderRegisterReply | ProviderIdentityRequest | ProviderIdentityReply | ProviderReadRequest | ProviderReadReply | ProviderUpdateRequest | ProviderUpdateReply | ProviderCaptureRequest | ProviderCaptureReply | EditorOpenRequest | EditorOpenReply | EditorStateRequest | EditorStateReply | FieldRefreshRequest | FieldRefreshReply | FieldDiffRequest | FieldDiffReply | WorkspaceResolveRequest | WorkspaceResolveReply | ServiceInspectRequest | ServiceInspectReply | ServiceStopRequest | ServiceStopReply | JobExportRequest | JobExportReply | JobDiscardRequest | JobDiscardReply | EditCancelRequest | EditCancelReply | JobListRequest | JobListReply | JobChangedRequest | JobChangedReply | PushStatusRequest | PushStatusReply | ConflictResolveRequest | ConflictResolveReply | HistoryListRequest | HistoryListReply | HistoryReadRequest | HistoryReadReply;

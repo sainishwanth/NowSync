@@ -22,7 +22,7 @@ const minor = 1
 // offers lists what each kind of client may use. It also keeps a browser away
 // from local files and from stopping the service.
 var offers = map[p.Kind][]string{
-	"browser": {"provider.register", "provider.read", "provider.identity", "field.open"},
+	"browser": {"provider.register", "provider.read", "provider.identity", "provider.update", "provider.capture", "field.open"},
 	"neovim":  {"editor.register", "editor.open", "editor.state", "field.open", "field.refresh", "field.diff", "workspace.resolve"},
 	"vscode":  {"editor.register", "editor.open", "editor.state", "field.open", "field.refresh", "field.diff", "workspace.resolve"},
 	"cli":     {"field.open", "field.refresh", "field.diff", "workspace.resolve", "service.inspect", "service.stop", "job.export", "job.discard"},
@@ -30,6 +30,14 @@ var offers = map[p.Kind][]string{
 
 func available(kind p.Kind) []p.Capability {
 	list := []p.Capability{{Name: "session.hello", Version: 1}, {Name: "job.inspect", Version: 1}, {Name: "events.resume", Version: 1}}
+	if kind == "neovim" || kind == "vscode" {
+		list = append(list, p.Capability{Name: "job.changed", Version: 1})
+	}
+	if kind != "browser" {
+		for _, name := range []string{"job.reconcile", "edit.cancel", "job.list", "history.list", "history.read", "conflict.resolve", "edit.stage", "edit.review", "edit.commit", "push.status"} {
+			list = append(list, p.Capability{Name: name, Version: 1})
+		}
+	}
 	for _, name := range offers[kind] {
 		list = append(list, p.Capability{Name: name, Version: 1})
 	}
@@ -38,6 +46,8 @@ func available(kind p.Kind) []p.Capability {
 
 // member is a client after its hello.
 type member struct {
+	comparison sync.Mutex
+	lastDiff   p.FieldDiffResult
 	*peer
 	hub      *hub
 	kind     p.Kind
@@ -240,6 +250,26 @@ func (m *member) dispatch(ctx context.Context, id p.ID, method string, req any) 
 		return m.slow(id, func(ctx context.Context) (any, error) { return h.open(ctx, m, q.Params) })
 	case *p.FieldRefreshRequest:
 		return m.slow(id, func(ctx context.Context) (any, error) { return h.refresh(ctx, m, q.Params.Path) })
+	case *p.PushStatusRequest:
+		return quick(h.pushStatus(q.Params.Origin))
+	case *p.EditCommitRequest:
+		return m.slow(id, func(ctx context.Context) (any, error) { return h.commit(ctx, m, q.Params) })
+	case *p.EditReviewRequest:
+		return m.slow(id, func(ctx context.Context) (any, error) { return h.review(ctx, m, q.Params.JobID) })
+	case *p.JobReconcileRequest:
+		return m.slow(id, func(ctx context.Context) (any, error) { return h.reconcile(ctx, m, q.Params.JobID) })
+	case *p.EditCancelRequest:
+		return m.slow(id, func(ctx context.Context) (any, error) { return h.cancelEdit(ctx, q.Params.JobID) })
+	case *p.JobListRequest:
+		return m.slow(id, func(ctx context.Context) (any, error) { return h.listJobs() })
+	case *p.HistoryListRequest:
+		return m.slow(id, func(ctx context.Context) (any, error) { return h.history(q.Params.Path, ``) })
+	case *p.HistoryReadRequest:
+		return m.slow(id, func(ctx context.Context) (any, error) { return h.history(q.Params.Path, q.Params.ID) })
+	case *p.ConflictResolveRequest:
+		return m.slow(id, func(ctx context.Context) (any, error) { return h.resolveConflict(ctx, m, q.Params) })
+	case *p.EditStageRequest:
+		return m.slow(id, func(ctx context.Context) (any, error) { return h.stage(ctx, m, q.Params) })
 	case *p.FieldDiffRequest:
 		return m.slow(id, func(ctx context.Context) (any, error) { return h.diff(ctx, m, q.Params.Path) })
 	}
@@ -323,6 +353,11 @@ func (h *hub) discardJob(id string) (any, error) {
 	}
 	if e = h.store.Discard(n); e == sql.ErrNoRows {
 		e = errNoJob
+	}
+	if e == nil {
+		if j, err := h.store.Job(n); err == nil {
+			h.changed(j)
+		}
 	}
 	return p.JobDiscardResult{State: states[domain.Discarded]}, e
 }

@@ -43,7 +43,8 @@ func (s *Store) Discard(id int64) error {
 		if err = change(tx, &j.Status, domain.Discarded); err != nil {
 			return err
 		}
-		_, err = tx.Exec("UPDATE jobs SET snapshot=x'' WHERE id=?", id)
+		_, err = tx.Exec(
+			"UPDATE jobs SET snapshot=x'' WHERE id=?", id)
 		return err
 	})
 }
@@ -56,11 +57,15 @@ const (
 // Clean removes ordinary leftovers. Unfinished jobs are never touched.
 func (s *Store) Clean(now time.Time) error {
 	err := write(s.db, func(tx *sql.Tx) error {
-		finished := []any{domain.Verified, domain.Rejected, domain.Discarded, now.Add(-keepFinished).Unix()}
-		const old = `state IN (?,?,?) AND updated_at<?`
+		if _, err := tx.Exec("DELETE FROM history WHERE saved<?", now.Add(-90*24*time.Hour).Unix()); err != nil {
+			return err
+		}
+		finished := []any{domain.Verified, domain.Rejected, domain.Discarded, domain.Saved, now.Add(-keepFinished).Unix()}
+		const old = `state IN (?,?,?,?) AND updated_at<?`
 		// The newest job stays without its text: SQLite would give its ID to the next one.
 		const removable = old + ` AND id<(SELECT max(id) FROM jobs)`
 		for _, query := range []string{
+			"UPDATE edits SET previous=x'' WHERE job IN (SELECT id FROM jobs WHERE " + old + ")",
 			"UPDATE jobs SET snapshot=x'' WHERE " + old,
 			"DELETE FROM outbox WHERE job_id IN (SELECT id FROM jobs WHERE " + removable + ")",
 			"DELETE FROM jobs WHERE " + removable,

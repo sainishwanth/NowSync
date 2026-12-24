@@ -17,6 +17,7 @@ const (
 	Unknown
 	Rejected
 	Discarded
+	Saved // the text is on the instance, but its capture or sole authorship is not proven
 	stateCount
 )
 
@@ -37,6 +38,8 @@ const (
 	Cancel
 	Refused
 	ValuePresentCaptureUnknown
+	ValuePresentCaptureMissing
+	NotSaved
 	Reconcile
 	Discard
 	eventCount
@@ -45,13 +48,14 @@ const (
 var transitions = map[State]map[Event]State{
 	Staged:           {Check: Checking, Cancel: Held},
 	Checking:         {ChecksPassed: AwaitingApproval, Hold: Held, Mismatch: Conflict, Cancel: Held},
-	AwaitingApproval: {Approve: Ready, Hold: Held, Cancel: Held},
+	AwaitingApproval: {Check: Checking, Approve: Ready, Hold: Held, Cancel: Held},
 	Ready:            {Dispatch: Dispatching, Hold: Held, Mismatch: Conflict, Cancel: Held},
 	Dispatching:      {Acknowledged: Verifying, Uncertain: Unknown, Cancel: Unknown, Refused: Rejected},
-	Verifying:        {ValueAndCaptureProven: Verified, Mismatch: Conflict, Uncertain: Unknown, Cancel: Unknown, ValuePresentCaptureUnknown: Unknown},
-	Held:             {Check: Checking, Discard: Discarded},
-	Conflict:         {Discard: Discarded},
-	Unknown:          {Reconcile: Verifying},
+	Verifying: {ValueAndCaptureProven: Verified, ValuePresentCaptureMissing: Saved, Mismatch: Conflict, NotSaved: Rejected,
+		Uncertain: Unknown, Cancel: Unknown, ValuePresentCaptureUnknown: Unknown},
+	Held:     {Check: Checking, Discard: Discarded},
+	Conflict: {Discard: Discarded},
+	Unknown:  {Reconcile: Verifying},
 }
 
 func Transition(s State, e Event) (State, error) {
@@ -62,10 +66,11 @@ func Transition(s State, e Event) (State, error) {
 }
 
 // Recover maps a persisted state to the one a restarted service resumes from.
-// Checks only read, so they start over; anything past dispatch is uncertain.
+// Checks only read, so they start over, and an approval ends with the service
+// that gave it; anything past dispatch is uncertain.
 func Recover(s State) State {
 	switch s {
-	case Checking:
+	case Checking, AwaitingApproval, Ready:
 		return Staged
 	case Dispatching, Verifying:
 		return Unknown

@@ -4,7 +4,9 @@ package browser
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
+	"strconv"
 	"sync"
 
 	"github.com/sainishwanth/NowSync/internal/domain"
@@ -67,7 +69,7 @@ func (b *Provider) Describe(ctx context.Context) (domain.Identity, error) {
 // Record adds what the workspace shows to the field itself.
 type Record struct {
 	domain.Field
-	Name, Scope, UpdatedOn, UpdatedBy string
+	Name, Scope, ScopeID, UpdatedOn, UpdatedBy string
 }
 
 func (b *Provider) Read(ctx context.Context, t domain.Target) (domain.Field, error) {
@@ -114,6 +116,7 @@ func (b *Provider) Fetch(ctx context.Context, t domain.Target) (Record, error) {
 	}
 	if got.Scope != nil {
 		r.Scope = got.Scope.Name
+		r.ScopeID = got.Scope.ID
 	}
 	return r, nil
 }
@@ -134,14 +137,98 @@ func (b *Provider) call(ctx context.Context, method string, params any) (any, er
 	return nil, domain.InstanceUnavailable
 }
 
-func (b *Provider) GuardedUpdate(context.Context, domain.Update) error {
-	return domain.UnsupportedGuard
+func (b *Provider) GuardedUpdate(ctx context.Context, u domain.Update) error {
+	i := b.Instance()
+	r := u.Target.QueueKey()
+	desc, ok := domain.Describe(r.Table, u.Target.Field())
+	if !ok || !desc.Writable || !u.Valid() || u.Entries == "" || i.Production || i.Origin != r.Origin || b.identity(i) != u.Identity {
+		return domain.UnsupportedGuard
+	}
+	q := p.ProviderUpdateParams{Origin: r.Origin, Table: r.Table, RecordID: r.SysID, Field: u.Target.Field(), Text: string(u.Value.Bytes()), Revision: u.Base, OperationID: u.Operation, ScopeID: u.Identity.Scope, UserID: u.Identity.Principal, UpdateSetID: u.Identity.UpdateSet}
+	reply, err := b.peer.Call(ctx, "provider.update", q)
+	if err != nil {
+		var f *p.Refusal
+		if errors.As(err, &f) && f.Data.Outcome == "update_rejected" {
+			return domain.InvalidUpdate
+		}
+		return domain.DeliveryUnknown
+	}
+	got := reply.(*p.ProviderUpdateReply).Result
+	if got.Origin != r.Origin || got.Table != r.Table || got.RecordID != r.SysID {
+		return domain.DeliveryUnknown
+	}
+	return nil
 }
-
-func (b *Provider) Capture(context.Context, domain.Update) (domain.Capture, error) {
-	return domain.Capture{}, domain.CaptureUnknown
+func (b *Provider) entries(ctx context.Context, u domain.Update) (map[string]uint64, error) {
+	r := u.Target.QueueKey()
+	i := b.Instance()
+	if !u.Valid() || r.Origin != i.Origin || i.User.ID != u.Identity.Principal {
+		return nil, domain.CaptureUnknown
+	}
+	reply, err := b.call(ctx, "provider.capture", p.ProviderCaptureParams{Origin: r.Origin, Table: r.Table, RecordID: r.SysID, UpdateSetID: u.Identity.UpdateSet})
+	if err != nil {
+		return nil, err
+	}
+	got := reply.(*p.ProviderCaptureReply).Result
+	if got.Origin != r.Origin || got.Table != r.Table || got.RecordID != r.SysID {
+		return nil, domain.InvalidReply
+	}
+	entries := map[string]uint64{}
+	for _, entry := range got.Entries {
+		if entry.UpdateSetID != u.Identity.UpdateSet {
+			continue
+		}
+		n, e := strconv.ParseUint(entry.Revision, 10, 64)
+		_, duplicate := entries[entry.ID]
+		if e != nil || duplicate {
+			return nil, domain.InvalidReply
+		}
+		entries[entry.ID] = n
+	}
+	return entries, nil
 }
-
-func (b *Provider) Reconcile(context.Context, domain.Update) (domain.Observation, error) {
-	return domain.Observation{}, domain.CaptureUnknown
+func (b *Provider) Baseline(ctx context.Context, u domain.Update) (string, error) {
+	entries, e := b.entries(ctx, u)
+	if e != nil {
+		return "", e
+	}
+	raw, e := json.Marshal(entries)
+	return string(raw), e
+}
+func (b *Provider) Reconcile(ctx context.Context, u domain.Update) (domain.Observation, error) {
+	var o domain.Observation
+	if !u.Valid() {
+		return o, domain.CaptureUnknown
+	}
+	field, e := b.Read(ctx, u.Target)
+	if e != nil {
+		return o, e
+	}
+	o.Field = field
+	var before map[string]uint64
+	if json.Unmarshal([]byte(u.Entries), &before) != nil || before == nil {
+		return o, nil
+	}
+	after, e := b.entries(ctx, u)
+	if e != nil {
+		return o, e
+	}
+	o.CaptureRead = true
+	for id, n := range after {
+		if old, ok := before[id]; !ok || n > old {
+			o.Capture = domain.Capture{Update: u, Revision: field.Revision}
+			break
+		}
+	}
+	return o, nil
+}
+func (b *Provider) Capture(ctx context.Context, u domain.Update) (domain.Capture, error) {
+	o, e := b.Reconcile(ctx, u)
+	if e != nil {
+		return domain.Capture{}, e
+	}
+	if o.Evidence(u).Capture != domain.Proven {
+		return domain.Capture{}, domain.CaptureUnknown
+	}
+	return o.Capture, nil
 }

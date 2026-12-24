@@ -69,7 +69,7 @@ func TestFetch(t *testing.T) {
 	want := Record{
 		Field: domain.Field{Target: target(t), Identity: domain.Identity{Principal: user, Generation: "c1", Scope: "global", UpdateSet: set},
 			Access: domain.Present, Value: domain.Freeze([]byte("// λ\r\n")), Revision: "7"},
-		Name: "Greeting", Scope: "global", UpdatedOn: "2026-01-02 03:04:05", UpdatedBy: "dev.example",
+		Name: "Greeting", Scope: "global", ScopeID: "global", UpdatedOn: "2026-01-02 03:04:05", UpdatedBy: "dev.example",
 	}
 	if got != want {
 		t.Fatalf("%+v", got)
