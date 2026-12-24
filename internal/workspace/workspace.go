@@ -93,6 +93,12 @@ func (w *Workspace) Write(root string, r Remote, blocked func(path string) strin
 	}
 	switch {
 	case disk == (onDisk{true, false, p.Next}):
+		// The file can already match while an editor still has other text.
+		if p.Settled {
+			if cause := blocked(File(p)); cause != "" {
+				return held(cause)
+			}
+		}
 		if result.RemoteChanged {
 			result.State = Updated
 		}
