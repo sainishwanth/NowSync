@@ -9,7 +9,7 @@ type Snapshot = {
 // Results carry only fixed labels and the HTTP status, never response text.
 type Result = {kind:'ok'; record:Snapshot; status:number} | {kind:'http'|'record'|'api'; status:number} |
   {kind:'fields'; status:number; missing:string[]} | {kind:'format'; status:number; subtype:'html'|'unexpected'} |
-  {kind:'form'|'changed'|'network'|'timeout'};
+  {kind:'form'|'changed'|'network'|'timeout'|'large'};
 
 // Chrome serializes this function into the tab. Keep all runtime dependencies inside it.
 export async function probe(origin: string): Promise<Result> {
@@ -59,7 +59,20 @@ export async function probe(origin: string): Promise<Result> {
     if (!response.ok) return {kind:'http', status};
     const type = response.headers.get('content-type')?.toLowerCase() ?? '';
     if (!type.includes('application/json')) return {kind:'format', status, subtype:type.includes('text/html') ? 'html' : 'unexpected'};
-    const body = await response.json();
+    const reader = response.body?.getReader();
+    const decoder = new TextDecoder('utf-8',{fatal:true});
+    let json = '', bytes = 0;
+    while (reader) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > 8 << 20) {
+        void reader.cancel();
+        return {kind:'large'};
+      }
+      json += decoder.decode(value,{stream:true});
+    }
+    const body = JSON.parse(json + decoder.decode());
     const after = context();
     if (!after || after.doc !== before.doc || after.href !== before.href || after.top !== before.top || after.id !== before.id) return {kind:'changed'};
     // An error envelope wins even when a partial result accompanies it.

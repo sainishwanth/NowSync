@@ -1,0 +1,190 @@
+// Reads through a signed-in tab. README.md lists every request.
+import type {FieldValue,Instance,ProviderReadParams,ProviderReadResult,Scope,UpdateSet,User} from '../../../contracts/v1/types.js';
+import {Refusal,isLabel,isRecordId,within} from './contract.js';
+import {get,type Reply} from './page.js';
+
+const maxReply = 8 << 20; // the largest message to the service
+// The service waits 5 s for an identity and 20 s for a read. Answer before that.
+const identityTime = 4500, readTime = 18000, tabTime = 1000;
+
+type Row = Record<string,unknown>;
+type Fetch = (path:string) => Promise<Reply & {kind:'reply'}>;
+type Found = {row:Row} | {access:'missing'|'denied'};
+
+async function tabs(origin:string) {
+  const all = await chrome.tabs.query({url:origin + '/*'});
+  return all.filter(t => t.id != null && !t.discarded && !(t as {frozen?:boolean}).frozen && t.url && new URL(t.url).origin === origin)
+    .sort((a,b) => Number(b.active) - Number(a.active) || Number(b.status === 'complete') - Number(a.status === 'complete')
+      || ((b as {lastAccessed?:number}).lastAccessed ?? 0) - ((a as {lastAccessed?:number}).lastAccessed ?? 0));
+}
+
+// document returns the page now in the tab, unless the tab is stuck or moved away.
+async function currentDocument(tabId:number, origin:string) {
+  try {
+    const [found] = await within(tabTime, chrome.scripting.executeScript({target:{tabId}, injectImmediately:true, func:() => location.origin}), () => []);
+    return found?.result === origin ? found.documentId : undefined;
+  } catch { return; }
+}
+
+async function request(tabId:number, documentId:string, origin:string, path:string, end:number): Promise<Reply & {kind:'reply'}> {
+  const left = end - Date.now();
+  if (left <= 0) throw new Refusal('timeout');
+  let reply:Reply|null|undefined;
+  try {
+    const [injection] = await within(left + 200, chrome.scripting.executeScript(
+      {target:{tabId, documentIds:[documentId]}, world:'MAIN', injectImmediately:true, func:get, args:[origin, path, maxReply, left]}),
+      () => { throw new Refusal('timeout'); });
+    reply = injection?.result;
+  } catch (e) {
+    throw e instanceof Refusal ? e : new Refusal('tab_unavailable');
+  }
+  switch (reply?.kind) {
+    case 'reply':
+      if (typeof reply.status !== 'number' || typeof reply.type !== 'string' || typeof reply.body !== 'string') break;
+      if (reply.body.length > maxReply || new TextEncoder().encode(reply.body).length > maxReply) throw new Refusal('too_large');
+      return reply;
+    // The API itself never redirects. Sign-in and single sign-on do.
+    case 'redirect': throw new Refusal('not_signed_in');
+    case 'large': throw new Refusal('too_large');
+    case 'timeout': throw new Refusal('timeout');
+    case 'network': break;
+    default: throw new Refusal('tab_unavailable');
+  }
+  throw new Refusal('instance_unavailable');
+}
+
+// inTab tries the open tabs until one has a usable session. It never opens or navigates one.
+// The second round is for a page that went away during the work.
+async function inTab<T>(origin:string, time:number, work:(fetch:Fetch) => Promise<T>): Promise<T> {
+  const end = Date.now() + time;
+  let problem = new Refusal('tab_unavailable');
+  for (let round = 0; round < 2 && problem.outcome === 'tab_unavailable'; round++) {
+    for (const tab of await tabs(origin)) {
+      if (Date.now() >= end) throw new Refusal('timeout');
+      const documentId = await currentDocument(tab.id!, origin);
+      if (!documentId) continue;
+      try {
+        return await work(path => request(tab.id!, documentId, origin, path, end));
+      } catch (e) {
+        if (!(e instanceof Refusal) || e.outcome !== 'not_signed_in' && e.outcome !== 'tab_unavailable') throw e;
+        if (e.outcome === 'not_signed_in') problem = e;
+      }
+    }
+  }
+  throw problem;
+}
+
+const table = (path:string, fields:string, query?:string, limit = 2) => `/api/now/table/${path}?` + new URLSearchParams({
+  ...(query && {sysparm_query:query, sysparm_limit:String(limit)}),
+  sysparm_fields:fields, sysparm_display_value:'false', sysparm_exclude_reference_link:'true'});
+
+async function result(fetch:Fetch, path:string): Promise<{value:unknown} | {access:'missing'|'denied'}> {
+  const {status,type,body} = await fetch(path);
+  if (status === 401) throw new Refusal('not_signed_in');
+  if (status === 403) return {access:'denied'};
+  if (status === 200 && /text\/html/i.test(type)) throw new Refusal('not_signed_in');
+  if (status !== 200 && status !== 404 || !/application\/json/i.test(type)) throw new Refusal('instance_unavailable');
+  let answer:any;
+  try { answer = JSON.parse(body); } catch { throw new Refusal('instance_unavailable'); }
+  if (answer?.error || answer?.status === 'failure' || status === 404) {
+    if (status === 404 || /no record found/i.test(String(answer.error?.message))) return {access:'missing'};
+    throw new Refusal('instance_unavailable');
+  }
+  return {value:answer?.result};
+}
+
+async function record(fetch:Fetch, name:string, id:string, fields:string): Promise<Found> {
+  const got = await result(fetch, table(`${name}/${id}`, fields));
+  if ('access' in got) return got;
+  const row = got.value as Row|null|undefined;
+  if (row === null || typeof row !== 'object' || Array.isArray(row)) throw new Refusal('instance_unavailable');
+  // A missing sys_id only means that this field is hidden.
+  if (row.sys_id !== undefined && row.sys_id !== id) throw new Refusal('instance_unavailable');
+  return {row};
+}
+
+async function list(fetch:Fetch, name:string, query:string, fields:string, limit?:number): Promise<Row[]> {
+  const got = await result(fetch, table(name, fields, query, limit));
+  if ('access' in got) return [];
+  if (!Array.isArray(got.value) || got.value.some(row => row === null || typeof row !== 'object')) throw new Refusal('instance_unavailable');
+  return got.value;
+}
+
+// The instance itself says who is signed in. Two rows would mean that it ignored the condition.
+async function signedIn(fetch:Fetch): Promise<User> {
+  const rows = await list(fetch, 'sys_user', 'sys_id=javascript:gs.getUserID()', 'sys_id,name,user_name');
+  const id = rows[0]?.sys_id;
+  if (rows.length !== 1 || !isRecordId(id)) throw new Refusal('instance_unavailable');
+  return {id, name:[rows[0].name, rows[0].user_name].find(isLabel) ?? id};
+}
+
+// Optional context that cannot be read is unknown. It never stops the work.
+const optional = <T>(work:Promise<T>) => work.catch(() => undefined);
+
+async function updateSet(fetch:Fetch, id:unknown): Promise<UpdateSet|undefined> {
+  if (!isRecordId(id)) return;
+  const got = await record(fetch, 'sys_update_set', id, 'sys_id,name,state');
+  if ('row' in got && isLabel(got.row.name) && isLabel(got.row.state)) return {id, name:got.row.name, state:got.row.state};
+}
+
+async function sessionScope(fetch:Fetch, id:unknown): Promise<Scope|undefined> {
+  if (id === 'global') return {id, name:'Global'};
+  if (!isRecordId(id)) return;
+  const got = await record(fetch, 'sys_scope', id, 'sys_id,name');
+  if ('row' in got && isLabel(got.row.name)) return {id, name:got.row.name};
+}
+
+// "contest" ends in "test", so the ambiguous words count only as a word of their own.
+const development = /(dev|uat|sandbox)\d*$|(^|-)(test|tst|qa|sit|stage|staging|train|training|demo)\d*$/;
+
+function isProduction(origin:string, properties:Row[]|undefined) {
+  const value = properties?.length === 1 ? properties[0].value : undefined;
+  if (value === 'true' || value === 'false') return value === 'true';
+  const name = origin.match(/^https:\/\/([a-z0-9-]+)\.service-now\.com$/)?.[1];
+  return !name || !development.test(name);
+}
+
+export async function identity(origin:string): Promise<Instance> {
+  return inTab(origin, identityTime, async fetch => {
+    const user = await signedIn(fetch);
+    const [preferences,properties] = await Promise.all([
+      optional(list(fetch, 'sys_user_preference', `user=${user.id}^nameINsys_update_set,apps.current_app`, 'name,value', 10)),
+      optional(list(fetch, 'sys_properties', 'name=glide.installation.production', 'value'))]);
+    const preference = (name:string) => {
+      const values = new Set(preferences?.filter(p => p.name === name).map(p => p.value));
+      return values.size === 1 ? [...values][0] : undefined;
+    };
+    const [set,scope] = await Promise.all([
+      optional(updateSet(fetch, preference('sys_update_set'))), optional(sessionScope(fetch, preference('apps.current_app')))]);
+    return {origin, user, ...(scope && {scope}), ...(set && {updateSet:set}), production:isProduction(origin, properties)};
+  });
+}
+
+const evidence = 'sys_scope,sys_scope.scope,sys_mod_count,sys_updated_on,sys_updated_by';
+
+export async function read({origin,table:name,recordId,fields}:ProviderReadParams): Promise<ProviderReadResult> {
+  return inTab(origin, readTime, async fetch => {
+    const user = await signedIn(fetch);
+    const got = await record(fetch, name, recordId, ['sys_id','name',...fields,evidence].join());
+    // Impersonation or a new sign-in in between would credit the text to the wrong account.
+    if ((await signedIn(fetch)).id !== user.id) throw new Refusal('identity_changed');
+    const reply = {origin, table:name, recordId, userId:user.id};
+    if ('access' in got) return {...reply, fields:fields.map(field => ({field, access:got.access}))};
+    const {row} = got;
+    const matches = (key:string, pattern:RegExp) => typeof row[key] === 'string' && pattern.test(row[key]) ? row[key] : undefined;
+    const revision = matches('sys_mod_count', /^[0-9]{1,10}$/);
+    const values = fields.map((field):FieldValue => {
+      const text = row[field];
+      if (text === undefined) return {field, access:'hidden'};
+      // Half a surrogate pair would silently become another character on its way to the service.
+      if (typeof text !== 'string' || /\p{Surrogate}/u.test(text) || !revision || row.sys_id !== recordId) throw new Refusal('instance_unavailable');
+      return {field, access:'present', text};
+    });
+    const updatedOn = matches('sys_updated_on', /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
+    const scope = row.sys_scope, scopeName = row['sys_scope.scope'];
+    return {...reply, ...(isLabel(row.name) && {name:row.name}), ...(revision && {revision}), ...(updatedOn && {updatedOn}),
+      ...(isLabel(row.sys_updated_by) && {updatedBy:row.sys_updated_by}),
+      ...((scope === 'global' || isRecordId(scope)) && isLabel(scopeName) && {scope:{id:scope, name:scopeName}}),
+      fields:values};
+  });
+}

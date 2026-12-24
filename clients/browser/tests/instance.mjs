@@ -1,0 +1,48 @@
+// A fictional instance: only the Table API calls that README.md lists, each for a signed-in developer.
+export const origin='https://acmedev.service-now.com';
+export const ids={record:'1'.repeat(32),user:'2'.repeat(32),set:'3'.repeat(32),scope:'4'.repeat(32),other:'5'.repeat(32)};
+export const token='fictional-token';
+export class Instance {
+  signedIn=true;
+  user={sys_id:ids.user,name:'Dev Example',user_name:'dev.example'};
+  tables={
+    sys_user_preference:[
+      {name:'sys_update_set',value:ids.set,user:ids.user},{name:'apps.current_app',value:ids.scope,user:ids.user},
+      {name:'sys_update_set',value:ids.other,user:ids.other}],
+    sys_update_set:[{sys_id:ids.set,name:'Greeting work',state:'in progress'}],
+    sys_scope:[{sys_id:ids.scope,name:'Acme App',scope:'x_acme_app'}],
+    sys_properties:[{name:'glide.installation.production',value:'false'}],
+    sys_script_include:[{sys_id:ids.record,name:'Greeting',script:'// saved\r\nvar λ = "<b>";',sys_scope:ids.scope,'sys_scope.scope':'x_acme_app',
+      sys_mod_count:'7',sys_updated_on:'2026-01-02 03:04:05',sys_updated_by:'dev.example',active:'true'}],
+  };
+  hidden=new Set(); // "table.field" that the user may not read
+  denied=new Set(); // tables
+  calls=[];
+  before=()=>{}; // called with each request; a returned reply replaces the normal one
+  get record() { return this.tables.sys_script_include[0]; }
+  // Returns {status, type, body} for a path with its query.
+  reply(path,userToken=token) {
+    this.calls.push(path);
+    const special=this.before(path);
+    if (special) return special;
+    const json=(status,value)=>({status,type:'application/json;charset=UTF-8',body:JSON.stringify(value)});
+    const failure=(status,message)=>json(status,{error:{message,detail:'secret detail'},status:'failure'});
+    if (!this.signedIn || userToken!==token) return failure(401,'User Not Authenticated');
+    const url=new URL(path,origin), [,,,,table,id]=url.pathname.split('/');
+    if (this.denied.has(table)) return failure(403,'Insufficient rights');
+    const fields=url.searchParams.get('sysparm_fields').split(',');
+    const cut=row=>Object.fromEntries(fields.filter(f=>f in row && !this.hidden.has(table+'.'+f)).map(f=>[f,row[f]]));
+    const rows=table==='sys_user'?[this.user]:this.tables[table];
+    if (id) {
+      const row=rows.find(r=>r.sys_id===id);
+      return row?json(200,{result:cut(row)}):failure(404,'No Record found');
+    }
+    const terms=url.searchParams.get('sysparm_query').split('^');
+    const found=rows.filter(row=>terms.every(term=>{
+      if (term==='sys_id=javascript:gs.getUserID()') return row.sys_id===this.user.sys_id;
+      const [,name,op,value]=term.match(/^([\w.]+?)(=|IN)(.*)$/);
+      return op==='='?row[name]===value:value.split(',').includes(row[name]);
+    }));
+    return json(200,{result:found.slice(0,Number(url.searchParams.get('sysparm_limit'))).map(cut)});
+  }
+}

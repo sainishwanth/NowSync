@@ -1,0 +1,234 @@
+import type {Instance,SessionHelloParams,SessionHelloResult,FieldOpenParams,FieldOpenResult} from '../../../contracts/v1/types.js';
+import {isOrigin,isRecordId,outcomeOf,Refusal,supported,supports,within} from './contract.js';
+import {look,type Look} from './page.js';
+import {identity,read} from './provider.js';
+import {Session} from './session.js';
+
+const wanted = ['provider.register','provider.read','provider.identity','field.open'].map(name => ({name,version:1}));
+const permission = (origin:string) => ({origins:[origin+'/*']});
+
+async function inspect(tabId:number, origin:string):Promise<Look> {
+  const empty = {servicenow:false,unsaved:false};
+  try {
+    const [item] = await within(1500,chrome.scripting.executeScript({target:{tabId},world:'MAIN',func:look,
+      args:[origin,supported.map(s=>s.table)]}),()=>[]);
+    const page = item?.result, r = page?.record;
+    return {servicenow:page?.servicenow === true,unsaved:page?.unsaved === true,
+      ...(r && supports(r.table,'script') && isRecordId(r.id) && {record:{table:r.table,id:r.id}})};
+  } catch { return empty; }
+}
+
+export function start() {
+  const origins = new Set<string>();
+  const registered = new Map<string,Instance>();
+  let session:Session|undefined, host = 'connecting';
+
+  let retry = 0, timer:ReturnType<typeof setTimeout>|undefined;
+  let handshake:Promise<Session>|undefined;
+  const refresh = async (origin:string) => register(await identity(origin));
+  async function restore() {
+    for (const origin of origins) {
+      if (!registered.has(origin)) await refresh(origin).catch(()=>{});
+      if (!session && host !== 'connecting') break;
+    }
+  }
+  function reset() {
+    clearTimeout(timer);
+    registered.clear();
+    session = undefined;
+    handshake = undefined;
+    host = 'connecting';
+  }
+  function connect() {
+    return handshake ??= introduce();
+  }
+  async function introduce() {
+    clearTimeout(timer);
+    const current = session = new Session(chrome.runtime.connectNative('com.nowsync.host'),answer);
+    void current.closed.then(reason=>{
+      if (session !== current) return;
+      const live = host === 'ready';
+      reset();
+      if (!origins.size) return;
+      if (/not found|failed to start|forbidden/i.test(reason)) host = 'missing';
+      else if (!live) host = 'failed';
+      const delay = [1000,3000,10000][retry++];
+      if (delay && host !== 'missing') timer = setTimeout(restore,delay);
+    });
+    const hello:SessionHelloParams = {major:1,minor:1,clientId:chrome.runtime.id,kind:'browser',wanted};
+    try {
+      const result:SessionHelloResult = await current.call('session.hello',hello,5000);
+      if (result.major !== 1 || !wanted.every(w=>result.enabled.some(c=>c.name===w.name && c.version===1))) throw new Refusal('unsupported');
+    } catch (e) {
+      if (session === current) {
+        reset();
+        current.close();
+        host = e instanceof Refusal && e.data.upgrade === 'client' ? 'extension_old'
+          : ['unsupported','incompatible_major'].includes(outcomeOf(e)) ? 'service_old' : 'failed';
+      }
+      throw e;
+    }
+    retry = 0;
+    host = 'ready';
+    return current;
+  }
+
+  // The permission event and the popup can both finish the same Connect click.
+  const registering = new Map<string,Promise<void>>();
+  async function register(instance:Instance) {
+    const {origin} = instance;
+    const prior = registering.get(origin);
+    const work = prior ? prior.catch(()=>{}).then(()=>publish(instance)) : publish(instance);
+    registering.set(origin,work);
+    try { await work; }
+    finally { if (registering.get(origin) === work) registering.delete(origin); }
+  }
+
+  async function publish(instance:Instance) {
+    const {origin} = instance;
+    if (!origins.has(origin) || JSON.stringify(registered.get(origin)) === JSON.stringify(instance)) return;
+    const current = await connect();
+    await current.call('provider.register',instance,5000);
+    if (session === current) registered.set(origin,instance);
+  }
+
+  async function answer(method:string,p:any):Promise<unknown> {
+    const previous = registered.get(p.origin);
+    if (!previous || !origins.has(p.origin)) throw new Refusal('provider_unavailable');
+    if (method === 'provider.identity') {
+      const instance = await identity(p.origin);
+      void register(instance).catch(()=>{});
+      return instance;
+    }
+    if (!p.fields.every((field:string)=>supports(p.table,field))) throw new Refusal('unsupported_field');
+    const value = await read(p);
+    if (previous.user.id !== value.userId) void identity(p.origin).then(register).catch(()=>{});
+    return value;
+  }
+
+  async function open({origin,table,recordId,editor,tabId}:any) {
+    if (!origins.has(origin)) return {problem:'not_connected'};
+    if (!supports(table,'script') || !isRecordId(recordId)) return {problem:'unsupported_field'};
+    const page = await inspect(tabId,origin);
+    if (page.record?.id !== recordId || page.record.table !== table) return {problem:'no_record'};
+    try {
+      await refresh(origin);
+      if (!session || !registered.has(origin)) throw new Refusal('provider_disconnected');
+      const params:FieldOpenParams = {origin,table,recordId,field:'script',...(editor && {preferredEditor:editor})};
+      const result:FieldOpenResult = await session.call('field.open',params,35000);
+      if (!['delivered','launched','choose','none','not_configured','not_found','no_answer'].includes(result?.route)
+        || typeof result.path !== 'string' || !Array.isArray(result.choices)) throw new Refusal('invalid_reply');
+      const {handle,path,revision,remoteRevision,state,remoteChanged,route,choices,production,editor:chosen,cause} = result;
+      if (![handle,revision,remoteRevision].every(s=>typeof s === 'string') ||
+        !['created','updated','unchanged','local_changes'].includes(state) ||
+        typeof production !== 'boolean' || typeof remoteChanged !== 'boolean' ||
+        !choices.every(c=>c === 'neovim' || c === 'vscode') ||
+        chosen !== undefined && chosen !== 'vscode' && chosen !== 'neovim' ||
+        cause !== undefined && !['disk','unsaved','no_answer'].includes(cause)) throw new Refusal('invalid_reply');
+      return {result:{handle,path,revision,remoteRevision,state,remoteChanged,route,choices,production,
+        ...(chosen && {editor:chosen}),...(cause && {cause})}};
+    } catch (e) {
+      const problem = outcomeOf(e);
+      const access = e instanceof Refusal && e.data.access;
+      return {problem,...(access && {access}),...(host !== 'ready' && {host})};
+    }
+  }
+  async function handle(m:any) {
+    if (m.do === 'state') {
+      if (!m.url) return {};
+      const origin = new URL(m.url).origin;
+      if (!isOrigin(origin)) return {};
+      const page = await inspect(m.tabId,origin);
+      const connected = origins.has(origin);
+      if (!connected && !page.servicenow && !origin.endsWith('.service-now.com')) return {};
+      await chrome.action.setBadgeText({tabId:m.tabId,text:''});
+      const saved = (await chrome.storage.session.get(origin))[origin] as {tabId:number,id?:string,last:unknown}|undefined;
+      const last = saved?.tabId === m.tabId && saved?.id === page.record?.id ? saved?.last : undefined;
+      const state = {origin,connected,look:page,last};
+      if (!connected) {
+        if (new URL(m.url).pathname === '/login.do') return {...state,problem:'not_signed_in'};
+        return state;
+      }
+      let instance;
+      try {
+        instance = await identity(origin);
+        await register(instance);
+        return {...state,instance,host};
+      } catch (e) { return {...state,instance,host:instance ? host : undefined,problem:outcomeOf(e)}; }
+    }
+    const {origin} = m;
+    if (!isOrigin(origin)) return {};
+    if (m.do === 'open') {
+      const last = await open(m);
+      await chrome.storage.session.set({[origin]:{tabId:m.tabId,id:m.recordId,last}});
+      return last;
+    }
+    if (m.do === 'expect') {
+      await chrome.storage.session.set({expected:origin});
+    }
+    if (m.do === 'disconnect') {
+      await forget(origin);
+      await chrome.permissions.remove(permission(origin));
+    }
+    if (m.do === 'connect' && await chrome.permissions.contains(permission(origin))) {
+      await chrome.storage.session.remove('expected');
+      if (!origins.size) await chrome.alarms.create('reconnect',{periodInMinutes:1});
+      origins.add(origin);
+      await chrome.storage.local.set({origins:[...origins]});
+      await register(await identity(origin));
+    }
+    return {};
+  }
+  // v1 has no unregister. Closing the port withdraws all registrations.
+  async function forget(origin:string) {
+    if (!origins.delete(origin)) return;
+    await chrome.storage.session.remove(origin);
+    session?.close();
+    reset();
+    await chrome.storage.local.set({origins:[...origins]});
+    if (!origins.size) await chrome.alarms.clear('reconnect');
+    else await restore();
+  }
+  const ready = chrome.storage.local.get('origins').then(async saved=>{
+    for (const origin of Array.isArray(saved.origins) ? saved.origins : []) {
+      if (isOrigin(origin) && await chrome.permissions.contains(permission(origin))) origins.add(origin);
+    }
+    if (origins.size) {
+      await chrome.alarms.create('reconnect',{periodInMinutes:1});
+      await restore();
+    }
+  });
+  chrome.alarms.onAlarm.addListener(a=>{ if (a.name === 'reconnect') void ready.then(restore); });
+  chrome.runtime.onStartup.addListener(()=>{ void ready; });
+  chrome.permissions.onAdded.addListener(async p=>{
+    await ready;
+    const {expected} = await chrome.storage.session.get('expected');
+    if (expected && p.origins?.includes(expected+'/*')) await handle({do:'connect',origin:expected}).catch(()=>{});
+  });
+  chrome.permissions.onRemoved.addListener(async ()=>{
+    await ready;
+    for (const origin of origins) if (!await chrome.permissions.contains(permission(origin))) await forget(origin);
+  });
+  chrome.tabs.onUpdated.addListener(async (_,change,tab)=>{
+    if (change.status !== 'complete' || !tab.url) return;
+    await ready;
+    const origin = new URL(tab.url).origin;
+    if (origins.has(origin) && !registered.has(origin)) await refresh(origin).catch(()=>{});
+  });
+  chrome.commands.onCommand.addListener(async (command,tab)=>{
+    if (command !== 'open-in-editor' || !tab?.url || tab.id == null) return;
+    await ready;
+    const origin = new URL(tab.url).origin, tabId = tab.id;
+    if (!isOrigin(origin)) return;
+    const {record,unsaved} = await inspect(tabId,origin);
+    const last = record ? await open({origin,tabId,table:record.table,recordId:record.id}) : {problem:'no_record'};
+    await chrome.storage.session.set({[origin]:{tabId,id:record?.id,last}});
+    const ok = last.result && ['delivered','launched','none'].includes(last.result.route);
+    await chrome.action.setBadgeText({tabId,text:ok && !unsaved ? '' : '!'});
+  });
+  chrome.runtime.onMessage.addListener((m,sender,reply)=>{
+    if (sender.id !== chrome.runtime.id) return;
+    ready.then(()=>handle(m)).then(reply,e=>reply({problem:outcomeOf(e)}));
+    return true;
+  });
+}
