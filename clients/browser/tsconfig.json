@@ -1,0 +1,1 @@
+{"compilerOptions":{"strict":true,"noEmitOnError":true,"target":"ES2022","module":"ESNext","moduleResolution":"bundler","types":["chrome"],"skipLibCheck":true,"rootDir":"src","outDir":"dist"},"include":["src/**/*.ts"]}
