@@ -90,20 +90,53 @@ func (a app) diff(ctx context.Context, c *client.Client) int {
 	if e != nil {
 		return a.fail(e, 9)
 	}
+	if a.id != "" || a.with != "" {
+		return a.compare(ctx, c, file)
+	}
 	got, e := c.Diff(ctx, file)
-	if e == client.ErrRPC || e == client.ErrEndpoint {
-		// Exit code 1 means that the versions differ.
-		return a.fail(e, 9)
+	if e != nil {
+		return a.diffFailed(e)
+	}
+	return a.showDiff(got, diff.Unified("server (revision "+got.RemoteRevision+")", got.Path, got.Remote, got.Local))
+}
+
+func (a app) compare(ctx context.Context, c *client.Client, file string) int {
+	q, side := p.FieldCompareParams{Path: file}, a.with
+	if a.id != "" {
+		q.HistoryID, side = &a.id, "history "+a.id
+	} else {
+		q.Origin = &a.with
+	}
+	got, e := c.Compare(ctx, q)
+	var refusal *p.Refusal
+	if errors.As(e, &refusal) {
+		return a.failed(&notCompared{side, e})
 	}
 	if e != nil {
-		return a.failed(e)
+		return a.diffFailed(e)
 	}
-	text := diff.Unified("server (revision "+got.RemoteRevision+")", got.Path, got.Remote, got.Local)
+	other := got.OtherOrigin + " (revision " + got.OtherRevision + ")"
+	if got.History != nil {
+		other = "history " + got.History.ID + " (saved " + got.History.SavedAt + ", revision " + got.OtherRevision + ")"
+	}
+	local := got.Path + " (" + got.Origin + ", base revision " + got.Revision + ")"
+	return a.showDiff(got, diff.Unified(other, local, got.Other, got.Local))
+}
+
+// diffFailed keeps exit code 1 for versions that differ.
+func (a app) diffFailed(e error) int {
+	if e == client.ErrRPC || e == client.ErrEndpoint {
+		return a.fail(e, 9)
+	}
+	return a.failed(e)
+}
+
+func (a app) showDiff(got any, text string) int {
 	if a.json {
 		if a.print(got, "") != 0 {
 			return 9
 		}
-	} else if _, e = io.WriteString(a.out, text); e != nil {
+	} else if _, e := io.WriteString(a.out, text); e != nil {
 		return 9
 	}
 	if text != "" {

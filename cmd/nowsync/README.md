@@ -56,6 +56,32 @@ copied file is not connected to a record.
 
 Local edits are never overwritten. `refresh` keeps them, reports it and exits with 1; `diff` shows both versions.
 
+## Compare
+
+| Command | Compares the file with |
+| --- | --- |
+| `nowsync diff <file>` | The current version on the instance the file came from |
+| `nowsync diff <file> --history <id>` | A saved version of this file. `nowsync history <file>` lists the IDs. Works without a browser |
+| `nowsync diff <file> --with <origin>` | The same table, sys_id and field on another connected instance |
+
+```text
+$ nowsync diff Greeting.script.js --with https://acmedevtest.service-now.com
+--- https://acmedevtest.service-now.com (revision 4)
++++ /home/dev/NowSync/acmedev/global/sys_script_include/Greeting.script.js (https://acmedev.service-now.com, base revision 7)
+
+$ nowsync diff Greeting.script.js --history 3
+--- history 3 (saved 2026-01-02T03:04:05Z, revision 7)
++++ /home/dev/NowSync/acmedev/global/sys_script_include/Greeting.script.js (https://acmedev.service-now.com, base revision 8)
+```
+
+All three only read: they never write the file or an instance, and never enable or start a push. Lines with `-` are the
+other version, lines with `+` are the file. Equal texts print nothing and exit with 0.
+
+`--with` needs the full origin, such as `https://acmedevtest.service-now.com`, and a browser that is connected to it.
+It never searches by name: a script that has another sys_id there is reported as missing. The two flags cannot be combined.
+
+## Clean-up
+
 At startup the service deletes finished jobs older than 30 days and all but the three newest database backups.
 Held and conflict jobs stay until `nowsync job discard <id>`. Add `--export FILE` to save the text to a new file first.
 

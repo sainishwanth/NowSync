@@ -40,7 +40,7 @@ A client may use only enabled operations. Capability versions are all `1`.
 |---|---|
 | `browser` | `provider.register`, `provider.read`, `provider.identity`, `provider.update`, `provider.capture`, `field.open` |
 | `neovim`, `vscode` | `editor.register`, `editor.open`, `editor.state`, `field.open`, `field.refresh`, `field.diff`, `workspace.resolve` |
-| `cli` | `field.open`, `field.refresh`, `field.diff`, `workspace.resolve`, `service.inspect`, `service.stop`, `job.export`, `job.discard` |
+| `cli` | `field.open`, `field.refresh`, `field.diff`, `field.compare`, `workspace.resolve`, `service.inspect`, `service.stop`, `job.export`, `job.discard` |
 
 `session.hello`, `job.inspect` and `events.resume` are available to every kind. An operation that belongs to another kind is answered with
 `unsupported`. In particular a browser cannot read local files: `field.diff` and `workspace.resolve` are refused.
@@ -55,6 +55,7 @@ A client may use only enabled operations. Capability versions are all `1`.
 | `field.open` | any | Origin, table, record, field, `preferredEditor` → file and route. Reads the record, writes the file, opens the editor. |
 | `field.refresh` | editor, cli | Path → file state. Reads the record again and updates the file if nothing local would be lost. |
 | `field.diff` | editor, cli | Path → `base`, `local` and `remote` text. Reads the record; writes nothing. |
+| `field.compare` | cli | Path and exactly one of `historyId` and `origin` → `local` and `other` text with the origin and revision of both. `historyId` reads a saved version without a browser and returns its `history` entry. `origin` reads the same table, record and field there; it never looks for another record. Writes nothing, and does not count as the review for `conflict.resolve`. |
 | `workspace.resolve` | editor, cli | Path → origin, table, record, field and whether the file differs from its base. No network. |
 | `editor.register` | editor | Surface, actions, optional folder open in this editor → `sessionId`, `workspaceRoot`. Lasts as long as the connection. |
 | `service.inspect` | cli | → version, browsers with their instances, editors. |
@@ -158,6 +159,7 @@ Every error has `error.data.outcome`. `message` repeats it and is not meant for 
 | -32000 | `not_in_workspace` | The file does not belong to a record |
 | -32000 | `file_unavailable` | The file or folder cannot be read or written, or is in use |
 | -32000 | `invalid_config` | Run `nowsync config list` |
+| -32000 | `history_not_found` | The file has no saved version with this ID: list them again |
 | -32000 | `job_active` | Only held and conflict jobs can be exported or discarded |
 
 ## Worked example: open

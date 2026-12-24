@@ -45,6 +45,10 @@ const usage = `Usage: nowsync <command> [--json]
   job reconcile <id>
   refresh <file>     Get the current server version, keeping local edits
   diff <file>        Compare the server version with the file
+  diff <file> --history ID
+                     Compare a saved version with the file (IDs: nowsync history <file>)
+  diff <file> --with <origin>
+                     Compare the same record on another connected instance with the file
   doctor             Check service, browser, editors and workspace
   status [--start]   Show local service and queue locations
   stop               Stop the service, for example before an upgrade
@@ -73,7 +77,8 @@ also: the versions differ (diff), local edits were kept (refresh), problems foun
 type options struct {
 	yes                   bool
 	name, action          string
-	id                    string // of a job
+	id                    string // of a job or a history entry
+	with                  string // origin of the instance to compare with
 	args                  []string
 	table, field          string
 	export                string
@@ -175,9 +180,13 @@ func parse(args []string) (options, bool) {
 		o.table, o.field = "sys_script_include", "script"
 		o.args, ok = flags(words, map[string]*string{"--table": &o.table, "--field": &o.field})
 		return o, ok && len(o.args) == 2
-	case "refresh", "diff":
+	case "refresh":
 		o.args = words
 		return o, len(words) == 1 && words[0] != ""
+	case "diff":
+		o.args, ok = flags(words, map[string]*string{"--history": &o.id, "--with": &o.with})
+		ok = ok && (o.id == "" || number(o.id)) && (o.with == "" || instanceOrigin.MatchString(o.with))
+		return o, ok && len(o.args) == 1 && o.args[0] != "" && (o.id == "" || o.with == "")
 	case "config":
 		if len(words) == 0 {
 			return o, false

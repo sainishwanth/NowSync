@@ -24,6 +24,7 @@ var advice = map[p.Outcome][2]string{
 	"file_unavailable":      {"the file or its folder cannot be read or written, or is not UTF-8", "check that it exists and is not locked by another program"},
 	"invalid_config":        {"the settings file is not valid", "run nowsync config list"},
 	"job_active":            {"only held and conflict jobs can be discarded", "check the job with nowsync job <id>"},
+	"history_not_found":     {"this file has no saved version with this ID", "list the saved versions with nowsync history <file>"},
 	"unsupported":           {"the running service does not support this", "run nowsync stop and try again"},
 	"internal_error":        {"the service failed", "run nowsync doctor"},
 }
@@ -45,7 +46,19 @@ func reason(d p.ErrorData) (problem, next string) {
 	return text[0], text[1]
 }
 
+// notCompared names the side of a comparison that the refusal is about.
+type notCompared struct {
+	side string
+	error
+}
+
+func (e *notCompared) Unwrap() error { return e.error }
+
 func explain(e error) string {
+	var compared *notCompared
+	if errors.As(e, &compared) {
+		return "cannot compare with " + compared.side + ": " + explain(compared.error)
+	}
 	var refusal *p.Refusal
 	if !errors.As(e, &refusal) {
 		return e.Error()

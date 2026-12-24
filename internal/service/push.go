@@ -502,12 +502,16 @@ func (h *hub) history(path, key string) (any, error) {
 	entries, e := h.store.History(f.ID)
 	result := p.HistoryListResult{Entries: []p.HistoryEntry{}}
 	for _, v := range entries {
-		entry := p.HistoryEntry{ID: strconv.FormatInt(v.ID, 10), Source: v.Source, Revision: v.Revision, SavedAt: stamp(v.Saved)}
-		if v.Job != 0 {
-			id := strconv.FormatInt(v.Job, 10)
-			entry.JobID = &id
-		}
-		result.Entries = append(result.Entries, entry)
+		result.Entries = append(result.Entries, historyEntry(v))
 	}
 	return result, e
+}
+
+func historyEntry(v store.History) p.HistoryEntry {
+	entry := p.HistoryEntry{ID: strconv.FormatInt(v.ID, 10), Source: v.Source, Revision: v.Revision, SavedAt: stamp(v.Saved)}
+	if v.Job != 0 {
+		id := strconv.FormatInt(v.Job, 10)
+		entry.JobID = &id
+	}
+	return entry
 }
