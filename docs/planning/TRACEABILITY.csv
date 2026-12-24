@@ -1,0 +1,237 @@
+ID,Reference,Area,Item,Native status
+N001,Editor reference,Saving,"`:NowSync push`, `:NowSync push!`",Existing command; assess native coverage separately
+N002,Editor reference,Saving,`:NowSync queue`,Existing command; assess native coverage separately
+N003,Editor reference,Saving,`:NowSync sync`,Existing command; assess native coverage separately
+N004,Editor reference,Saving,`:NowSync clear`,Existing command; assess native coverage separately
+N005,Editor reference,Saving,`:NowSync pause`,Existing command; assess native coverage separately
+N006,Editor reference,Saving,`:NowSync autopush`,Existing command; assess native coverage separately
+N007,Editor reference,Scripts and scopes,`:NowSync pull <table> [query]`,Existing command; assess native coverage separately
+N008,Editor reference,Scripts and scopes,`:NowSync refresh`,Existing command; assess native coverage separately
+N009,Editor reference,Scripts and scopes,`:NowSync refresh!`,Existing command; assess native coverage separately
+N010,Editor reference,Scripts and scopes,`:NowSync new <table> <name> [field]`,Existing command; assess native coverage separately
+N011,Editor reference,Scripts and scopes,`:NowSync create [name]`,Existing command; assess native coverage separately
+N012,Editor reference,Scripts and scopes,`:NowSync rename <name>`,Existing command; assess native coverage separately
+N013,Editor reference,Scripts and scopes,"`:NowSync search <text> [tables=a,b] [active]`",Existing command; assess native coverage separately
+N014,Editor reference,Scripts and scopes,"`:NowSync scope [scope] [table,table]`",Existing command; assess native coverage separately
+N015,Editor reference,Scripts and scopes,"`:NowSync scope! [scope] [table,table]`",Existing command; assess native coverage separately
+N016,Editor reference,Scripts and scopes,`:NowSync tree [scope]`,Existing command; assess native coverage separately
+N017,Editor reference,Scripts and scopes,`:NowSync files`,Existing command; assess native coverage separately
+N018,Editor reference,Comparisons,`:NowSync diff`,Existing command; assess native coverage separately
+N019,Editor reference,Comparisons,`:NowSync compare`,Existing command; assess native coverage separately
+N020,Editor reference,Comparisons,`:NowSync compare <instance>`,Existing command; assess native coverage separately
+N021,Editor reference,Comparisons,`:NowSync compare! [instance]`,Existing command; assess native coverage separately
+N022,Editor reference,Comparisons,`:NowSync compare-edit`,Existing command; assess native coverage separately
+N023,Editor reference,Comparisons,`:NowSync history`,Existing command; assess native coverage separately
+N024,Editor reference,Comparisons,`:NowSync updateset [name]`,Existing command; assess native coverage separately
+N025,Editor reference,Comparisons,`:NowSync updateset!`,Existing command; assess native coverage separately
+N026,Editor reference,Comparisons,`:NowSync source`,Existing command; assess native coverage separately
+N027,Editor reference,Records and batches,"`:NowSync query <table> [query] [fields=a,b] [limit=n]`",Existing command; assess native coverage separately
+N028,Editor reference,Records and batches,`:NowSync record [table sys_id]`,Existing command; assess native coverage separately
+N029,Editor reference,Records and batches,`:NowSync record new <table>`,Existing command; assess native coverage separately
+N030,Editor reference,Records and batches,`:NowSync record delete [table sys_id]`,Existing command; assess native coverage separately
+N031,Editor reference,Records and batches,`:NowSync batch create <table>`,Existing command; assess native coverage separately
+N032,Editor reference,Records and batches,`:NowSync batch update <table>`,Existing command; assess native coverage separately
+N033,Editor reference,Records and batches,`:NowSync batch <id>`,Existing command; assess native coverage separately
+N034,Editor reference,Records and batches,`:NowSync attachments [table sys_id]`,Existing command; assess native coverage separately
+N035,Editor reference,Records and batches,`:NowSync attach <file>`,Existing command; assess native coverage separately
+N036,Editor reference,Records and batches,`:NowSync app new [name]`,Existing command; assess native coverage separately
+N037,Editor reference,Records and batches,`:NowSync table new [name]`,Existing command; assess native coverage separately
+N038,Editor reference,Records and batches,`:NowSync table column <table> [name] [type]`,Existing command; assess native coverage separately
+N039,Editor reference,Records and batches,"`:NowSync analyze table [scope]`, `:NowSync analyze catalog_item [scope]`",Existing command; assess native coverage separately
+N040,Editor reference,Records and batches,`:NowSync rest [METHOD] <endpoint>`,Existing command; assess native coverage separately
+N041,Editor reference,Browser,`:NowSync browser`,Existing command; assess native coverage separately
+N042,Editor reference,Browser,`:NowSync form`,Existing command; assess native coverage separately
+N043,Editor reference,Browser,`:NowSync form set <field> <value>`,Existing command; assess native coverage separately
+N044,Editor reference,Browser,`:NowSync form action <name>`,Existing command; assess native coverage separately
+N045,Editor reference,Browser,`:NowSync grab`,Existing command; assess native coverage separately
+N046,Editor reference,Browser,`:NowSync go <path>`,Existing command; assess native coverage separately
+N047,Editor reference,Browser,`:NowSync preview`,Existing command; assess native coverage separately
+N048,Editor reference,Browser,`:NowSync preview!`,Existing command; assess native coverage separately
+N049,Editor reference,Browser,`:NowSync screenshot [url]`,Existing command; assess native coverage separately
+N050,Editor reference,Session,`:NowSync status` or `:NowSync`,Existing command; assess native coverage separately
+N051,Editor reference,Session,`:NowSync switch updateset [name]`,Existing command; assess native coverage separately
+N052,Editor reference,Session,`:NowSync switch application [name]`,Existing command; assess native coverage separately
+N053,Editor reference,Session,`:NowSync switch domain [name]`,Existing command; assess native coverage separately
+N054,Editor reference,Session,"`:NowSync start`, `:NowSync stop`",Existing command; assess native coverage separately
+N055,Editor reference,Session,"`:NowSync restart`, `:NowSync toggle`",Existing command; assess native coverage separately
+N056,Editor reference,Session,`:NowSync info`,Existing command; assess native coverage separately
+N057,Editor reference,Session,`:NowSync workspace`,Existing command; assess native coverage separately
+N058,Editor reference,Editing tools,`:NowSync types`,Existing command; assess native coverage separately
+N059,Editor reference,Editing tools,`:NowSync metadata`,Existing command; assess native coverage separately
+N060,Editor reference,Editing tools,"`:NowSync schema <table>`, `:NowSync schema! <table>`",Existing command; assess native coverage separately
+N061,Editor reference,Editing tools,`:NowSync lint`,Existing command; assess native coverage separately
+N062,Editor reference,Editing tools,`:NowSync snippet [name]`,Existing command; assess native coverage separately
+N063,Editor reference,Editing tools,`:NowSync agent`,Existing command; assess native coverage separately
+N064,Editor reference,Editing tools,`:NowSync agent install`,Existing command; assess native coverage separately
+N065,Editor reference,NOW SDK apps,`:NowSync sdk status` or `:NowSync sdk`,Existing command; assess native coverage separately
+N066,Editor reference,NOW SDK apps,`:NowSync sdk instance [name]`,Existing command; assess native coverage separately
+N067,Editor reference,NOW SDK apps,`:NowSync sdk open`,Existing command; assess native coverage separately
+N068,Editor reference,NOW SDK apps,`:NowSync sdk compare`,Existing command; assess native coverage separately
+N069,Editor reference,NOW SDK apps,`:NowSync sdk check`,Existing command; assess native coverage separately
+N070,Editor reference,NOW SDK apps,`:NowSync sdk preview`,Existing command; assess native coverage separately
+N071,Editor reference,NOW SDK apps,`:NowSync sdk pull`,Existing command; assess native coverage separately
+N072,Editor reference,NOW SDK apps,`:NowSync sdk pull!`,Existing command; assess native coverage separately
+N073,Editor reference,NOW SDK apps,`:NowSync sdk deploy`,Existing command; assess native coverage separately
+P01,Pro,Support & Licensing,Priority email support,Planned; not a release commitment
+P02,Enterprise,Support & Licensing,Dedicated support contact,Planned; not a release commitment
+P03,Enterprise,Support & Licensing,Procurement-friendly invoicing,Planned; not a release commitment
+P04,Pro,Cloud & Sync,Cloud backup & sync,Planned; not a release commitment
+P05,Pro,Cloud & Sync,Multi-device / multi-browser,Planned; not a release commitment
+P06,Pro,Cloud & Sync,Automatic scheduled backups,Planned; not a release commitment
+P07,Pro,Team & Enterprise,Team workspace,Planned; not a release commitment
+P08,Pro,Team & Enterprise,"Share commands, snippets & switches",Planned; not a release commitment
+P09,Pro,Team & Enterprise,License key management,Planned; not a release commitment
+P10,Pro,Team & Enterprise,Bulk invite,Planned; not a release commitment
+P11,Enterprise,Team & Enterprise,On-instance deployment,Planned; not a release commitment
+P12,Enterprise,Team & Enterprise,Admin dashboard & governance,Planned; not a release commitment
+P13,Enterprise,Team & Enterprise,Centralized license management,Planned; not a release commitment
+P14,Pro,Navigation & UI,Table-specific list fields,Planned; not a release commitment
+P15,Pro,Navigation & UI,Copy List URL,Planned; not a release commitment
+P16,Pro,Navigation & UI,Copy Mode — multi-cell/column copy (TSV/CSV/Markdown) with complete long values,Planned; not a release commitment
+P17,Pro,Navigation & UI,RLQUERY Helper,Planned; not a release commitment
+P18,Pro,Navigation & UI,Radial menu & middle-click actions,Planned; not a release commitment
+P19,Pro,Slash Commands,"GraphQL Code Search (450+ tables, advanced syntax)",Planned; not a release commitment
+P20,Pro,Slash Commands,Content Packs per solution,Planned; not a release commitment
+P21,Pro,Slash Commands,Custom slash commands,Planned; not a release commitment
+P22,Pro,Slash Commands,Custom keyboard shortcuts,Planned; not a release commitment
+P23,Pro,Slash Commands,Team-shared commands,Planned; not a release commitment
+P24,Pro,Code Snippets,Snippet library & quick search (⇧⇧),Planned; not a release commitment
+P25,Pro,Code Snippets,Custom snippets with categories,Planned; not a release commitment
+P26,Pro,Code Snippets,Snippet Packs (community),Planned; not a release commitment
+P27,Pro,Code Snippets,Team-shared snippets,Planned; not a release commitment
+P28,Pro,Code Snippets,Context-aware insertion,Planned; not a release commitment
+P29,Pro,Sidekick Debugging Suite,Form Analyzer,Planned; not a release commitment
+P30,Pro,Sidekick Debugging Suite,Log Viewer (real-time system logs),Planned; not a release commitment
+P31,Pro,Sidekick Debugging Suite,Client State Viewer (with UI Builder page state editing),Planned; not a release commitment
+P32,Pro,Sidekick Debugging Suite,Session Inspector,Planned; not a release commitment
+P33,Pro,Sidekick Debugging Suite,URL Doctor,Planned; not a release commitment
+P34,Pro,Sidekick Debugging Suite,Related Lists (record counts & hidden relationships),Planned; not a release commitment
+P35,Pro,Sidekick Debugging Suite,Sidekick AI (contextual chat) — Beta,Planned; not a release commitment
+P36,Pro,AI & Automation,AI Assistant (generate commands & snippets),Planned; not a release commitment
+P37,Pro,AI & Automation,Content Packs marketplace,Planned; not a release commitment
+P38,Pro,ScriptSync,AI agent browser debugger — network/console/full-page capture,Planned; not a release commitment
+G01,Supplement,Detail / preview,"Field intelligence: live translation previews; group by related fields; check references, choices, linked records and duplicate users; generate typed snippets, conditions, validation and tests; analyze scripts, journal entries, HTML, dates, queries and URLs; phone normalization and currency references. Include inline editing of permitted fields with confirmation and read-back. [Guide](https://snutils.com/docs/guide/lists-forms-ui/technical-names)",Planned; overlaps possible
+G02,Supplement,Detail / preview,Interactive relationship diagram with inherited fields grouped by defining table and navigation to referenced records. [Guide](https://snutils.com/docs/guide/lists-forms-ui/record-atlas),Planned; overlaps possible
+G03,Supplement,Detail / preview,Per-table field selections and reference-chain column browser. [Guide](https://snutils.com/docs/guide/lists-forms-ui/list-columns),Planned; overlaps possible
+G04,Supplement,Detail / preview,"Reorder filter clauses, preserve query semantics and preview the result. [Guide](https://snutils.com/docs/guide/lists-forms-ui/list-filters)",Planned; overlaps possible
+G05,Supplement,Detail / preview,"Copy full values and selected rows, cells or columns in spreadsheet and Markdown formats. Preserve the active list URL. [Guide](https://snutils.com/docs/guide/lists-forms-ui/copy-list-data)",Planned; overlaps possible
+G06,Supplement,Detail / preview,"Image gallery, drag-and-drop uploads, inline rename, duplicate candidates, multi-select ZIP export and confirmed deletion. Highlight code and logs, search JSON trees and format XML. [Guide](https://snutils.com/docs/guide/lists-forms-ui/attachment-preview)",Planned; overlaps possible
+G07,Supplement,Detail / preview,Paste local files as attachments with explicit target and upload confirmation. [Guide](https://snutils.com/docs/guide/lists-forms-ui/paste-screenshots-files),Planned; overlaps possible
+G08,Supplement,Detail / preview,"Quick table and form actions, environment, scope, update set and tools across portals, classic detached views and supported shells. [Guide](https://snutils.com/docs/guide/lists-forms-ui/sn-utils-header)",Planned; overlaps possible
+G09,Supplement,Detail / preview,Configurable recent-tab markers. [Guide](https://snutils.com/docs/guide/lists-forms-ui/tab-markers),Planned; overlaps possible
+G10,Supplement,Detail / preview,"Match instance appearance, author themes, share through a theme catalog and sync private themes. [Guide](https://snutils.com/docs/guide/lists-forms-ui/themes)",Planned; overlaps possible
+G11,Supplement,Detail / preview,"Lux header, tools menu, widget source and inputs/state inspection where authorized. [Guide](https://snutils.com/docs/guide/lists-forms-ui/lux)",Planned; overlaps possible
+G12,Supplement,Detail / preview,Prioritize changed fields in version review. [Guide](https://snutils.com/docs/guide/lists-forms-ui/version-tools),Planned; overlaps possible
+G13,Supplement,Detail / preview,"Create and edit sets, naming templates, parents, scoped siblings, bulk selection, reparenting and completion, previews, moving captured changes including Default, recent team or personal activity and combined scope/set switching. Restore prior selection after temporary scope changes. [Guide](https://snutils.com/docs/guide/lists-forms-ui/update-set-manager)",Planned; overlaps possible
+G14,Supplement,Detail / preview,"Advanced GraphQL search where supported: exact phrases, table/field filters, ranking, search groups, custom tables, per-instance overrides and recoverable errors. Explain coverage gaps. [Guide](https://snutils.com/docs/guide/slash-commands/code-search-configuration)",Planned; overlaps possible
+G15,Supplement,Detail / preview,"Public and unlisted sharing with updates, no arbitrary install cap. Review changes before applying. [Guide](https://snutils.com/docs/guide/slash-commands/shared-commands)",Planned; overlaps possible
+G16,Supplement,Detail / preview,"Custom switches, variables, inline search results, URL templates, shortcut bindings and context menu integration. [Guide](https://snutils.com/docs/guide/slash-commands/switches)",Planned; overlaps possible
+G17,Supplement,Detail / preview,"Inspect final and per-line values, captures, execution logs, saved script library, export and assistant. Require separate execution permission. [Guide](https://snutils.com/docs/guide/slash-commands/script-runner)",Planned; overlaps possible
+G18,Supplement,Detail / preview,"Floating inspectors for forms, system and flow logs, client and UI Builder state, session, URL and related lists, with opt-in contextual AI. Require explicit consent for state changes. [Guide](https://snutils.com/docs/guide/sidekick/sidekick)",Planned; overlaps possible
+G19,Supplement,Detail / preview,"Copyable connection instructions and trusted local discovery outside the workspace, with no secrets in copied text. [Guide](https://snutils.com/docs/guide/scriptsync/ai-agent-support)",Planned; overlaps possible
+G20,Supplement,Detail / preview,Opt-in network and console diagnostics and full-page capture for authorized tabs. Redact secrets before storage or AI use. [Guide](https://snutils.com/docs/guide/scriptsync/browser-debugger),Planned; overlaps possible
+G21,Supplement,Detail / preview,"NOW SDK build/deploy and pull with previews, source-control safety checks and reviews; paid beta in reference. [Guide](https://snutils.com/docs/guide/scriptsync/now-sdk-deploy)",Planned; overlaps possible
+G22,Supplement,Detail / preview,Identify instance-side changes and compare with local SDK builds; paid beta in reference. [Guide](https://snutils.com/docs/guide/scriptsync/now-sdk-instance-changes),Planned; overlaps possible
+G23,Supplement,Detail / preview,"Custom trigger, condition and action rules as well as built-in automations. Beta tier split may change. [Guide](https://snutils.com/docs/guide/slash-commands/command-automations)",Planned; overlaps possible
+G24,Supplement,Detail / preview,"[Instance configuration sync](https://snutils.com/docs/features/instance-sync): cross-profile delivery and selective team distribution, with conflict and revocation handling.",Planned; overlaps possible
+G25,Supplement,Detail / preview,"[AI Builder](https://snutils.com/docs/features/ai-builder): generate related commands, switches and automations together; review the proposed changes before applying. Include as a related beta workflow regardless of tier.",Planned; overlaps possible
+G26,Supplement,Detail / preview,"[Team management](https://snutils.com/docs/features/team-management): role-based workspaces, invitations, seat assignment, revocation and selective resource subscriptions. Test restore, export and sync across profiles without transmitting credentials.",Planned; overlaps possible
+G27,Supplement,Detail / preview,[Table Fields](https://snutils.com/docs/guide/lists-forms-ui/record-inspection): searchable field panel is in preview; in-place editing is already paid. Keep ACL and write policy enforcement.,Planned; overlaps possible
+G28,Supplement,Detail / preview,"[CSDM](https://snutils.com/docs/guide/csdm/csdm-lens): overview, snapshot and record assessment with lifecycle evidence and relationship navigation. Public beta moving to Pro.",Planned; overlaps possible
+G29,Supplement,Detail / preview,"[Query builder](https://snutils.com/docs/guide/slash-commands/query-builder): graphical query authoring, preview and validation. Free during beta, planned Pro.",Planned; overlaps possible
+G30,Supplement,Detail / preview,"Enterprise deployment, centralized policy and entitlements must be separable from the local product. Validate platform permissions, organization approval, procurement and support capacity before promising availability.",Planned; overlaps possible
+D001,Discovery,Source index,[Billing](https://snutils.com/docs/billing/billing),Discovery only; classify before design
+D002,Discovery,Source index,[Multi seat quotes](https://snutils.com/docs/billing/multi-seat-quotes),Discovery only; classify before design
+D003,Discovery,Source index,[Pro subscription](https://snutils.com/docs/billing/pro-subscription),Discovery only; classify before design
+D004,Discovery,Source index,[Ai assistant](https://snutils.com/docs/features/ai-assistant),Discovery only; classify before design
+D005,Discovery,Source index,[Ai builder](https://snutils.com/docs/features/ai-builder),Discovery only; classify before design
+D006,Discovery,Source index,[Ai data handling](https://snutils.com/docs/features/ai-data-handling),Discovery only; classify before design
+D007,Discovery,Source index,[Backup sync](https://snutils.com/docs/features/backup-sync),Discovery only; classify before design
+D008,Discovery,Source index,[Bulk invite](https://snutils.com/docs/features/bulk-invite),Discovery only; classify before design
+D009,Discovery,Source index,[Extension connection](https://snutils.com/docs/features/extension-connection),Discovery only; classify before design
+D010,Discovery,Source index,[Features](https://snutils.com/docs/features/features),Discovery only; classify before design
+D011,Discovery,Source index,[Instance sync](https://snutils.com/docs/features/instance-sync),Discovery only; classify before design
+D012,Discovery,Source index,[License keys](https://snutils.com/docs/features/license-keys),Discovery only; classify before design
+D013,Discovery,Source index,[Sharing](https://snutils.com/docs/features/sharing),Discovery only; classify before design
+D014,Discovery,Source index,[Slash commands](https://snutils.com/docs/features/slash-commands),Discovery only; classify before design
+D015,Discovery,Source index,[Team management](https://snutils.com/docs/features/team-management),Discovery only; classify before design
+D016,Discovery,Source index,[Usage data](https://snutils.com/docs/features/usage-data),Discovery only; classify before design
+D017,Discovery,Source index,[Community vs pro](https://snutils.com/docs/getting-started/community-vs-pro),Discovery only; classify before design
+D018,Discovery,Source index,[Getting started](https://snutils.com/docs/getting-started/getting-started),Discovery only; classify before design
+D019,Discovery,Source index,[Gift keys](https://snutils.com/docs/getting-started/gift-keys),Discovery only; classify before design
+D020,Discovery,Source index,[Onboarding](https://snutils.com/docs/getting-started/onboarding),Discovery only; classify before design
+D021,Discovery,Source index,[Organization approval](https://snutils.com/docs/getting-started/organization-approval),Discovery only; classify before design
+D022,Discovery,Source index,[Preview features](https://snutils.com/docs/getting-started/preview-features),Discovery only; classify before design
+D023,Discovery,Source index,[Pro trial](https://snutils.com/docs/getting-started/pro-trial),Discovery only; classify before design
+D024,Discovery,Source index,[Quick start](https://snutils.com/docs/getting-started/quick-start),Discovery only; classify before design
+D025,Discovery,Source index,[Whats new](https://snutils.com/docs/getting-started/whats-new),Discovery only; classify before design
+D026,Discovery,Source index,[Csdm lens](https://snutils.com/docs/guide/csdm/csdm-lens),Discovery only; classify before design
+D027,Discovery,Source index,[Basic settings](https://snutils.com/docs/guide/getting-started/basic-settings),Discovery only; classify before design
+D028,Discovery,Source index,[Context menu](https://snutils.com/docs/guide/getting-started/context-menu),Discovery only; classify before design
+D029,Discovery,Source index,[Getting started](https://snutils.com/docs/guide/getting-started/getting-started),Discovery only; classify before design
+D030,Discovery,Source index,[Installing](https://snutils.com/docs/guide/getting-started/installing),Discovery only; classify before design
+D031,Discovery,Source index,[Popup window](https://snutils.com/docs/guide/getting-started/popup-window),Discovery only; classify before design
+D032,Discovery,Source index,[Settings reference](https://snutils.com/docs/guide/getting-started/settings-reference),Discovery only; classify before design
+D033,Discovery,Source index,[Sn utils does not run](https://snutils.com/docs/guide/getting-started/sn-utils-does-not-run),Discovery only; classify before design
+D034,Discovery,Source index,[Guide](https://snutils.com/docs/guide/guide),Discovery only; classify before design
+D035,Discovery,Source index,[Keyboard shortcuts](https://snutils.com/docs/guide/keyboard-shortcuts),Discovery only; classify before design
+D036,Discovery,Source index,[Attachment preview](https://snutils.com/docs/guide/lists-forms-ui/attachment-preview),Discovery only; classify before design
+D037,Discovery,Source index,[Copy list data](https://snutils.com/docs/guide/lists-forms-ui/copy-list-data),Discovery only; classify before design
+D038,Discovery,Source index,[Favicon instancetag](https://snutils.com/docs/guide/lists-forms-ui/favicon-instancetag),Discovery only; classify before design
+D039,Discovery,Source index,[Forms](https://snutils.com/docs/guide/lists-forms-ui/forms),Discovery only; classify before design
+D040,Discovery,Source index,[List columns](https://snutils.com/docs/guide/lists-forms-ui/list-columns),Discovery only; classify before design
+D041,Discovery,Source index,[List filters](https://snutils.com/docs/guide/lists-forms-ui/list-filters),Discovery only; classify before design
+D042,Discovery,Source index,[Lists](https://snutils.com/docs/guide/lists-forms-ui/lists),Discovery only; classify before design
+D043,Discovery,Source index,[Lists forms ui](https://snutils.com/docs/guide/lists-forms-ui/lists-forms-ui),Discovery only; classify before design
+D044,Discovery,Source index,[Lux](https://snutils.com/docs/guide/lists-forms-ui/lux),Discovery only; classify before design
+D045,Discovery,Source index,[Other uis](https://snutils.com/docs/guide/lists-forms-ui/other-uis),Discovery only; classify before design
+D046,Discovery,Source index,[Paste screenshots files](https://snutils.com/docs/guide/lists-forms-ui/paste-screenshots-files),Discovery only; classify before design
+D047,Discovery,Source index,[Quick ring middle click](https://snutils.com/docs/guide/lists-forms-ui/quick-ring-middle-click),Discovery only; classify before design
+D048,Discovery,Source index,[Record atlas](https://snutils.com/docs/guide/lists-forms-ui/record-atlas),Discovery only; classify before design
+D049,Discovery,Source index,[Record inspection](https://snutils.com/docs/guide/lists-forms-ui/record-inspection),Discovery only; classify before design
+D050,Discovery,Source index,[Rlquery helper](https://snutils.com/docs/guide/lists-forms-ui/rlquery-helper),Discovery only; classify before design
+D051,Discovery,Source index,[Script editing](https://snutils.com/docs/guide/lists-forms-ui/script-editing),Discovery only; classify before design
+D052,Discovery,Source index,[Sn utils header](https://snutils.com/docs/guide/lists-forms-ui/sn-utils-header),Discovery only; classify before design
+D053,Discovery,Source index,[Tab markers](https://snutils.com/docs/guide/lists-forms-ui/tab-markers),Discovery only; classify before design
+D054,Discovery,Source index,[Technical names](https://snutils.com/docs/guide/lists-forms-ui/technical-names),Discovery only; classify before design
+D055,Discovery,Source index,[Themes](https://snutils.com/docs/guide/lists-forms-ui/themes),Discovery only; classify before design
+D056,Discovery,Source index,[Update set manager](https://snutils.com/docs/guide/lists-forms-ui/update-set-manager),Discovery only; classify before design
+D057,Discovery,Source index,[Version tools](https://snutils.com/docs/guide/lists-forms-ui/version-tools),Discovery only; classify before design
+D058,Discovery,Source index,[Ai agent support](https://snutils.com/docs/guide/scriptsync/ai-agent-support),Discovery only; classify before design
+D059,Discovery,Source index,[Browser debugger](https://snutils.com/docs/guide/scriptsync/browser-debugger),Discovery only; classify before design
+D060,Discovery,Source index,[Now sdk deploy](https://snutils.com/docs/guide/scriptsync/now-sdk-deploy),Discovery only; classify before design
+D061,Discovery,Source index,[Now sdk instance changes](https://snutils.com/docs/guide/scriptsync/now-sdk-instance-changes),Discovery only; classify before design
+D062,Discovery,Source index,[Scriptsync](https://snutils.com/docs/guide/scriptsync/scriptsync),Discovery only; classify before design
+D063,Discovery,Source index,[Vscode sync](https://snutils.com/docs/guide/scriptsync/vscode-sync),Discovery only; classify before design
+D064,Discovery,Source index,[Widgets](https://snutils.com/docs/guide/scriptsync/widgets),Discovery only; classify before design
+D065,Discovery,Source index,[Client state](https://snutils.com/docs/guide/sidekick/client-state),Discovery only; classify before design
+D066,Discovery,Source index,[Form analyzer](https://snutils.com/docs/guide/sidekick/form-analyzer),Discovery only; classify before design
+D067,Discovery,Source index,[Log viewer](https://snutils.com/docs/guide/sidekick/log-viewer),Discovery only; classify before design
+D068,Discovery,Source index,[Related lists](https://snutils.com/docs/guide/sidekick/related-lists),Discovery only; classify before design
+D069,Discovery,Source index,[Session inspector](https://snutils.com/docs/guide/sidekick/session-inspector),Discovery only; classify before design
+D070,Discovery,Source index,[Sidekick](https://snutils.com/docs/guide/sidekick/sidekick),Discovery only; classify before design
+D071,Discovery,Source index,[Sidekick ai](https://snutils.com/docs/guide/sidekick/sidekick-ai),Discovery only; classify before design
+D072,Discovery,Source index,[Url doctor](https://snutils.com/docs/guide/sidekick/url-doctor),Discovery only; classify before design
+D073,Discovery,Source index,[Cheatsheet](https://snutils.com/docs/guide/slash-commands/cheatsheet),Discovery only; classify before design
+D074,Discovery,Source index,[Code search](https://snutils.com/docs/guide/slash-commands/code-search),Discovery only; classify before design
+D075,Discovery,Source index,[Code search configuration](https://snutils.com/docs/guide/slash-commands/code-search-configuration),Discovery only; classify before design
+D076,Discovery,Source index,[Command automations](https://snutils.com/docs/guide/slash-commands/command-automations),Discovery only; classify before design
+D077,Discovery,Source index,[Custom commands](https://snutils.com/docs/guide/slash-commands/custom-commands),Discovery only; classify before design
+D078,Discovery,Source index,[Getting started](https://snutils.com/docs/guide/slash-commands/getting-started),Discovery only; classify before design
+D079,Discovery,Source index,[Json editing](https://snutils.com/docs/guide/slash-commands/json-editing),Discovery only; classify before design
+D080,Discovery,Source index,[Query builder](https://snutils.com/docs/guide/slash-commands/query-builder),Discovery only; classify before design
+D081,Discovery,Source index,[Script runner](https://snutils.com/docs/guide/slash-commands/script-runner),Discovery only; classify before design
+D082,Discovery,Source index,[Search commands](https://snutils.com/docs/guide/slash-commands/search-commands),Discovery only; classify before design
+D083,Discovery,Source index,[Shared commands](https://snutils.com/docs/guide/slash-commands/shared-commands),Discovery only; classify before design
+D084,Discovery,Source index,[Shortcuts](https://snutils.com/docs/guide/slash-commands/shortcuts),Discovery only; classify before design
+D085,Discovery,Source index,[Slash commands](https://snutils.com/docs/guide/slash-commands/slash-commands),Discovery only; classify before design
+D086,Discovery,Source index,[Switches](https://snutils.com/docs/guide/slash-commands/switches),Discovery only; classify before design
+D087,Discovery,Source index,[Utility commands](https://snutils.com/docs/guide/slash-commands/utility-commands),Discovery only; classify before design
+D088,Discovery,Source index,[Variables helper methods](https://snutils.com/docs/guide/slash-commands/variables-helper-methods),Discovery only; classify before design
+D089,Discovery,Source index,[Creating snippets](https://snutils.com/docs/guide/snippets/creating-snippets),Discovery only; classify before design
+D090,Discovery,Source index,[Snippet variables](https://snutils.com/docs/guide/snippets/snippet-variables),Discovery only; classify before design
+D091,Discovery,Source index,[Snippets](https://snutils.com/docs/guide/snippets/snippets),Discovery only; classify before design
+D092,Discovery,Source index,[Using snippets](https://snutils.com/docs/guide/snippets/using-snippets),Discovery only; classify before design
+D093,Discovery,Source index,[Basic auth login prompt](https://snutils.com/docs/troubleshooting/basic-auth-login-prompt),Discovery only; classify before design
+D094,Discovery,Source index,[Before reporting a bug](https://snutils.com/docs/troubleshooting/before-reporting-a-bug),Discovery only; classify before design
+D095,Discovery,Source index,[Troubleshooting](https://snutils.com/docs/troubleshooting/troubleshooting),Discovery only; classify before design
