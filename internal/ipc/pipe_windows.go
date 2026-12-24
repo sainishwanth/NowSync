@@ -27,6 +27,10 @@ func pipe(dir string) (string, *windows.SID, error) {
 		return "", nil, e
 	}
 	sid := u.User.Sid
+	// The default pipe follows the account, even across different environment blocks.
+	if base, err := RuntimeDir(); err == nil && dir == base && os.Getenv("NOWSYNC_ROOT") == "" {
+		dir = ""
+	}
 	return fmt.Sprintf(`\\.\pipe\NowSync-%x`, sha256.Sum256([]byte(sid.String()+":"+dir))), sid, nil
 }
 
@@ -81,4 +85,17 @@ func verified(h windows.Handle, s *windows.SID) bool {
 	defer tok.Close()
 	u, e := tok.GetTokenUser()
 	return e == nil && s.Equals(u.User.Sid)
+}
+
+func Address(dir string) (string, error) { p, _, err := pipe(dir); return p, err }
+
+func CheckDir(dir string) error {
+	i, e := os.Lstat(dir)
+	if e != nil {
+		return e
+	}
+	if !i.IsDir() {
+		return os.ErrPermission
+	}
+	return nil
 }

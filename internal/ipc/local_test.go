@@ -4,7 +4,6 @@ package ipc
 
 import (
 	"os"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -34,10 +33,17 @@ func TestByteLimit(t *testing.T) {
 func TestRuntime(t *testing.T) {
 	d := private(t)
 	t.Setenv("XDG_RUNTIME_DIR", d)
-	if runtime.GOOS == "linux" {
-		if got, e := RuntimeDir(); e != nil || got != d {
-			t.Fatal(got, e)
-		}
+	if got := runtimePath(d, "fallback"); got != d {
+		t.Fatal(got)
+	}
+	if err := os.Chmod(d, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if got := runtimePath(d, "fallback"); got != "fallback" {
+		t.Fatal(got)
+	}
+	if err := os.Chmod(d, 0700); err != nil {
+		t.Fatal(err)
 	}
 	p, _ := endpoint(d)
 	if e := os.WriteFile(p, nil, 0600); e != nil {
