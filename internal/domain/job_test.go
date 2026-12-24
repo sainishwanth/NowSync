@@ -1,0 +1,44 @@
+package domain
+
+import "testing"
+
+func TestTransitions(t *testing.T) {
+	// Group expected results by event so every absent source is checked for refusal.
+	expected := map[Event]map[State]State{
+		Check:                      {Staged: Checking, Held: Checking},
+		ChecksPassed:               {Checking: AwaitingApproval},
+		Approve:                    {AwaitingApproval: Ready},
+		Dispatch:                   {Ready: Dispatching},
+		Acknowledged:               {Dispatching: Verifying},
+		ValueAndCaptureProven:      {Verifying: Verified},
+		Hold:                       {Checking: Held, AwaitingApproval: Held, Ready: Held},
+		Mismatch:                   {Checking: Conflict, Ready: Conflict, Verifying: Conflict},
+		Uncertain:                  {Dispatching: Unknown, Verifying: Unknown},
+		Cancel:                     {Staged: Held, Checking: Held, AwaitingApproval: Held, Ready: Held, Dispatching: Unknown, Verifying: Unknown},
+		Refused:                    {Dispatching: Rejected},
+		ValuePresentCaptureUnknown: {Verifying: Unknown},
+		Reconcile:                  {Unknown: Verifying},
+	}
+	if len(expected) != int(eventCount)-1 || stateCount != 12 {
+		t.Fatal("update matrix")
+	}
+	for s := State(1); s < stateCount; s++ {
+		for e := Event(1); e < eventCount; e++ {
+			want := expected[e][s]
+			got, err := Transition(s, e)
+			if want == 0 && (err == nil || got != s) || want != 0 && (err != nil || got != want) {
+				t.Errorf("%d/%d got %d %v want %d", s, e, got, err, want)
+			}
+		}
+		want := s
+		if s == Dispatching || s == Verifying {
+			want = Unknown
+		}
+		if s == Checking {
+			want = Staged
+		}
+		if Recover(s) != want {
+			t.Error("unsafe restart", s)
+		}
+	}
+}
