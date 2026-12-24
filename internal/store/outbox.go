@@ -47,3 +47,9 @@ func (s *Store) ResumeContext(ctx context.Context, cursor int64) (Page, error) {
 	}
 	return p, rows.Err()
 }
+
+func (s *Store) Cursor(id, version int64) (uint32, error) {
+	var n uint32
+	e := s.db.QueryRow("SELECT sequence FROM outbox WHERE job_id=? AND version=?", id, version).Scan(&n)
+	return n, e
+}

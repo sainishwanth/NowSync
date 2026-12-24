@@ -18,7 +18,7 @@ func TestFrame(t *testing.T) {
 }
 
 func TestBadFrames(t *testing.T) {
-	for input, want := range map[string]error{"": io.EOF, "xx": io.ErrUnexpectedEOF, "\x00\x00\x00\x02x": io.ErrUnexpectedEOF, "\x00\x00\x00\x02": io.ErrUnexpectedEOF, "\x00\x00\x00\x00": ErrSize, "\x00\x10\x00\x01": ErrSize} {
+	for input, want := range map[string]error{"": io.EOF, "xx": io.ErrUnexpectedEOF, "\x00\x00\x00\x02x": io.ErrUnexpectedEOF, "\x00\x00\x00\x02": io.ErrUnexpectedEOF, "\x00\x00\x00\x00": ErrSize, "\x00\x80\x00\x01": ErrSize} {
 		if _, err := ReadFrame(bytes.NewBufferString(input)); err != want {
 			t.Errorf("got %v want %v", err, want)
 		}

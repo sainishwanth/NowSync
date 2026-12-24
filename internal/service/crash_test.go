@@ -167,7 +167,7 @@ func TestOwnerRestart(t *testing.T) {
 					}
 					runCtx, stop := context.WithCancel(ctx)
 					done := make(chan error, 1)
-					go func() { done <- serve(runCtx, l, s, time.Second) }()
+					go func() { done <- serve(runCtx, l, newHub(s, Options{}), time.Second) }()
 					defer func() {
 						stop()
 						if err := <-done; err != nil {

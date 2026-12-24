@@ -1,0 +1,370 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/sainishwanth/NowSync/internal/client"
+	"github.com/sainishwanth/NowSync/internal/nativehost"
+	"github.com/sainishwanth/NowSync/internal/paths"
+	p "github.com/sainishwanth/NowSync/internal/protocol"
+)
+
+// version is set by release builds with -ldflags "-X main.version=1.2.3".
+var version = "dev"
+
+func main() {
+	if len(os.Args) == 2 && os.Args[1] == "daemon" {
+		closeInheritedSockets()
+	}
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+type status struct {
+	State    string `json:"state"`
+	Protocol string `json:"protocol"`
+	Endpoint string `json:"endpoint"`
+	Queue    string `json:"queue"`
+}
+
+const usage = `Usage: nowsync <command> [--json]
+  open <origin> <sys_id> [--table T] [--field F]
+                     Open a field in the default editor (a connected browser reads it)
+  push enable <origin> [--yes] | push disable <origin>
+  push <file> [--yes]
+  conflict <file> --keep local|remote
+  history <file> [--show ID]
+  jobs [--json]
+  job reconcile <id>
+  refresh <file>     Get the current server version, keeping local edits
+  diff <file>        Compare the server version with the file
+  doctor             Check service, browser, editors and workspace
+  status [--start]   Show local service and queue locations
+  stop               Stop the service, for example before an upgrade
+  job <id>           Inspect a numeric job
+  job discard <id> [--export FILE]
+                     Delete a held or conflict job, saving its text first
+  events [--cursor N] Resume events
+  config list | get <key> | set <key> [value...]
+                     Settings: default-editor, editor.neovim, editor.vscode, workspace
+  host install|status|remove --browser chrome|brave|chromium|edge|all [--extension-id ID]
+                     Register the browser connection for this user
+  connect            Connect an editor: one JSON message per line on stdin and stdout
+  native-host <extension origin>
+                     Connect a browser; browsers start this themselves
+  daemon             Run in foreground (no --json)
+  version
+  help
+Commands start the service when they need it.
+NOWSYNC_ROOT overrides every directory. Use a private absolute path.
+Linux prefers private /run/user/<uid>, then /tmp/nowsync-<uid>, independent of XDG_RUNTIME_DIR.
+Exit codes: 0 success (including passive stopped/starting status), 1 request failure,
+also: the versions differ (diff), local edits were kept (refresh), problems found (doctor),
+2 usage, 3 already running, 4 permission refused, 5 incompatible protocol,
+6 startup failure or timeout, 7 queue failure, 8 job not found, 9 operation refused.`
+
+type options struct {
+	yes                   bool
+	name, action          string
+	id                    string // of a job
+	args                  []string
+	table, field          string
+	export                string
+	browser, extensionID  string
+	cursor                uint32
+	start, json, exported bool
+}
+
+// flags takes "--name value" pairs out of words. It refuses unknown and repeated ones.
+func flags(words []string, known map[string]*string) ([]string, bool) {
+	var rest []string
+	seen := map[string]bool{}
+	for i := 0; i < len(words); i++ {
+		if !strings.HasPrefix(words[i], "--") {
+			rest = append(rest, words[i])
+			continue
+		}
+		value := known[words[i]]
+		if value == nil || seen[words[i]] || i+1 == len(words) || words[i+1] == "" {
+			return nil, false
+		}
+		seen[words[i]] = true
+		i++
+		*value = words[i]
+	}
+	return rest, true
+}
+
+func parse(args []string) (options, bool) {
+	var o options
+	var words []string
+	for _, a := range args {
+		// Everything after "config set <key>" belongs to the value.
+		literal := len(words) >= 3 && words[0] == "config" && words[1] == "set"
+		if a == "--json" && !o.json && !literal {
+			o.json = true
+		} else {
+			words = append(words, a)
+		}
+	}
+	if len(words) == 0 {
+		return o, false
+	}
+	o.name = words[0]
+	words = words[1:]
+	ok := true
+	number := func(s string) bool {
+		n, e := strconv.ParseInt(s, 10, 64)
+		o.id = s
+		return e == nil && n > 0 && strconv.FormatInt(n, 10) == s
+	}
+	switch o.name {
+	case "daemon", "connect":
+		return o, len(words) == 0 && !o.json
+	case "version", "help", "doctor", "stop":
+		return o, len(words) == 0
+	case "status":
+		o.start = len(words) == 1 && words[0] == "--start"
+		return o, len(words) == 0 || o.start
+	case "push":
+		if o.json {
+			return o, false
+		}
+		if i := slices.Index(words, "--yes"); i >= 0 {
+			o.yes = true
+			words = slices.Delete(words, i, i+1)
+		}
+		if len(words) > 0 && (words[0] == "enable" || words[0] == "disable") {
+			o.action = words[0]
+			words = words[1:]
+		}
+		o.args = words
+		return o, len(words) == 1 && words[0] != "" && !strings.HasPrefix(words[0], "--")
+	case "jobs":
+		return o, len(words) == 0
+	case "history":
+		o.args, ok = flags(words, map[string]*string{"--show": &o.id})
+		return o, ok && len(o.args) == 1 && !o.json
+	case "conflict":
+		o.args, ok = flags(words, map[string]*string{"--keep": &o.action})
+		return o, ok && len(o.args) == 1 && !o.json && (o.action == "local" || o.action == "remote")
+	case "job":
+		if len(words) == 2 && words[0] == "reconcile" {
+			o.action = "reconcile"
+			return o, number(words[1])
+		}
+		if len(words) > 0 && words[0] == "discard" {
+			o.action = "discard"
+			words, ok = flags(words[1:], map[string]*string{"--export": &o.export})
+		}
+		return o, ok && len(words) == 1 && number(words[0])
+	case "events":
+		cursor := "0"
+		words, ok = flags(words, map[string]*string{"--cursor": &cursor})
+		n, e := strconv.ParseUint(cursor, 10, 32)
+		o.cursor = uint32(n)
+		return o, ok && len(words) == 0 && e == nil
+	case "open":
+		o.table, o.field = "sys_script_include", "script"
+		o.args, ok = flags(words, map[string]*string{"--table": &o.table, "--field": &o.field})
+		return o, ok && len(o.args) == 2
+	case "refresh", "diff":
+		o.args = words
+		return o, len(words) == 1 && words[0] != ""
+	case "config":
+		if len(words) == 0 {
+			return o, false
+		}
+		o.action, o.args = words[0], words[1:]
+		switch o.action {
+		case "list":
+			return o, len(o.args) == 0
+		case "get":
+			return o, len(o.args) == 1
+		case "set":
+			return o, len(o.args) >= 1
+		}
+	case "host":
+		words, ok = flags(words, map[string]*string{"--browser": &o.browser, "--extension-id": &o.extensionID})
+		if !ok || len(words) != 1 || !slices.Contains(append([]string{"all"}, nativehost.Browsers...), o.browser) {
+			return o, false
+		}
+		o.action = words[0]
+		return o, o.action == "install" || (o.action == "status" || o.action == "remove") && o.extensionID == ""
+	case "native-host":
+		o.args = words
+		return o, len(words) >= 1 && !o.json
+	}
+	return o, false
+}
+
+// app holds what every command needs to answer.
+type app struct {
+	options
+	places      paths.Locations
+	out, stderr io.Writer
+}
+
+func (a app) print(value any, human string) int {
+	var e error
+	if a.json {
+		e = json.NewEncoder(a.out).Encode(value)
+	} else if human != "" {
+		_, e = fmt.Fprintln(a.out, human)
+	}
+	if e != nil {
+		return 1
+	}
+	return 0
+}
+
+func (a app) fail(e error, code int) int {
+	if a.json {
+		body := map[string]string{"error": explain(e)}
+		var refusal *p.Refusal
+		if errors.As(e, &refusal) {
+			body["outcome"] = refusal.Data.Outcome
+		}
+		json.NewEncoder(a.stderr).Encode(body)
+	} else {
+		fmt.Fprintln(a.stderr, explain(e))
+	}
+	return code
+}
+
+// failed picks the exit code for an error from the client.
+func (a app) failed(e error) int {
+	var refusal *p.Refusal
+	switch {
+	case errors.As(e, &refusal):
+		return a.fail(e, 9)
+	case e == client.ErrMissing:
+		return a.fail(e, 8)
+	case e == client.ErrQueue:
+		return a.fail(e, 7)
+	case e == client.ErrPermission:
+		return a.fail(e, 4)
+	case e == client.ErrUpgradeClient, e == client.ErrUpgradeServer:
+		return a.fail(e, 5)
+	case e == client.ErrRPC, e == client.ErrEndpoint:
+		return a.fail(e, 1)
+	}
+	return a.fail(e, 6)
+}
+
+func run(args []string, out, stderr io.Writer) int {
+	// Browsers cannot pass a command name, only the origin of the extension.
+	if len(args) > 0 && strings.HasPrefix(args[0], "chrome-extension://") {
+		args = append([]string{"native-host"}, args...)
+	}
+	o, ok := parse(args)
+	if !ok {
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+	a := app{options: o, out: out, stderr: stderr}
+	protocol := fmt.Sprintf("%d.%d", client.Major, client.Minor)
+	switch o.name {
+	case "version":
+		return a.print(map[string]string{"version": version, "protocol": protocol}, "nowsync "+version+" (protocol "+protocol+")")
+	case "help":
+		return a.print(map[string]string{"usage": usage}, usage)
+	}
+	var e error
+	if a.places, e = paths.Resolve(); e != nil {
+		return a.fail(e, 1)
+	}
+	switch o.name {
+	case "daemon":
+		return daemon(a.places, stderr)
+	case "connect":
+		return a.connect()
+	case "native-host":
+		return a.nativeHost()
+	case "push":
+		if o.action != "" {
+			return a.setPush()
+		}
+	case "config":
+		return a.config()
+	case "host":
+		return a.host()
+	case "doctor":
+		return a.doctor()
+	case "stop":
+		return a.stop()
+	case "status":
+		return a.status(protocol)
+	}
+	ctx := context.Background()
+	c, e := client.Connect(ctx)
+	if e != nil {
+		return a.failed(e)
+	}
+	defer c.Close()
+	switch o.name {
+	case "open":
+		return a.open(ctx, c)
+	case "refresh":
+		return a.refresh(ctx, c)
+	case "diff":
+		return a.diff(ctx, c)
+	case "events":
+		return a.events(ctx, c)
+	}
+	if o.name == "push" || o.name == "history" || o.name == "conflict" || o.name == "jobs" || o.action == "reconcile" {
+		return a.pushCommand(ctx, c)
+	}
+	if o.action == "discard" {
+		return a.discard(ctx, c)
+	}
+	state, e := c.Job(ctx, o.id)
+	if e != nil {
+		return a.failed(e)
+	}
+	return a.print(map[string]string{"jobId": o.id, "state": state}, "Job "+o.id+": "+state)
+}
+
+func (a app) status(protocol string) int {
+	connect := client.Probe
+	if a.start {
+		connect = client.Connect
+	}
+	s := status{"stopped", protocol, a.places.Endpoint, a.places.Queue}
+	c, e := connect(context.Background())
+	switch {
+	case e == nil:
+		defer c.Close()
+		s.State = "running"
+		s.Protocol = fmt.Sprintf("%d.%d", c.Version.Major, c.Version.Minor)
+	case e == client.ErrStarting && !a.start:
+		s.State = "starting"
+	case e == client.ErrStopped:
+	default:
+		return a.failed(e)
+	}
+	if _, q := a.places.Owner(); q != "" {
+		s.Queue = q
+	}
+	return a.print(s, fmt.Sprintf("nowsync %s (protocol %s)\nEndpoint: %s\nQueue: %s", s.State, s.Protocol, s.Endpoint, s.Queue))
+}
+
+func (a app) events(ctx context.Context, c *client.Client) int {
+	page, e := c.Events(ctx, a.cursor)
+	if e != nil {
+		return a.failed(e)
+	}
+	var b strings.Builder
+	for _, v := range page.Changes {
+		fmt.Fprintf(&b, "%d Job %s: %s\n", v.Cursor, v.JobID, v.State)
+	}
+	fmt.Fprintf(&b, "Cursor: %d  Refresh: %t", page.Cursor, page.Refresh)
+	return a.print(page, b.String())
+}

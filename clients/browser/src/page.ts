@@ -1,0 +1,109 @@
+// Chrome serializes these functions into the page's own world. Keep everything they need inside them.
+// The page can change what they return, so the caller checks it again.
+export type Reply = {kind:'reply'; status:number; type:string; body:string} | {kind:'gone'|'redirect'|'large'|'network'|'timeout'};
+export type Look = {servicenow:boolean; unsaved:boolean; record?:{table:string; id:string}};
+type Page = Window & {
+  g_ck?: unknown;
+  g_form?: {getTableName():string; getUniqueValue():string; isNewRecord?():boolean; modified?:unknown};
+};
+
+// The session token is used here and never returned.
+export async function get(origin:string, path:string, limit:number, ms:number): Promise<Reply> {
+  if (window.location.origin !== origin) return {kind:'gone'};
+  let token = (window as Page).g_ck;
+  for (let i = 0; !token && i < window.frames.length; i++) {
+    try { token = (window.frames[i] as Page).g_ck; } catch { /* a frame of another origin */ }
+  }
+  const headers:Record<string,string> = {Accept:'application/json'};
+  if (typeof token === 'string' && token) headers['X-UserToken'] = token;
+  try {
+    const response = await window.fetch(origin + path, {
+      method:'GET', headers, mode:'same-origin', credentials:'same-origin', redirect:'manual',
+      cache:'no-store', referrerPolicy:'no-referrer', signal:AbortSignal.timeout(ms)
+    });
+    if (response.type === 'opaqueredirect') return {kind:'redirect'};
+    const decoder = new TextDecoder('utf-8',{fatal:true});
+    const reader = response.body?.getReader();
+    let body = '', size = 0;
+    while (reader) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > limit) {
+        void reader.cancel();
+        return {kind:'large'};
+      }
+      body += decoder.decode(value,{stream:true});
+    }
+    return {kind:'reply', status:response.status, type:response.headers.get('content-type') ?? '', body:body + decoder.decode()};
+  } catch (e) {
+    return {kind:e instanceof Error && e.name === 'TimeoutError' ? 'timeout' : 'network'};
+  }
+}
+
+// send performs one PATCH. The caller must not try it again: a lost reply can mean that the instance saved it.
+export async function send(origin:string, path:string, body:string, limit:number, ms:number): Promise<Reply> {
+  if (window.location.origin !== origin) return {kind:'gone'};
+  let token = (window as Page).g_ck;
+  for (let i = 0; !token && i < window.frames.length; i++) {
+    try { token = (window.frames[i] as Page).g_ck; } catch { /* a frame of another origin */ }
+  }
+  const headers:Record<string,string> = {Accept:'application/json', 'Content-Type':'application/json'};
+  if (typeof token === 'string' && token) headers['X-UserToken'] = token;
+  try {
+    const response = await window.fetch(origin + path, {
+      method:'PATCH', headers, body, mode:'same-origin', credentials:'same-origin', redirect:'manual',
+      cache:'no-store', referrerPolicy:'no-referrer', signal:AbortSignal.timeout(ms)
+    });
+    if (response.type === 'opaqueredirect') return {kind:'redirect'};
+    const decoder = new TextDecoder('utf-8',{fatal:true});
+    const reader = response.body?.getReader();
+    let text = '', size = 0;
+    while (reader) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > limit) {
+        void reader.cancel();
+        return {kind:'large'};
+      }
+      text += decoder.decode(value,{stream:true});
+    }
+    return {kind:'reply', status:response.status, type:response.headers.get('content-type') ?? '', body:text + decoder.decode()};
+  } catch (e) {
+    return {kind:e instanceof Error && e.name === 'TimeoutError' ? 'timeout' : 'network'};
+  }
+}
+
+// look makes no request. It says whether this is a ServiceNow page and which saved record it shows.
+export function look(origin:string, tables:string[]): Look {
+  const found:Look = {servicenow:false, unsaved:false};
+  try {
+    if (window.location.origin !== origin) return found;
+    const pages:Page[] = [window];
+    // The navigation shell may keep its classic frame inside open shadow roots.
+    const roots:(Document|ShadowRoot)[] = [window.document];
+    for (const root of roots) {
+      for (const frame of root.querySelectorAll<HTMLIFrameElement>('iframe#gsft_main,iframe[name="gsft_main"]')) {
+        if (frame.contentWindow) pages.push(frame.contentWindow);
+      }
+      for (const element of root.querySelectorAll('*')) {
+        if (element.shadowRoot) roots.push(element.shadowRoot);
+      }
+    }
+    for (const page of pages) {
+      try {
+        if (typeof page.g_ck === 'string' && page.g_ck) found.servicenow = true;
+        const url = new URL(page.location.href);
+        const table = tables.find(name => url.pathname === `/${name}.do`);
+        const ids = url.searchParams.getAll('sys_id');
+        if (url.origin !== origin || !table || ids.length !== 1 || !/^[a-f0-9]{32}$/i.test(ids[0])) continue;
+        const id = ids[0].toLowerCase(), form = page.g_form;
+        if (form && (form.getTableName() !== table || form.getUniqueValue().toLowerCase() !== id || form.isNewRecord?.())) continue;
+        found.record = {table, id};
+        found.unsaved = form?.modified === true;
+      } catch { /* a frame that is loading or belongs to another origin */ }
+    }
+  } catch { /* the page is going away */ }
+  return found;
+}

@@ -1,0 +1,97 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"testing"
+
+	"github.com/sainishwanth/NowSync/internal/domain"
+)
+
+func projection(t *testing.T, path string) Projection {
+	return Projection{Target: fixture(t, "").Target, Root: "/w", Path: path, Name: "Greeting", Principal: "dev", NextRevision: "7", Next: domain.Freeze([]byte("one\r\n"))}
+}
+
+func TestProjection(t *testing.T) {
+	path := pathFor(t)
+	s := openTest(t, path)
+	want := projection(t, "acmedev/Greeting.script.js")
+	if _, e := s.Projection("/w", want.Target); !errors.Is(e, sql.ErrNoRows) {
+		t.Fatal("found a missing projection", e)
+	}
+	id, e := s.Reserve(want)
+	if e != nil {
+		t.Fatal(e)
+	}
+	want.ID = id
+	// The file may not exist yet, so the base stays unknown until it is confirmed.
+	if got, e := s.Projection("/w", want.Target); e != nil || got != want || got.Settled {
+		t.Fatal("reserved", got, e)
+	}
+	if e = s.Settle(id); e != nil {
+		t.Fatal(e)
+	}
+	want.Settled, want.Base, want.Revision = true, want.Next, want.NextRevision
+	if e = s.Expect(id, "Renamed", "other", "8", domain.Freeze([]byte("two"))); e != nil {
+		t.Fatal(e)
+	}
+	want.Name, want.Principal, want.NextRevision, want.Next = "Renamed", "other", "8", domain.Freeze([]byte("two"))
+	s.Close()
+	s = openTest(t, path)
+	if got, e := s.ProjectionAt("/w", "ACMEDEV/greeting.script.js"); e != nil || got != want {
+		t.Fatal("lookup by folded path", got, e)
+	}
+	if roots, e := s.Roots(); e != nil || len(roots) != 1 || roots[0] != "/w" {
+		t.Fatal("roots", roots, e)
+	}
+}
+
+func TestProjectionCollision(t *testing.T) {
+	s := openTest(t, pathFor(t))
+	p := projection(t, "acmedev/Greeting.script.js")
+	if _, e := s.Reserve(p); e != nil {
+		t.Fatal(e)
+	}
+	p.Target, _ = domain.NewTarget("https://acmedev.service-now.com", "sys_script_include", "22222222222222222222222222222222", "script")
+	p.Path = "acmedev/greeting.script.js"
+	if _, e := s.Reserve(p); !errors.Is(e, ErrTaken) {
+		t.Fatal("two records share a file on a case-insensitive disk", e)
+	}
+	p.Root = "/other"
+	if _, e := s.Reserve(p); e != nil {
+		t.Fatal("roots are independent", e)
+	}
+}
+
+func TestPendingOpen(t *testing.T) {
+	path := pathFor(t)
+	s := openTest(t, path)
+	p := projection(t, "a")
+	id, e := s.Reserve(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for range 2 { // A second click on the same field stays one open.
+		if _, e = s.QueueOpen(PendingOpen{Editor: "neovim", Projection: id, Production: true, Expires: 100}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	s.Close()
+	s = openTest(t, path)
+	if opens, e := s.ClaimOpens("vscode", 99); e != nil || len(opens) != 0 {
+		t.Fatal("claimed by another editor", e)
+	}
+	opens, e := s.ClaimOpens("neovim", 99)
+	if e != nil || len(opens) != 1 || opens[0].Projection != id || !opens[0].Production || opens[0].ID == 0 {
+		t.Fatal("lost after restart", opens, e)
+	}
+	if opens, e = s.ClaimOpens("neovim", 99); e != nil || len(opens) != 0 {
+		t.Fatal("claimed twice", e)
+	}
+	if _, e = s.QueueOpen(PendingOpen{Editor: "neovim", Projection: id, Expires: 100}); e != nil {
+		t.Fatal(e)
+	}
+	if opens, e = s.ClaimOpens("neovim", 100); e != nil || len(opens) != 0 {
+		t.Fatal("claimed after expiry", e)
+	}
+}

@@ -1,0 +1,75 @@
+local connection = require('nowsync_client.connection')
+
+local M = { statusline = require('nowsync_client.buffers').statusline }
+local autostart = true
+
+--- Optional. See :help nowsync-client-setup.
+---@param options {cmd: string[]?, autostart: boolean?}?
+function M.setup(options)
+  options = options or {}
+  for name, kind in pairs({ cmd = 'table', autostart = 'boolean' }) do
+    if options[name] ~= nil and type(options[name]) ~= kind then
+      error('nowsync_client: ' .. name .. ' must be a ' .. kind, 2)
+    end
+  end
+  for name in pairs(options) do
+    if name ~= 'cmd' and name ~= 'autostart' then
+      error('nowsync_client: unknown option ' .. name, 2)
+    end
+  end
+  connection.cmd = options.cmd or connection.cmd
+  if options.autostart ~= nil then
+    autostart = options.autostart
+  end
+end
+
+--- Called by plugin/nowsync_client.lua.
+function M.enable()
+  connection.handlers = require('nowsync_client.buffers').handlers
+  local group = vim.api.nvim_create_augroup('nowsync_client', {})
+  require('nowsync_client.buffers').setup(group)
+  local buffers = require('nowsync_client.buffers')
+  local messages = require('nowsync_client.messages')
+  connection.changed = function() vim.cmd.redrawstatus() end
+  local actions = {
+    refresh = buffers.refresh,
+    diff = function() buffers.request('field.diff', buffers.diff) end,
+    info = buffers.info,
+    start = connection.start,
+    stop = connection.stop,
+    status = function()
+      local s = connection.status
+      messages.info(vim.trim(table.concat({ s.state, s.protocol or '', s.root or '', s.reason or '', M.statusline() }, ' ')))
+    end,
+  }
+  local names = vim.tbl_keys(actions)
+  table.sort(names)
+  vim.api.nvim_create_user_command('NowSyncLocal', function(opts)
+    local action = actions[opts.args]
+    if action then return action() end
+    messages.warn('Choose ' .. table.concat(names, ', '))
+  end, { nargs = 1, complete = function(prefix)
+    return vim.tbl_filter(function(name) return vim.startswith(name, prefix) end, names)
+  end })
+  for _, name in ipairs(names) do
+    vim.keymap.set('n', '<Plug>(NowSyncLocal-' .. name .. ')', '<Cmd>NowSyncLocal ' .. name .. '<CR>')
+  end
+  local function start()
+    -- A plugin manager calls setup() right after loading the plugin.
+    vim.schedule(function()
+      if autostart then
+        connection.start()
+      end
+    end)
+  end
+  -- Scripts that use Neovim without a user interface get no service.
+  if #vim.api.nvim_list_uis() > 0 then
+    start()
+  else
+    vim.api.nvim_create_autocmd('UIEnter', { group = group, once = true, callback = start })
+  end
+  vim.api.nvim_create_autocmd('DirChanged', { group = group, callback = connection.moved })
+  vim.api.nvim_create_autocmd('VimLeavePre', { group = group, callback = connection.stop })
+end
+
+return M

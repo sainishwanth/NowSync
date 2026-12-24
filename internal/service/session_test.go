@@ -36,7 +36,7 @@ func exchange(t *testing.T, c net.Conn, q, method string) any {
 func client(t *testing.T, s *store.Store) net.Conn {
 	a, b := net.Pipe()
 	done := make(chan struct{})
-	go func() { session(t.Context(), a, s, time.Second); close(done) }()
+	go func() { session(t.Context(), a, newHub(s, Options{}), time.Second); close(done) }()
 	b.SetDeadline(time.Now().Add(3 * time.Second))
 	t.Cleanup(func() {
 		b.Close()
@@ -52,7 +52,7 @@ func client(t *testing.T, s *store.Store) net.Conn {
 func TestHello(t *testing.T) {
 	r := exchange(t, client(t, nil), hello, "session.hello").(*p.SessionHelloReply)
 	b, _ := json.Marshal(r.Result.Enabled)
-	if string(r.ID) != "0" || string(b) != `[{"name":"session.hello","version":1},{"name":"job.inspect","version":1},{"name":"events.resume","version":1}]` || len(r.Result.Disabled) != 1 {
+	if string(r.ID) != "0" || string(b) != `[{"name":"session.hello","version":1},{"name":"job.inspect","version":1},{"name":"events.resume","version":1},{"name":"edit.stage","version":1}]` || len(r.Result.Disabled) != 0 {
 		t.Fatal("capabilities")
 	}
 }
@@ -81,7 +81,7 @@ func TestRefusals(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":null,"method":"job.inspect"}`, "null", -32600},
 		{`{"jsonrpc":"2.0","id":3,"method":"missing","params":{}}`, "3", -32601},
 		{`{"jsonrpc":"2.0","id":4,"method":"job.inspect","params":{}}`, "4", -32602},
-		{`{"jsonrpc":"2.0","id":5,"method":"edit.review","params":{"jobId":"1"}}`, "5", -32001},
+		{`{"jsonrpc":"2.0","id":5,"method":"edit.review","params":{"jobId":"1"}}`, "5", -32002},
 	} {
 		r := exchange(t, c, tc.q, "job.inspect").(*p.Failure)
 		if string(r.ID) != tc.id || r.Error.Code != tc.code {

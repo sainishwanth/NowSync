@@ -36,11 +36,20 @@ jobs:
             echo "$unformatted"
             exit 1
           fi
+      - name: Build and smoke-test nowsync
+        shell: bash
+        run: |
+          go build -o nowsync.exe ./cmd/nowsync
+          ./nowsync.exe version
+          NOWSYNC_ROOT="$RUNNER_TEMP/nowsync-smoke" ./nowsync.exe status --json
       - run: go vet ./...
       - run: go test ./...
       - name: Test with the race detector
         if: runner.os == 'Linux'
         run: go test -race ./...
+      - name: Unsigned package
+        shell: bash
+        run: go run ./packaging && ls -l nowsync-*.zip
 
   browser:
     name: Browser extension
@@ -56,5 +65,22 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: clients/browser/package-lock.json
+      - run: npm ci
+      - run: npm test
+
+  vscode:
+    name: VS Code client
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: clients/vscode
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: clients/vscode/package-lock.json
       - run: npm ci
       - run: npm test

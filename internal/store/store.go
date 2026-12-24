@@ -16,6 +16,7 @@ type Store struct {
 	stageBoundary func(committed bool) // crash injection in tests
 	db            *sql.DB
 	limit         int64
+	path          string
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -41,7 +42,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db, limit: 64 << 20}, nil
+	return &Store{db: db, limit: 64 << 20, path: path}, nil
 }
 
 func preparePath(path string) error {

@@ -3,21 +3,73 @@ package protocol
 
 import "encoding/json"
 
+type Access = string
 type Boolean = bool
+type BrowserInfo struct {
+	ClientID  Key            `json:"clientId"`
+	Instances []InstanceInfo `json:"instances"`
+}
 type Capability struct {
 	Name    Key   `json:"name"`
 	Version Count `json:"version"`
 }
+type CaptureEntry struct {
+	ID          RecordID `json:"id"`
+	Revision    Revision `json:"revision"`
+	UpdateSetID RecordID `json:"updateSetId"`
+	UpdatedBy   Label    `json:"updatedBy"`
+	UpdatedOn   Stamp    `json:"updatedOn"`
+}
+type CaptureEvidence = string
+type Cause = string
 type Change struct {
 	Cursor Count `json:"cursor"`
 	JobID  Key   `json:"jobId"`
 	State  State `json:"state"`
 }
 type Code = int32
+type ConflictResolveMethod = string
+type ConflictResolveParams struct {
+	Keep           Keep     `json:"keep"`
+	Path           Path     `json:"path"`
+	RemoteRevision Revision `json:"remoteRevision"`
+}
+type ConflictResolveReply struct {
+	ID      ID                    `json:"id"`
+	JSONRPC RPC                   `json:"jsonrpc"`
+	Result  ConflictResolveResult `json:"result"`
+}
+type ConflictResolveRequest struct {
+	ID      *ID                   `json:"id,omitempty"`
+	JSONRPC RPC                   `json:"jsonrpc"`
+	Method  ConflictResolveMethod `json:"method"`
+	Params  ConflictResolveParams `json:"params"`
+}
+type ConflictResolveResult struct {
+	Handle   Key        `json:"handle"`
+	Path     Path       `json:"path"`
+	Revision Revision   `json:"revision"`
+	State    LocalState `json:"state"`
+}
 type Count = uint32
 type Disabled struct {
 	Name   Key    `json:"name"`
 	Reason Reason `json:"reason"`
+}
+type EditCancelMethod = string
+type EditCancelParams struct {
+	JobID Key `json:"jobId"`
+}
+type EditCancelReply struct {
+	ID      ID  `json:"id"`
+	JSONRPC RPC `json:"jsonrpc"`
+	Result  Job `json:"result"`
+}
+type EditCancelRequest struct {
+	ID      *ID              `json:"id,omitempty"`
+	JSONRPC RPC              `json:"jsonrpc"`
+	Method  EditCancelMethod `json:"method"`
+	Params  EditCancelParams `json:"params"`
 }
 type EditCommitMethod = string
 type EditCommitParams struct {
@@ -25,18 +77,15 @@ type EditCommitParams struct {
 	ReviewID Key `json:"reviewId"`
 }
 type EditCommitReply struct {
-	ID      ID               `json:"id"`
-	JSONRPC RPC              `json:"jsonrpc"`
-	Result  EditCommitResult `json:"result"`
+	ID      ID  `json:"id"`
+	JSONRPC RPC `json:"jsonrpc"`
+	Result  Job `json:"result"`
 }
 type EditCommitRequest struct {
 	ID      *ID              `json:"id,omitempty"`
 	JSONRPC RPC              `json:"jsonrpc"`
 	Method  EditCommitMethod `json:"method"`
 	Params  EditCommitParams `json:"params"`
-}
-type EditCommitResult struct {
-	Receipt Key `json:"receipt"`
 }
 type EditReviewMethod = string
 type EditReviewParams struct {
@@ -54,29 +103,32 @@ type EditReviewRequest struct {
 	Params  EditReviewParams `json:"params"`
 }
 type EditReviewResult struct {
-	Diff          Text  `json:"diff"`
-	ExpiresAt     Text  `json:"expiresAt"`
-	Preconditions []Key `json:"preconditions"`
-	Principal     Key   `json:"principal"`
-	ReviewID      Key   `json:"reviewId"`
-	Scope         Key   `json:"scope"`
-	UpdateSet     Key   `json:"updateSet"`
+	Base           Text       `json:"base"`
+	ExpiresAt      *Time      `json:"expiresAt,omitempty"`
+	Guard          Guard      `json:"guard"`
+	Job            Job        `json:"job"`
+	Local          Text       `json:"local"`
+	Preconditions  []Outcome  `json:"preconditions"`
+	Production     Boolean    `json:"production"`
+	Remote         Text       `json:"remote"`
+	RemoteRevision Revision   `json:"remoteRevision"`
+	ReviewID       *Key       `json:"reviewId,omitempty"`
+	Scope          *Scope     `json:"scope,omitempty"`
+	UpdateSet      *UpdateSet `json:"updateSet,omitempty"`
+	User           User       `json:"user"`
 }
 type EditStageMethod = string
 type EditStageParams struct {
-	Base           Key    `json:"base"`
-	BufferRevision *Count `json:"bufferRevision,omitempty"`
-	FileID         *Key   `json:"fileId,omitempty"`
-	Handle         Key    `json:"handle"`
-	Intent         Intent `json:"intent"`
-	LeaseEpoch     Count  `json:"leaseEpoch"`
-	OperationID    Key    `json:"operationId"`
-	Snapshot       Text   `json:"snapshot"`
+	Handle      *Key   `json:"handle,omitempty"`
+	Intent      Intent `json:"intent"`
+	OperationID Key    `json:"operationId"`
+	Path        *Path  `json:"path,omitempty"`
+	Text        *Text  `json:"text,omitempty"`
 }
 type EditStageReply struct {
-	ID      ID              `json:"id"`
-	JSONRPC RPC             `json:"jsonrpc"`
-	Result  EditStageResult `json:"result"`
+	ID      ID  `json:"id"`
+	JSONRPC RPC `json:"jsonrpc"`
+	Result  Job `json:"result"`
 }
 type EditStageRequest struct {
 	ID      *ID             `json:"id,omitempty"`
@@ -84,15 +136,47 @@ type EditStageRequest struct {
 	Method  EditStageMethod `json:"method"`
 	Params  EditStageParams `json:"params"`
 }
-type EditStageResult struct {
-	JobID Key `json:"jobId"`
-}
 type Editor = string
+type EditorChoice = string
+type EditorInfo struct {
+	Actions   []Key  `json:"actions"`
+	SessionID Key    `json:"sessionId"`
+	Surface   Editor `json:"surface"`
+	Workspace *Path  `json:"workspace,omitempty"`
+}
+type EditorOpenMethod = string
+type EditorOpenParams struct {
+	Field        Field    `json:"field"`
+	Handle       Key      `json:"handle"`
+	LocalChanges Boolean  `json:"localChanges"`
+	Name         Label    `json:"name"`
+	OpenID       Key      `json:"openId"`
+	Origin       Origin   `json:"origin"`
+	Path         Path     `json:"path"`
+	Production   Boolean  `json:"production"`
+	RecordID     RecordID `json:"recordId"`
+	Revision     Revision `json:"revision"`
+	Table        Table    `json:"table"`
+}
+type EditorOpenReply struct {
+	ID      ID               `json:"id"`
+	JSONRPC RPC              `json:"jsonrpc"`
+	Result  EditorOpenResult `json:"result"`
+}
+type EditorOpenRequest struct {
+	ID      *ID              `json:"id,omitempty"`
+	JSONRPC RPC              `json:"jsonrpc"`
+	Method  EditorOpenMethod `json:"method"`
+	Params  EditorOpenParams `json:"params"`
+}
+type EditorOpenResult struct {
+	Opened Boolean `json:"opened"`
+}
 type EditorRegisterMethod = string
 type EditorRegisterParams struct {
 	Actions   []Key  `json:"actions"`
 	Surface   Editor `json:"surface"`
-	Workspace Key    `json:"workspace"`
+	Workspace *Path  `json:"workspace,omitempty"`
 }
 type EditorRegisterReply struct {
 	ID      ID                   `json:"id"`
@@ -106,11 +190,31 @@ type EditorRegisterRequest struct {
 	Params  EditorRegisterParams `json:"params"`
 }
 type EditorRegisterResult struct {
-	Cursor    Count `json:"cursor"`
-	ExpiresAt Text  `json:"expiresAt"`
-	SessionID Key   `json:"sessionId"`
+	Cursor        Count `json:"cursor"`
+	SessionID     Key   `json:"sessionId"`
+	WorkspaceRoot Path  `json:"workspaceRoot"`
+}
+type EditorStateMethod = string
+type EditorStateParams struct {
+	Path Path `json:"path"`
+}
+type EditorStateReply struct {
+	ID      ID                `json:"id"`
+	JSONRPC RPC               `json:"jsonrpc"`
+	Result  EditorStateResult `json:"result"`
+}
+type EditorStateRequest struct {
+	ID      *ID               `json:"id,omitempty"`
+	JSONRPC RPC               `json:"jsonrpc"`
+	Method  EditorStateMethod `json:"method"`
+	Params  EditorStateParams `json:"params"`
+}
+type EditorStateResult struct {
+	Open    Boolean `json:"open"`
+	Unsaved Boolean `json:"unsaved"`
 }
 type ErrorData struct {
+	Access  *Access  `json:"access,omitempty"`
 	Outcome Outcome  `json:"outcome"`
 	Upgrade *Upgrade `json:"upgrade,omitempty"`
 }
@@ -146,13 +250,37 @@ type Fault struct {
 	Message Text      `json:"message"`
 }
 type Field = string
+type FieldDiffMethod = string
+type FieldDiffParams struct {
+	Path Path `json:"path"`
+}
+type FieldDiffReply struct {
+	ID      ID              `json:"id"`
+	JSONRPC RPC             `json:"jsonrpc"`
+	Result  FieldDiffResult `json:"result"`
+}
+type FieldDiffRequest struct {
+	ID      *ID             `json:"id,omitempty"`
+	JSONRPC RPC             `json:"jsonrpc"`
+	Method  FieldDiffMethod `json:"method"`
+	Params  FieldDiffParams `json:"params"`
+}
+type FieldDiffResult struct {
+	Base           Text     `json:"base"`
+	Handle         Key      `json:"handle"`
+	Local          Text     `json:"local"`
+	Path           Path     `json:"path"`
+	Remote         Text     `json:"remote"`
+	RemoteRevision Revision `json:"remoteRevision"`
+	Revision       Revision `json:"revision"`
+}
 type FieldOpenMethod = string
 type FieldOpenParams struct {
-	Connection      Key      `json:"connection"`
-	Field           Field    `json:"field"`
-	PreferredEditor Editor   `json:"preferredEditor"`
-	RecordID        RecordID `json:"recordId"`
-	Table           Table    `json:"table"`
+	Field           Field         `json:"field"`
+	Origin          Origin        `json:"origin"`
+	PreferredEditor *EditorChoice `json:"preferredEditor,omitempty"`
+	RecordID        RecordID      `json:"recordId"`
+	Table           Table         `json:"table"`
 }
 type FieldOpenReply struct {
 	ID      ID              `json:"id"`
@@ -166,12 +294,181 @@ type FieldOpenRequest struct {
 	Params  FieldOpenParams `json:"params"`
 }
 type FieldOpenResult struct {
-	Base      Key `json:"base"`
-	Handle    Key `json:"handle"`
-	OpenClaim Key `json:"openClaim"`
+	Cause          *Cause    `json:"cause,omitempty"`
+	Choices        []Editor  `json:"choices"`
+	Editor         *Editor   `json:"editor,omitempty"`
+	Handle         Key       `json:"handle"`
+	Path           Path      `json:"path"`
+	Production     Boolean   `json:"production"`
+	RemoteChanged  Boolean   `json:"remoteChanged"`
+	RemoteRevision Revision  `json:"remoteRevision"`
+	Revision       Revision  `json:"revision"`
+	Route          Route     `json:"route"`
+	State          FileState `json:"state"`
 }
+type FieldRefreshMethod = string
+type FieldRefreshParams struct {
+	Path Path `json:"path"`
+}
+type FieldRefreshReply struct {
+	ID      ID                 `json:"id"`
+	JSONRPC RPC                `json:"jsonrpc"`
+	Result  FieldRefreshResult `json:"result"`
+}
+type FieldRefreshRequest struct {
+	ID      *ID                `json:"id,omitempty"`
+	JSONRPC RPC                `json:"jsonrpc"`
+	Method  FieldRefreshMethod `json:"method"`
+	Params  FieldRefreshParams `json:"params"`
+}
+type FieldRefreshResult struct {
+	Cause          *Cause    `json:"cause,omitempty"`
+	Handle         Key       `json:"handle"`
+	Path           Path      `json:"path"`
+	RemoteChanged  Boolean   `json:"remoteChanged"`
+	RemoteRevision Revision  `json:"remoteRevision"`
+	Revision       Revision  `json:"revision"`
+	State          FileState `json:"state"`
+}
+type FieldValue struct {
+	Access Access `json:"access"`
+	Field  Field  `json:"field"`
+	Text   *Text  `json:"text,omitempty"`
+}
+type FileState = string
+type Guard = string
+type HistoryEntry struct {
+	ID       Key           `json:"id"`
+	JobID    *Key          `json:"jobId,omitempty"`
+	Revision Revision      `json:"revision"`
+	SavedAt  Time          `json:"savedAt"`
+	Source   HistorySource `json:"source"`
+}
+type HistoryListMethod = string
+type HistoryListParams struct {
+	Path Path `json:"path"`
+}
+type HistoryListReply struct {
+	ID      ID                `json:"id"`
+	JSONRPC RPC               `json:"jsonrpc"`
+	Result  HistoryListResult `json:"result"`
+}
+type HistoryListRequest struct {
+	ID      *ID               `json:"id,omitempty"`
+	JSONRPC RPC               `json:"jsonrpc"`
+	Method  HistoryListMethod `json:"method"`
+	Params  HistoryListParams `json:"params"`
+}
+type HistoryListResult struct {
+	Entries []HistoryEntry `json:"entries"`
+}
+type HistoryReadMethod = string
+type HistoryReadParams struct {
+	ID   Key  `json:"id"`
+	Path Path `json:"path"`
+}
+type HistoryReadReply struct {
+	ID      ID                `json:"id"`
+	JSONRPC RPC               `json:"jsonrpc"`
+	Result  HistoryReadResult `json:"result"`
+}
+type HistoryReadRequest struct {
+	ID      *ID               `json:"id,omitempty"`
+	JSONRPC RPC               `json:"jsonrpc"`
+	Method  HistoryReadMethod `json:"method"`
+	Params  HistoryReadParams `json:"params"`
+}
+type HistoryReadResult struct {
+	Text Text `json:"text"`
+}
+type HistorySource = string
 type ID = json.RawMessage
+type Instance struct {
+	Origin     Origin     `json:"origin"`
+	Production Boolean    `json:"production"`
+	Scope      *Scope     `json:"scope,omitempty"`
+	UpdateSet  *UpdateSet `json:"updateSet,omitempty"`
+	User       User       `json:"user"`
+}
+type InstanceInfo struct {
+	Instance Instance `json:"instance"`
+	Problem  *Outcome `json:"problem,omitempty"`
+}
 type Intent = string
+type Job struct {
+	BaseRevision Revision         `json:"baseRevision"`
+	Capture      *CaptureEvidence `json:"capture,omitempty"`
+	CreatedAt    Time             `json:"createdAt"`
+	Field        Field            `json:"field"`
+	JobID        Key              `json:"jobId"`
+	Name         *Label           `json:"name,omitempty"`
+	Origin       Origin           `json:"origin"`
+	Path         *Path            `json:"path,omitempty"`
+	Problems     []Outcome        `json:"problems"`
+	RecordID     RecordID         `json:"recordId"`
+	Revision     *Revision        `json:"revision,omitempty"`
+	Scope        *Scope           `json:"scope,omitempty"`
+	State        State            `json:"state"`
+	Table        Table            `json:"table"`
+	UpdateSet    *UpdateSet       `json:"updateSet,omitempty"`
+	UpdatedAt    Time             `json:"updatedAt"`
+	User         *User            `json:"user,omitempty"`
+	Value        *ValueEvidence   `json:"value,omitempty"`
+}
+type JobChangedMethod = string
+type JobChangedParams struct {
+	Cursor Count `json:"cursor"`
+	Job    Job   `json:"job"`
+}
+type JobChangedReply struct {
+	ID      ID               `json:"id"`
+	JSONRPC RPC              `json:"jsonrpc"`
+	Result  JobChangedResult `json:"result"`
+}
+type JobChangedRequest struct {
+	ID      *ID              `json:"id,omitempty"`
+	JSONRPC RPC              `json:"jsonrpc"`
+	Method  JobChangedMethod `json:"method"`
+	Params  JobChangedParams `json:"params"`
+}
+type JobChangedResult struct {
+}
+type JobDiscardMethod = string
+type JobDiscardParams struct {
+	JobID Key `json:"jobId"`
+}
+type JobDiscardReply struct {
+	ID      ID               `json:"id"`
+	JSONRPC RPC              `json:"jsonrpc"`
+	Result  JobDiscardResult `json:"result"`
+}
+type JobDiscardRequest struct {
+	ID      *ID              `json:"id,omitempty"`
+	JSONRPC RPC              `json:"jsonrpc"`
+	Method  JobDiscardMethod `json:"method"`
+	Params  JobDiscardParams `json:"params"`
+}
+type JobDiscardResult struct {
+	State State `json:"state"`
+}
+type JobExportMethod = string
+type JobExportParams struct {
+	JobID Key `json:"jobId"`
+}
+type JobExportReply struct {
+	ID      ID              `json:"id"`
+	JSONRPC RPC             `json:"jsonrpc"`
+	Result  JobExportResult `json:"result"`
+}
+type JobExportRequest struct {
+	ID      *ID             `json:"id,omitempty"`
+	JSONRPC RPC             `json:"jsonrpc"`
+	Method  JobExportMethod `json:"method"`
+	Params  JobExportParams `json:"params"`
+}
+type JobExportResult struct {
+	Text Text `json:"text"`
+}
 type JobInspectMethod = string
 type JobInspectParams struct {
 	JobID Key `json:"jobId"`
@@ -191,14 +488,31 @@ type JobInspectResult struct {
 	Evidence []Key `json:"evidence"`
 	State    State `json:"state"`
 }
+type JobListMethod = string
+type JobListParams struct {
+}
+type JobListReply struct {
+	ID      ID            `json:"id"`
+	JSONRPC RPC           `json:"jsonrpc"`
+	Result  JobListResult `json:"result"`
+}
+type JobListRequest struct {
+	ID      *ID           `json:"id,omitempty"`
+	JSONRPC RPC           `json:"jsonrpc"`
+	Method  JobListMethod `json:"method"`
+	Params  JobListParams `json:"params"`
+}
+type JobListResult struct {
+	Jobs []Job `json:"jobs"`
+}
 type JobReconcileMethod = string
 type JobReconcileParams struct {
 	JobID Key `json:"jobId"`
 }
 type JobReconcileReply struct {
-	ID      ID                 `json:"id"`
-	JSONRPC RPC                `json:"jsonrpc"`
-	Result  JobReconcileResult `json:"result"`
+	ID      ID  `json:"id"`
+	JSONRPC RPC `json:"jsonrpc"`
+	Result  Job `json:"result"`
 }
 type JobReconcileRequest struct {
 	ID      *ID                `json:"id,omitempty"`
@@ -206,18 +520,200 @@ type JobReconcileRequest struct {
 	Method  JobReconcileMethod `json:"method"`
 	Params  JobReconcileParams `json:"params"`
 }
-type JobReconcileResult struct {
-	Evidence []Key `json:"evidence"`
-	State    State `json:"state"`
-}
+type Keep = string
 type Key = string
 type Kind = string
+type Label = string
+type LocalState = string
 type Null = json.RawMessage
 type Origin = string
 type Outcome = string
+type Path = string
+type ProviderCaptureMethod = string
+type ProviderCaptureParams struct {
+	Origin      Origin   `json:"origin"`
+	RecordID    RecordID `json:"recordId"`
+	Table       Table    `json:"table"`
+	UpdateSetID RecordID `json:"updateSetId"`
+}
+type ProviderCaptureReply struct {
+	ID      ID                    `json:"id"`
+	JSONRPC RPC                   `json:"jsonrpc"`
+	Result  ProviderCaptureResult `json:"result"`
+}
+type ProviderCaptureRequest struct {
+	ID      *ID                   `json:"id,omitempty"`
+	JSONRPC RPC                   `json:"jsonrpc"`
+	Method  ProviderCaptureMethod `json:"method"`
+	Params  ProviderCaptureParams `json:"params"`
+}
+type ProviderCaptureResult struct {
+	Entries  []CaptureEntry `json:"entries"`
+	Origin   Origin         `json:"origin"`
+	RecordID RecordID       `json:"recordId"`
+	Table    Table          `json:"table"`
+}
+type ProviderIdentityMethod = string
+type ProviderIdentityParams struct {
+	Origin Origin `json:"origin"`
+}
+type ProviderIdentityReply struct {
+	ID      ID       `json:"id"`
+	JSONRPC RPC      `json:"jsonrpc"`
+	Result  Instance `json:"result"`
+}
+type ProviderIdentityRequest struct {
+	ID      *ID                    `json:"id,omitempty"`
+	JSONRPC RPC                    `json:"jsonrpc"`
+	Method  ProviderIdentityMethod `json:"method"`
+	Params  ProviderIdentityParams `json:"params"`
+}
+type ProviderReadMethod = string
+type ProviderReadParams struct {
+	Fields   []Field  `json:"fields"`
+	Origin   Origin   `json:"origin"`
+	RecordID RecordID `json:"recordId"`
+	Table    Table    `json:"table"`
+}
+type ProviderReadReply struct {
+	ID      ID                 `json:"id"`
+	JSONRPC RPC                `json:"jsonrpc"`
+	Result  ProviderReadResult `json:"result"`
+}
+type ProviderReadRequest struct {
+	ID      *ID                `json:"id,omitempty"`
+	JSONRPC RPC                `json:"jsonrpc"`
+	Method  ProviderReadMethod `json:"method"`
+	Params  ProviderReadParams `json:"params"`
+}
+type ProviderReadResult struct {
+	Fields    []FieldValue `json:"fields"`
+	Name      *Label       `json:"name,omitempty"`
+	Origin    Origin       `json:"origin"`
+	RecordID  RecordID     `json:"recordId"`
+	Revision  *Revision    `json:"revision,omitempty"`
+	Scope     *Scope       `json:"scope,omitempty"`
+	Table     Table        `json:"table"`
+	UpdatedBy *Label       `json:"updatedBy,omitempty"`
+	UpdatedOn *Stamp       `json:"updatedOn,omitempty"`
+	UserID    RecordID     `json:"userId"`
+}
+type ProviderRegisterMethod = string
+type ProviderRegisterReply struct {
+	ID      ID                     `json:"id"`
+	JSONRPC RPC                    `json:"jsonrpc"`
+	Result  ProviderRegisterResult `json:"result"`
+}
+type ProviderRegisterRequest struct {
+	ID      *ID                    `json:"id,omitempty"`
+	JSONRPC RPC                    `json:"jsonrpc"`
+	Method  ProviderRegisterMethod `json:"method"`
+	Params  Instance               `json:"params"`
+}
+type ProviderRegisterResult struct {
+	Connection Key `json:"connection"`
+}
+type ProviderUpdateMethod = string
+type ProviderUpdateParams struct {
+	Field       Field    `json:"field"`
+	OperationID Key      `json:"operationId"`
+	Origin      Origin   `json:"origin"`
+	RecordID    RecordID `json:"recordId"`
+	Revision    Revision `json:"revision"`
+	ScopeID     ScopeID  `json:"scopeId"`
+	Table       Table    `json:"table"`
+	Text        Text     `json:"text"`
+	UpdateSetID RecordID `json:"updateSetId"`
+	UserID      RecordID `json:"userId"`
+}
+type ProviderUpdateReply struct {
+	ID      ID                   `json:"id"`
+	JSONRPC RPC                  `json:"jsonrpc"`
+	Result  ProviderUpdateResult `json:"result"`
+}
+type ProviderUpdateRequest struct {
+	ID      *ID                  `json:"id,omitempty"`
+	JSONRPC RPC                  `json:"jsonrpc"`
+	Method  ProviderUpdateMethod `json:"method"`
+	Params  ProviderUpdateParams `json:"params"`
+}
+type ProviderUpdateResult struct {
+	Origin    Origin   `json:"origin"`
+	RecordID  RecordID `json:"recordId"`
+	Revision  Revision `json:"revision"`
+	Table     Table    `json:"table"`
+	UpdatedBy Label    `json:"updatedBy"`
+	UpdatedOn Stamp    `json:"updatedOn"`
+}
+type PushStatusMethod = string
+type PushStatusParams struct {
+	Origin Origin `json:"origin"`
+}
+type PushStatusReply struct {
+	ID      ID               `json:"id"`
+	JSONRPC RPC              `json:"jsonrpc"`
+	Result  PushStatusResult `json:"result"`
+}
+type PushStatusRequest struct {
+	ID      *ID              `json:"id,omitempty"`
+	JSONRPC RPC              `json:"jsonrpc"`
+	Method  PushStatusMethod `json:"method"`
+	Params  PushStatusParams `json:"params"`
+}
+type PushStatusResult struct {
+	DefaultSet Boolean `json:"defaultSet"`
+	Enabled    Boolean `json:"enabled"`
+	Guard      Guard   `json:"guard"`
+	Origin     Origin  `json:"origin"`
+}
 type RPC = string
 type Reason = string
 type RecordID = string
+type Revision = string
+type Route = string
+type Scope struct {
+	ID   ScopeID `json:"id"`
+	Name Label   `json:"name"`
+}
+type ScopeID = string
+type ServiceInspectMethod = string
+type ServiceInspectParams struct {
+}
+type ServiceInspectReply struct {
+	ID      ID                   `json:"id"`
+	JSONRPC RPC                  `json:"jsonrpc"`
+	Result  ServiceInspectResult `json:"result"`
+}
+type ServiceInspectRequest struct {
+	ID      *ID                  `json:"id,omitempty"`
+	JSONRPC RPC                  `json:"jsonrpc"`
+	Method  ServiceInspectMethod `json:"method"`
+	Params  ServiceInspectParams `json:"params"`
+}
+type ServiceInspectResult struct {
+	Browsers      []BrowserInfo `json:"browsers"`
+	Editors       []EditorInfo  `json:"editors"`
+	Pid           Count         `json:"pid"`
+	Version       Label         `json:"version"`
+	WorkspaceRoot *Path         `json:"workspaceRoot,omitempty"`
+}
+type ServiceStopMethod = string
+type ServiceStopParams struct {
+}
+type ServiceStopReply struct {
+	ID      ID                `json:"id"`
+	JSONRPC RPC               `json:"jsonrpc"`
+	Result  ServiceStopResult `json:"result"`
+}
+type ServiceStopRequest struct {
+	ID      *ID               `json:"id,omitempty"`
+	JSONRPC RPC               `json:"jsonrpc"`
+	Method  ServiceStopMethod `json:"method"`
+	Params  ServiceStopParams `json:"params"`
+}
+type ServiceStopResult struct {
+	Stopping Boolean `json:"stopping"`
+}
 type SessionDescribeMethod = string
 type SessionDescribeParams struct {
 	ClientID Key `json:"clientId"`
@@ -266,23 +762,83 @@ type SessionHelloResult struct {
 	Major    Count        `json:"major"`
 	Minor    Count        `json:"minor"`
 }
+type Stamp = string
 type State = string
 type Table = string
 type Text = string
+type Time = string
+type UpdateSet struct {
+	ID        RecordID `json:"id"`
+	IsDefault *Boolean `json:"isDefault,omitempty"`
+	Name      Label    `json:"name"`
+	State     Label    `json:"state"`
+}
 type Upgrade = string
+type User struct {
+	ID   RecordID `json:"id"`
+	Name Label    `json:"name"`
+}
+type ValueEvidence = string
+type WorkspaceResolveMethod = string
+type WorkspaceResolveParams struct {
+	Path Path `json:"path"`
+}
+type WorkspaceResolveReply struct {
+	ID      ID                     `json:"id"`
+	JSONRPC RPC                    `json:"jsonrpc"`
+	Result  WorkspaceResolveResult `json:"result"`
+}
+type WorkspaceResolveRequest struct {
+	ID      *ID                    `json:"id,omitempty"`
+	JSONRPC RPC                    `json:"jsonrpc"`
+	Method  WorkspaceResolveMethod `json:"method"`
+	Params  WorkspaceResolveParams `json:"params"`
+}
+type WorkspaceResolveResult struct {
+	Field    Field      `json:"field"`
+	Handle   Key        `json:"handle"`
+	Name     Label      `json:"name"`
+	Origin   Origin     `json:"origin"`
+	Path     Path       `json:"path"`
+	RecordID RecordID   `json:"recordId"`
+	Revision Revision   `json:"revision"`
+	State    LocalState `json:"state"`
+	Table    Table      `json:"table"`
+}
 
 var operations = map[string]struct {
 	name           string
 	request, reply func() any
 }{
-	"session.hello":    {"SessionHello", func() any { return new(SessionHelloRequest) }, func() any { return new(SessionHelloReply) }},
-	"session.describe": {"SessionDescribe", func() any { return new(SessionDescribeRequest) }, func() any { return new(SessionDescribeReply) }},
-	"editor.register":  {"EditorRegister", func() any { return new(EditorRegisterRequest) }, func() any { return new(EditorRegisterReply) }},
-	"field.open":       {"FieldOpen", func() any { return new(FieldOpenRequest) }, func() any { return new(FieldOpenReply) }},
-	"edit.stage":       {"EditStage", func() any { return new(EditStageRequest) }, func() any { return new(EditStageReply) }},
-	"edit.review":      {"EditReview", func() any { return new(EditReviewRequest) }, func() any { return new(EditReviewReply) }},
-	"edit.commit":      {"EditCommit", func() any { return new(EditCommitRequest) }, func() any { return new(EditCommitReply) }},
-	"job.inspect":      {"JobInspect", func() any { return new(JobInspectRequest) }, func() any { return new(JobInspectReply) }},
-	"job.reconcile":    {"JobReconcile", func() any { return new(JobReconcileRequest) }, func() any { return new(JobReconcileReply) }},
-	"events.resume":    {"EventsResume", func() any { return new(EventsResumeRequest) }, func() any { return new(EventsResumeReply) }},
+	"session.hello":     {"SessionHello", func() any { return new(SessionHelloRequest) }, func() any { return new(SessionHelloReply) }},
+	"session.describe":  {"SessionDescribe", func() any { return new(SessionDescribeRequest) }, func() any { return new(SessionDescribeReply) }},
+	"editor.register":   {"EditorRegister", func() any { return new(EditorRegisterRequest) }, func() any { return new(EditorRegisterReply) }},
+	"field.open":        {"FieldOpen", func() any { return new(FieldOpenRequest) }, func() any { return new(FieldOpenReply) }},
+	"edit.stage":        {"EditStage", func() any { return new(EditStageRequest) }, func() any { return new(EditStageReply) }},
+	"edit.review":       {"EditReview", func() any { return new(EditReviewRequest) }, func() any { return new(EditReviewReply) }},
+	"edit.commit":       {"EditCommit", func() any { return new(EditCommitRequest) }, func() any { return new(EditCommitReply) }},
+	"job.inspect":       {"JobInspect", func() any { return new(JobInspectRequest) }, func() any { return new(JobInspectReply) }},
+	"job.reconcile":     {"JobReconcile", func() any { return new(JobReconcileRequest) }, func() any { return new(JobReconcileReply) }},
+	"events.resume":     {"EventsResume", func() any { return new(EventsResumeRequest) }, func() any { return new(EventsResumeReply) }},
+	"provider.register": {"ProviderRegister", func() any { return new(ProviderRegisterRequest) }, func() any { return new(ProviderRegisterReply) }},
+	"provider.identity": {"ProviderIdentity", func() any { return new(ProviderIdentityRequest) }, func() any { return new(ProviderIdentityReply) }},
+	"provider.read":     {"ProviderRead", func() any { return new(ProviderReadRequest) }, func() any { return new(ProviderReadReply) }},
+	"provider.update":   {"ProviderUpdate", func() any { return new(ProviderUpdateRequest) }, func() any { return new(ProviderUpdateReply) }},
+	"provider.capture":  {"ProviderCapture", func() any { return new(ProviderCaptureRequest) }, func() any { return new(ProviderCaptureReply) }},
+	"editor.open":       {"EditorOpen", func() any { return new(EditorOpenRequest) }, func() any { return new(EditorOpenReply) }},
+	"editor.state":      {"EditorState", func() any { return new(EditorStateRequest) }, func() any { return new(EditorStateReply) }},
+	"field.refresh":     {"FieldRefresh", func() any { return new(FieldRefreshRequest) }, func() any { return new(FieldRefreshReply) }},
+	"field.diff":        {"FieldDiff", func() any { return new(FieldDiffRequest) }, func() any { return new(FieldDiffReply) }},
+	"workspace.resolve": {"WorkspaceResolve", func() any { return new(WorkspaceResolveRequest) }, func() any { return new(WorkspaceResolveReply) }},
+	"service.inspect":   {"ServiceInspect", func() any { return new(ServiceInspectRequest) }, func() any { return new(ServiceInspectReply) }},
+	"service.stop":      {"ServiceStop", func() any { return new(ServiceStopRequest) }, func() any { return new(ServiceStopReply) }},
+	"job.export":        {"JobExport", func() any { return new(JobExportRequest) }, func() any { return new(JobExportReply) }},
+	"job.discard":       {"JobDiscard", func() any { return new(JobDiscardRequest) }, func() any { return new(JobDiscardReply) }},
+	"edit.cancel":       {"EditCancel", func() any { return new(EditCancelRequest) }, func() any { return new(EditCancelReply) }},
+	"job.list":          {"JobList", func() any { return new(JobListRequest) }, func() any { return new(JobListReply) }},
+	"job.changed":       {"JobChanged", func() any { return new(JobChangedRequest) }, func() any { return new(JobChangedReply) }},
+	"push.status":       {"PushStatus", func() any { return new(PushStatusRequest) }, func() any { return new(PushStatusReply) }},
+	"conflict.resolve":  {"ConflictResolve", func() any { return new(ConflictResolveRequest) }, func() any { return new(ConflictResolveReply) }},
+	"history.list":      {"HistoryList", func() any { return new(HistoryListRequest) }, func() any { return new(HistoryListReply) }},
+	"history.read":      {"HistoryRead", func() any { return new(HistoryReadRequest) }, func() any { return new(HistoryReadReply) }},
 }

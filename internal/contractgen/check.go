@@ -26,7 +26,7 @@ func check(d v1.Document) error {
 		allowed := v1.Node{Type: n.Type}
 		switch n.Type {
 		case "object":
-			if n.Additional == nil || len(n.Properties) == 0 || n.Required == nil {
+			if n.Additional == nil || n.Properties == nil || n.Required == nil {
 				return bad
 			}
 			for _, k := range n.Required {

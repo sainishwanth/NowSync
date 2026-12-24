@@ -1,0 +1,156 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"strings"
+
+	"github.com/sainishwanth/NowSync/internal/domain"
+)
+
+// Projection maps one field to one workspace file. A disk rename and a commit
+// cannot be one step, so the text on its way to the file is recorded as Next
+// first and becomes the Base once the file is known to hold it.
+type Projection struct {
+	ID              int64
+	Target          domain.Target
+	Root, Path      string // Path is relative to Root, with forward slashes.
+	Name, Principal string
+	Settled         bool // false until the file has been written once
+	Base, Next      domain.Snapshot
+	Revision        string
+	NextRevision    string
+}
+
+var ErrTaken = errors.New("workspace path belongs to another field")
+
+const selectProjection = `SELECT id,origin,table_name,sys_id,field,root,path,name,principal,base IS NOT NULL,coalesce(base,x''),revision,next,next_revision FROM projections `
+
+func scanProjection(row *sql.Row) (Projection, error) {
+	var p Projection
+	var r domain.Record
+	var field string
+	var base, next []byte
+	err := row.Scan(&p.ID, &r.Origin, &r.Table, &r.SysID, &field, &p.Root, &p.Path, &p.Name, &p.Principal, &p.Settled, &base, &p.Revision, &next, &p.NextRevision)
+	if err != nil {
+		return Projection{}, err
+	}
+	p.Base, p.Next = domain.Freeze(base), domain.Freeze(next)
+	p.Target, err = domain.NewTarget(r.Origin, r.Table, r.SysID, field)
+	return p, err
+}
+
+func (s *Store) Projection(root string, t domain.Target) (Projection, error) {
+	r := t.QueueKey()
+	return scanProjection(s.db.QueryRow(selectProjection+"WHERE root=? AND origin=? AND table_name=? AND sys_id=? AND field=?", root, r.Origin, r.Table, r.SysID, t.Field()))
+}
+
+func (s *Store) ProjectionByID(id int64) (Projection, error) {
+	return scanProjection(s.db.QueryRow(selectProjection+"WHERE id=?", id))
+}
+
+// ProjectionAt ignores case: two files that differ only in case cannot coexist everywhere.
+func (s *Store) ProjectionAt(root, path string) (Projection, error) {
+	return scanProjection(s.db.QueryRow(selectProjection+"WHERE root=? AND folded=?", root, strings.ToLower(path)))
+}
+
+func (s *Store) Roots() ([]string, error) {
+	rows, err := s.db.Query("SELECT DISTINCT root FROM projections ORDER BY root")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var roots []string
+	for rows.Next() {
+		var root string
+		if err = rows.Scan(&root); err != nil {
+			return nil, err
+		}
+		roots = append(roots, root)
+	}
+	return roots, rows.Err()
+}
+
+// Reserve claims the path before anything is written to it.
+func (s *Store) Reserve(p Projection) (int64, error) {
+	r := p.Target.QueueKey()
+	var id int64
+	err := s.db.QueryRow(`INSERT INTO projections(origin,table_name,sys_id,field,root,path,folded,name,principal,next,next_revision)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`,
+		r.Origin, r.Table, r.SysID, p.Target.Field(), p.Root, p.Path, strings.ToLower(p.Path), p.Name, p.Principal, p.Next.Bytes(), p.NextRevision).Scan(&id)
+	if err == sql.ErrNoRows {
+		return 0, ErrTaken
+	}
+	return id, err
+}
+
+// Expect records the latest server text before the file is touched.
+func (s *Store) Expect(id int64, name, principal, revision string, text domain.Snapshot) error {
+	return s.one("UPDATE projections SET name=?,principal=?,next_revision=?,next=? WHERE id=?", name, principal, revision, text.Bytes(), id)
+}
+
+// Settle confirms that the file holds the expected text.
+func (s *Store) Settle(id int64) error {
+	return s.one("UPDATE projections SET base=next,revision=next_revision WHERE id=?", id)
+}
+
+func (s *Store) one(query string, args ...any) error {
+	result, err := s.db.Exec(query, args...)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return errors.Join(err, sql.ErrNoRows)
+	}
+	return nil
+}
+
+// PendingOpen waits for an editor that is still starting.
+type PendingOpen struct {
+	ID, Projection int64
+	Editor         string
+	Production     bool
+	Expires        int64 // Unix seconds
+}
+
+func (s *Store) QueueOpen(o PendingOpen) (int64, error) {
+	var id int64
+	err := s.db.QueryRow("INSERT OR REPLACE INTO opens(editor,projection_id,production,expires_at) VALUES(?,?,?,?) RETURNING id", o.Editor, o.Projection, o.Production, o.Expires).Scan(&id)
+	return id, err
+}
+
+func (s *Store) DropOpen(id int64) error {
+	_, err := s.db.Exec("DELETE FROM opens WHERE id=?", id)
+	return err
+}
+
+// ClaimOpens removes what it returns, so an open reaches one editor at most once.
+func (s *Store) ClaimOpens(editor string, now int64) ([]PendingOpen, error) {
+	var opens []PendingOpen
+	err := write(s.db, func(tx *sql.Tx) error {
+		if _, err := tx.Exec("DELETE FROM opens WHERE expires_at<=?", now); err != nil {
+			return err
+		}
+		rows, err := tx.Query("SELECT id,editor,projection_id,production,expires_at FROM opens WHERE editor=? ORDER BY id", editor)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var o PendingOpen
+			if err = rows.Scan(&o.ID, &o.Editor, &o.Projection, &o.Production, &o.Expires); err != nil {
+				return err
+			}
+			opens = append(opens, o)
+		}
+		if err = rows.Err(); err != nil {
+			return err
+		}
+		_, err = tx.Exec("DELETE FROM opens WHERE editor=?", editor)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return opens, nil
+}

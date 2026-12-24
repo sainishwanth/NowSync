@@ -6,6 +6,7 @@ import (
 )
 
 var states = map[domain.State]protocol.State{
+	domain.Saved:            "saved",
 	domain.Staged:           "staged",
 	domain.Checking:         "checking",
 	domain.AwaitingApproval: "awaiting_approval",
@@ -17,4 +18,5 @@ var states = map[domain.State]protocol.State{
 	domain.Conflict:         "conflict",
 	domain.Unknown:          "unknown",
 	domain.Rejected:         "rejected",
+	domain.Discarded:        "discarded",
 }
