@@ -16,7 +16,7 @@ other two systems have to be read from CI.
 |---|---|---|
 | Windows 11 x64, Ubuntu LTS x64, Arch family x64, macOS arm64 and Intel | Not proven | A clean installation of each, with the exact OS, browser, editor and build versions recorded |
 | Chrome stable with packaged VS Code and Neovim on every target | Not proven | The same machines. `TestEndToEnd` uses the real `nowsync` program, but a fake browser and a fake editor |
-| Clean install, uninstall, reinstallation | Partly | `scripts/qualify/windows.ps1` passed as a standard user in a clean Windows 11 x64 VM (26300.9457), including Edge registration, stop, repair and retained queue. No checksum files or second account in this run. Other systems pending. |
+| Clean install, uninstall, reinstallation | Partly | `scripts/qualify/windows.ps1` passed as a standard user in a clean Windows 11 x64 VM (26300.9457), including Edge registration, stop, repair and retained queue. Checksum files and a second account (folder and pipe refused) passed on 97ba2d2. Other systems pending. |
 | Upgrade with queued work | Partly | `TestKillDuringMigration` upgrades every earlier queue schema with a waiting edit, `TestUpgrade` checks the backup. An upgrade from a released package is not proven |
 | Crash recovery | Partly | Killed processes: see data fidelity. Power loss is not proven: it needs a machine that is really switched off |
 | Lock screen, suspend | Not proven | Real machines, with an open push during suspend |
@@ -83,7 +83,7 @@ other two systems have to be read from CI.
 | Concurrent edits | Automated | `TestChangedSinceReview/revision` before the update, `TestReadBack/concurrent_edit` after it. An edit between the last check and the update is found afterwards, not prevented: see [BROWSER_PROVIDER.md](BROWSER_PROVIDER.md) |
 | Partial batch failure | Partly | `TestPullNamesEveryFailure`, `TestScopeListProblems` for reads. There is no batch push |
 | No automatic replay | Automated | `TestLostAfterSave`, `TestKillAtEveryTransition`, and "a lost reply is not sent again" in the extension |
-| Independent proof for the shipped provider | Not proven | The checks above on an authorized development instance with throwaway records, confirmed in a second session |
+| Independent proof for the shipped provider | Partly | On 2026-12-26 build 97ba2d2 was checked in Brave on Linux against a personal developer instance, with one throwaway Script Include. Four pushes (two from the CLI, one each from Neovim 0.13.0 and VS Code 1.150.0) raised the record revision by one each and were captured in the update set, read back with separate REST calls. The Default set, an outdated extension and a changed record stopped the push. Not proven: a second session, an account without the admin role, another table than Script Include, and a lost reply |
 
 ## Performance
 
