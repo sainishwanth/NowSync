@@ -35,10 +35,10 @@ other two systems have to be read from CI.
 | Locked files | Automated | `TestLockedFile`, `TestLockedFirstWrite`, `TestStageLockedFile` with file permissions on Linux and macOS; `TestFileInUse` with an unshared handle on Windows. Delays by virus scanners are not proven |
 | Save As | Partly | `TestSaveAsIsAnotherFile` for the service, "local save and rename" for Neovim, "another file name is not the same record" for VS Code. Not proven in a running VS Code |
 | Kill before and after each state transition | Automated | `TestKillAtEveryTransition` kills a real process inside the transaction and after the commit. `TestKill` does it for staging and during the send |
-| Kill during recovery, cleanup and migration | Automated | `TestKillDuringRecovery`, `TestKillDuringClean`, `TestKillDuringMigration`. A kill while the backup before a migration is written is not proven; it can leave an incomplete backup file |
+| Kill during recovery, cleanup and migration | Automated | `TestKillDuringRecovery`, `TestKillDuringClean`, `TestKillDuringMigration`. `TestKillDuringBackup` kills the process with a truncated temporary copy before publication, then checks the next backup and queued text after restart |
 | Kill between file and queue | Automated | `TestCrash`, `TestCrashWhileReplacingAnEdit` (the process is simulated, the files and the queue are real) |
 | SQLite integrity | Automated | `integrity_check` and `foreign_key_check` after every kill above |
-| Every acknowledged text is recoverable | Partly | The tests above find it in the queue after every kill. `job.export` gives out only held and conflict jobs, so the text of a `rejected` job stays in the queue for 30 days but no command returns it |
+| Every acknowledged text is recoverable | Partly | The tests above find it in the queue after every kill. `TestCancelNeverEndsASentJob` exports a rejected edit through `job.export`. The 30-day cleanup still applies (`TestCleanedRejectedText`). `TestDeclinedPushEnds`, `TestDeclinedPushFoundInHistory` and `TestDeclinedPushKeepsTheOnlyCopy` check that cancellation of an unsent edit requires an exact copy on disk or in that field’s retained history to discard it |
 | A full or failing disk never acknowledges | Automated | `TestFull`, `TestFailedCommit`, `TestDispatchCommitFailure`, `TestQueueFailsAfterTheUpdate` |
 
 ## Multi-editor
@@ -68,8 +68,8 @@ other two systems have to be read from CI.
 | Blocked field | Automated | `TestCatalogRefusesOthers`, `TestKinds` |
 | Production target | Automated | `TestCatalogPushStaysOff`, `TestChangedSinceReview/production`. Whether a real production instance is recognised is not proven |
 | Redaction in diagnostics | Automated | `TestEndToEnd` (doctor and refresh), `TestRedactedStartupFailure`, `TestProviderRedaction` |
-| Redaction in backups | Not proven | Backups are full copies of the queue and contain script text, protected only by file permissions. Needs a decision: encrypt, or tell the user |
-| Redaction in exported traces | Not proven | There is no trace export yet |
+| Backup privacy | Partly | Backups contain script text. `TestStatusBackups` checks the warning and file name. `TestKillDuringBackup` checks Unix mode 0600. `TestUpgradeRetainsTwoBackups`, `TestFailedUpgradeKeepsEveryBackup` and `TestDamagedQueueKeepsEveryBackup` cover retention and failed checks. Windows ACL enforcement and access by a second account remain unproven |
+| Redaction in exported traces | Automated | `TestTraceRedaction` fills nested report and job strings with private markers and checks the exported counts. `TestDoctorTrace` checks JSON output on service failure and refusal to replace a file |
 
 ## Provider
 
@@ -93,6 +93,6 @@ other two systems have to be read from CI.
 | Queue depth | Partly | `TestLongQueue`: 3000 waiting edits are listed in one message with room for as many again. `TestLimit*`: at most 64 MiB of unfinished text. `TestResume`: at most 1024 events. `TestHistoryStaysBounded`: 50 versions per field. The number of jobs has no limit of its own; a list over 8 MiB is refused as `too_large` |
 | Large scope | Partly | `TestLargeScope`: 15000 fields, pages of at most 1000 records, one request at a time. `TestPullReadsFourAtATime`. The budget of 10000 files is not proven |
 | Bounded work per client | Automated | `TestBusy`, `TestCallLimit`, `TestLimits` |
-| 50 concurrent launches, 1000 duplicate events | Not proven | `TestBinary/twenty` starts 20 at once. The larger numbers have no test |
+| 50 concurrent launches, 1000 duplicate events | Partly | `TestFiftyLaunches` checks one queue owner, 49 lock refusals and 50 handshakes over in-memory connections. `TestDuplicateEvents` repeats one stage 1000 times and checks one notification and one outbox entry per transition. `TestBinary/fifty` still needs a passing run with real local IPC |
 | Upgrade tests cover one prior supported client | Partly | `TestMajorOnTheWire`, `TestNewerMinorHello`, `TestBinary/protocol-1.0`. A released older client is not proven, because none has been released |
 | No unresolved data loss, wrong target, credential disclosure or false success | Not proven | A review of open issues at release time |

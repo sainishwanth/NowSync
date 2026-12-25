@@ -1,0 +1,177 @@
+package service
+
+import (
+	"os"
+	"strconv"
+	"testing"
+
+	"github.com/sainishwanth/NowSync/internal/domain"
+	p "github.com/sainishwanth/NowSync/internal/protocol"
+)
+
+func cancelled(c *party, id string) p.Job {
+	c.t.Helper()
+	r, ok := c.ask("edit.cancel", `{"jobId":"`+id+`"}`).(*p.EditCancelReply)
+	if !ok {
+		c.t.Fatal("not cancelled")
+	}
+	return r.Result
+}
+
+func exported(c *party, id string) string {
+	c.t.Helper()
+	r, ok := c.ask("job.export", `{"jobId":"`+id+`"}`).(*p.JobExportReply)
+	if !ok {
+		c.t.Fatal("not exported")
+	}
+	return r.Result.Text
+}
+
+// A declined push ends, because the file still holds its exact text.
+func TestDeclinedPushEnds(t *testing.T) {
+	for _, after := range []string{"after\r\n", ""} {
+		h, s := hubFor(t), greeting("before")
+		_, c, r := push(t, h, s, after)
+		if j := cancelled(c, r.Job.JobID); j.State != "discarded" || s.sent() != 0 {
+			t.Fatal(j.State, s.sent())
+		}
+		if text(t, *r.Job.Path) != after {
+			t.Fatal("touched the file")
+		}
+		c.refused("edit.commit", commitParams(r), "wrong_state")
+		c.refused("edit.cancel", `{"jobId":"1"}`, "wrong_state")
+	}
+}
+
+// Without the exact text anywhere else, the job is the only copy.
+func TestDeclinedPushKeepsTheOnlyCopy(t *testing.T) {
+	for name, change := range map[string]func(path string) error{
+		"edited":        func(path string) error { return os.WriteFile(path, []byte("later"), 0600) },
+		"other newline": func(path string) error { return os.WriteFile(path, []byte("after\n"), 0600) },
+		"file is gone":  os.Remove,
+		"now a folder": func(path string) error {
+			if err := os.Remove(path); err != nil {
+				return err
+			}
+			return os.Mkdir(path, 0700)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, s := hubFor(t), greeting("before")
+			_, c, r := push(t, h, s, "after\r\n")
+			if err := change(*r.Job.Path); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				if j := cancelled(c, "1"); j.State != "held" {
+					t.Fatal(j.State)
+				}
+			}
+			if got := exported(c, "1"); got != "after\r\n" {
+				t.Fatal("wrong exported text")
+			}
+			c.refused("edit.commit", commitParams(r), "wrong_state")
+		})
+	}
+}
+
+// A missing file is not an empty text.
+func TestDeclinedEmptyTextWithoutFile(t *testing.T) {
+	h, s := hubFor(t), greeting("before")
+	_, c, r := push(t, h, s, "")
+	if err := os.Remove(*r.Job.Path); err != nil {
+		t.Fatal(err)
+	}
+	if j := cancelled(c, "1"); j.State != "held" {
+		t.Fatal(j.State)
+	}
+}
+
+func TestDeclinedPushFoundInHistory(t *testing.T) {
+	h, s := hubFor(t), greeting("before")
+	_, c, r := push(t, h, s, "after")
+	f, err := h.files.Resolve(*r.Job.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit(t, *r.Job.Path, "later")
+	// The history of another field does not count: nobody would look there.
+	if err = h.store.Remember(f.ID+1, 0, "local", "7", domain.Freeze([]byte("after"))); err != nil {
+		t.Fatal(err)
+	}
+	if j := cancelled(c, "1"); j.State != "held" {
+		t.Fatal(j.State)
+	}
+	if err = h.store.Remember(f.ID, 0, "local", "7", domain.Freeze([]byte("after"))); err != nil {
+		t.Fatal(err)
+	}
+	database(t, h, "UPDATE history SET saved=unixepoch('now','-91 days')")
+	if j := cancelled(c, "1"); j.State != "held" {
+		t.Fatal("counted a version that can no longer be read: ", j.State)
+	}
+	database(t, h, "UPDATE history SET saved=unixepoch()")
+	if j := cancelled(c, "1"); j.State != "discarded" {
+		t.Fatal(j.State)
+	}
+}
+
+func TestCancelUnsentStates(t *testing.T) {
+	for _, state := range []domain.State{domain.Staged, domain.Checking, domain.AwaitingApproval, domain.Ready, domain.Held, domain.Conflict} {
+		h, s := hubFor(t), greeting("before")
+		_, c, _ := push(t, h, s, "after")
+		database(t, h, "UPDATE jobs SET state="+strconv.Itoa(int(state)))
+		if j := cancelled(c, "1"); j.State != "discarded" {
+			t.Fatal(state, j.State)
+		}
+	}
+}
+
+// The file still holds the text here, but the instance has already seen it.
+func TestCancelNeverEndsASentJob(t *testing.T) {
+	for stored, state := range map[string]string{"theirs": "conflict", "before": "rejected"} {
+		h, s := hubFor(t), greeting("before")
+		b, c, r := push(t, h, s, "after")
+		b.on("provider.update", func(string) string {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.fields["script"] = stored; stored == "theirs" {
+				s.revision++
+			}
+			return `"result":{` + target + `,"revision":"8","updatedOn":"2026-01-01 00:00:00","updatedBy":"Dev"}`
+		})
+		if j := commit(c, r); j.State != state {
+			t.Fatal(j.State)
+		}
+		c.refused("edit.cancel", `{"jobId":"1"}`, "wrong_state")
+		if j, err := h.store.Job(1); err != nil || string(j.Update.Value.Bytes()) != "after" {
+			t.Fatal("lost the text of a sent job: ", err)
+		}
+		if state == "rejected" {
+			if exported(c, "1") != "after" {
+				t.Fatal("wrong rejected text")
+			}
+			if reply, ok := c.ask("job.discard", `{"jobId":"1"}`).(*p.JobDiscardReply); !ok || reply.Result.State != "discarded" {
+				t.Fatal("cannot discard rejected job")
+			}
+		}
+	}
+}
+
+func TestCancelUnsentConflictKeepsOnlyCopy(t *testing.T) {
+	h, s := hubFor(t), greeting("before")
+	_, c, r := push(t, h, s, "after")
+	edit(t, *r.Job.Path, "later")
+	database(t, h, "UPDATE jobs SET state="+strconv.Itoa(int(domain.Conflict)))
+	if j := cancelled(c, "1"); j.State != "held" || exported(c, "1") != "after" {
+		t.Fatal("only copy must be held", j.State)
+	}
+}
+
+func TestCancelWithoutProjection(t *testing.T) {
+	h, s := hubFor(t), greeting("before")
+	_, c, _ := push(t, h, s, "after")
+	database(t, h, "DELETE FROM projections")
+	if j := cancelled(c, "1"); j.State != "held" || exported(c, "1") != "after" {
+		t.Fatal("missing projection lost the only copy")
+	}
+}

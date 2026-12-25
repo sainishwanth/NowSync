@@ -208,3 +208,7 @@ func RequestError(b []byte) *Failure {
 	}
 	return reject(-32602, "invalid_params")
 }
+
+// KnownState and KnownOutcome keep unrecognised peer strings out of traces.
+func KnownState(s State) bool     { return slices.Contains(schema.Defs["State"].Enum, s) }
+func KnownOutcome(o Outcome) bool { return slices.Contains(schema.Defs["Outcome"].Enum, o) }

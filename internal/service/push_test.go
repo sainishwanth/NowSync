@@ -3,6 +3,7 @@ package service
 import (
 	"github.com/sainishwanth/NowSync/internal/config"
 	p "github.com/sainishwanth/NowSync/internal/protocol"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -140,7 +141,7 @@ func TestQueue(t *testing.T) {
 	c.ask("edit.cancel", `{"jobId":"1"}`)
 	e.request("job.changed")
 	jobs := c.ask("job.list", "{}").(*p.JobListReply).Result.Jobs
-	if len(jobs) != 1 || jobs[0].State != "held" {
+	if len(jobs) != 1 || jobs[0].State != "discarded" {
 		t.Fatal("cancel")
 	}
 }
@@ -181,5 +182,32 @@ func TestResolveReviewed(t *testing.T) {
 		if e != nil || f.Revision != "8" || keep == "local" && text(t, path) != "after" || keep == "remote" && text(t, path) != "changed" {
 			t.Fatal("resolution")
 		}
+	}
+}
+
+func TestDuplicateEvents(t *testing.T) {
+	h := hubFor(t)
+	f := pushBrowser(t, h).open("none")
+	e := connect(t, h, "neovim", "job.changed")
+	e.on("job.changed", silent)
+	e.register("neovim")
+	c := cliFor(t, h)
+	stage(c, f.Handle, "op")
+	e.request("job.changed")
+	for range 1000 {
+		if j := stage(c, f.Handle, "op"); j.JobID != "1" {
+			t.Fatal("duplicate job")
+		}
+		if len(e.seen) > 0 {
+			t.Fatal("duplicate job.changed")
+		}
+	}
+	cancelled(c, "1")
+	if !strings.Contains(e.request("job.changed"), `"discarded"`) {
+		t.Fatal("duplicate before cancellation")
+	}
+	page, err := h.store.Resume(0)
+	if err != nil || len(page.Events) != 2 {
+		t.Fatal("expected two transitions", err)
 	}
 }

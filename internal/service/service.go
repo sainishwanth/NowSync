@@ -63,7 +63,7 @@ func withOwner(path string, fn func(*store.Store) error) (result error) {
 	return fn(s)
 }
 
-const maxSessions = 32
+const maxSessions = 50
 
 func serve(ctx context.Context, l net.Listener, h *hub, timeout time.Duration) error {
 	ctx, cancel := context.WithCancel(ctx)

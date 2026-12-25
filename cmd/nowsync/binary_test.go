@@ -124,24 +124,37 @@ func TestBinary(t *testing.T) {
 			t.Fatal("duplicate daemon")
 		}
 	})
-	t.Run("twenty", func(t *testing.T) {
+	t.Run("fifty", func(t *testing.T) {
 		l := rootFor(t)
 		var wg sync.WaitGroup
 		gate := make(chan struct{})
-		for range 20 {
+		owners := make(chan int, 50)
+		for range 50 {
 			wg.Go(func() {
 				<-gate
 				out, e := command(bin, "status", "--start", "--json").CombinedOutput()
-				var s status
-				if e != nil || json.Unmarshal(out, &s) != nil || s.State != "running" || s.Queue != l.Queue {
-					t.Error(e, string(out))
+				var s struct {
+					State, Queue string
+					PID          int
 				}
+				if e != nil || json.Unmarshal(out, &s) != nil || s.State != "running" || s.Queue != l.Queue {
+					t.Error(e)
+					return
+				}
+				owners <- s.PID
 			})
 		}
 		close(gate)
 		wg.Wait()
-		if pid, _ := l.Owner(); pid <= 0 {
-			t.Fatal("missing owner")
+		close(owners)
+		pid, _ := l.Owner()
+		if pid <= 0 || len(owners) != 50 {
+			t.Fatal("expected 50 running replies", len(owners))
+		}
+		for got := range owners {
+			if got != pid {
+				t.Fatal("different service owners", got, pid)
+			}
 		}
 	})
 	t.Run("upgrade-and-crash", func(t *testing.T) {
