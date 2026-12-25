@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { greeting, launch, openRequest, origin, other, until } from './fake.mjs';
+import { greeting, launch, openRequest, origin, other, refuse, until } from './fake.mjs';
 
 const refreshed = (state, more = {}) => ({ handle: '1', path: greeting, revision: '8', remoteRevision: '8', state, remoteChanged: true, ...more });
 
@@ -9,6 +9,21 @@ test('an open request shows the file and names the instance', async t => {
   const reply = await w.service.ask('editor.open', openRequest());
   assert.deepEqual(reply.result, { opened: true });
   assert.equal(w.api.window.activeTextEditor.document.uri.path, greeting);
+  assert.equal(w.bar.text, 'NowSync: ' + origin);
+});
+
+test('Save As leaves the copy untracked and resolves Push only against the copy', async t => {
+  const w = await launch(t, { answers: { 'workspace.resolve': () => refuse('not_in_workspace') } });
+  await w.service.ask('editor.open', openRequest());
+  await w.open(other);
+  w.type(other, 'copy');
+  w.save(other);
+  assert.equal(w.bar.text, 'NowSync: connected');
+  await w.run('nowsync.push');
+  assert.deepEqual(w.service.calls('workspace.resolve'), [{ path: other }]);
+  assert.equal(w.service.calls('edit.stage').length, 0);
+  assert.match(w.said('error')[0], /does not belong/);
+  await w.open(greeting);
   assert.equal(w.bar.text, 'NowSync: ' + origin);
 });
 
@@ -53,6 +68,24 @@ test('the service is told about unsaved text', async t => {
   assert.deepEqual((await w.service.ask('editor.state', { path: greeting })).result, { open: true, unsaved: true });
 });
 
+test('two windows report independent dirty state and reopening keeps the edit', async t => {
+  const first = await launch(t);
+  const second = await launch(t);
+  const request = () => first.service.ask('editor.open', openRequest());
+  await request();
+  assert.equal(first.tabs.length, 1);
+  assert.equal(second.tabs.length, 0);
+  await second.open(greeting);
+  first.type(greeting, 'unsaved');
+  for (const w of [second, first]) {
+    const reply = await w.service.ask('editor.state', { path: greeting });
+    assert.deepEqual(reply.result, { open: true, unsaved: w === first });
+  }
+  await request();
+  const doc = first.api.window.activeTextEditor.document;
+  assert.ok(doc.isDirty && doc.getText() === 'unsaved');
+});
+
 test('reconnect replaces the process and registers again', async t => {
   const w = await launch(t);
   const first = w.service;
@@ -92,7 +125,8 @@ test('a program that cannot start is named once', async t => {
 
 test('an untrusted workspace starts nothing', async t => {
   const w = await launch(t, { trusted: false });
-  assert.equal(w.spawned.length, 0);
+  const { checkInactive } = await import('./editor/untrusted.js');
+  await checkInactive(w.api, () => w.spawned.length);
   assert.equal(w.commands.size, 0);
 });
 

@@ -72,12 +72,14 @@ The review ends when the connection changes, and expires after five minutes. The
 
 `npm test` runs the extension against a small stand-in for the `vscode` module and for the service. Every message is checked against `contracts/v1/schema.json`.
 
-`npm run test:editor` packages the extension and installs it into two temporary VS Code profiles.
+`npm run test:editor` packages the extension and installs it into four temporary VS Code profiles.
 It exercises the installed VSIX in trusted and restricted workspaces, including the sidebar,
-review picker and diff tabs. It builds the repository's Go program offline and connects a fake
+Save As, review picker and diff tabs. Two profiles open the same folder against one service to
+check routing and preservation of unsaved edits. It builds the repository's Go program offline and connects a fake
 browser through native messaging. No signed-in browser or running service is needed.
 
 Use Node 24.5 or newer, the repository's Go toolchain and a populated Go module cache.
-The first run downloads the minimum version in `engines.vscode` into `.vscode-test/`. Later runs use that copy.
+For an offline run, set `NOWSYNC_TEST_CODE` to the absolute path of the VS Code 1.150.0 desktop
+executable (on Linux, the actual Electron binary, not the CLI script). Otherwise the first run downloads the minimum version in `engines.vscode` into `.vscode-test/`. Later runs use that copy.
 On headless Linux use `xvfb-run -a npm run test:editor`. The test environment must permit local
 IPC and a loopback connection to the temporary editor's DevTools port.

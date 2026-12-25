@@ -33,7 +33,7 @@ other two systems have to be read from CI.
 | Long paths | Automated | `TestLongPath` (over 400 characters). Whether each editor opens such a path is not proven |
 | Reserved Windows names | Automated | `TestSafeNames`, `TestReservedNames` |
 | Locked files | Automated | `TestLockedFile`, `TestLockedFirstWrite`, `TestStageLockedFile` with file permissions on Linux and macOS; `TestFileInUse` with an unshared handle on Windows. Delays by virus scanners are not proven |
-| Save As | Partly | `TestSaveAsIsAnotherFile` for the service, "local save and rename" for Neovim, "another file name is not the same record" for VS Code. Not proven in a running VS Code |
+| Save As | Partly | `TestSaveAsIsAnotherFile` for the service, "local save and rename" for Neovim, VS Code headless tests for copy identity and Push. `tests/editor/trusted.js` exercises Save As, record lookup and Push refusal in a real VS Code on Linux. Other systems need a CI run |
 | Kill before and after each state transition | Automated | `TestKillAtEveryTransition` kills a real process inside the transaction and after the commit. `TestKill` does it for staging and during the send |
 | Kill during recovery, cleanup and migration | Automated | `TestKillDuringRecovery`, `TestKillDuringClean`, `TestKillDuringMigration`. `TestKillDuringBackup` kills the process with a truncated temporary copy before publication, then checks the next backup and queued text after restart |
 | Kill between file and queue | Automated | `TestCrash`, `TestCrashWhileReplacingAnEdit` (the process is simulated, the files and the queue are real) |
@@ -49,7 +49,7 @@ other two systems have to be read from CI.
 | Both clients on the same base | Automated | `TestTwoEditorsOneBase`. Two real editors on one file are not proven |
 | Delayed responses | Automated | `TestDeadlineAndLateReply`, `TestRefresh` (an editor that does not answer) |
 | Duplicate and reordered messages | Automated | `TestReorderedReads`, `TestDuplicateAndReorderedReplies` (replies that nobody waits for), `TestStage` and `TestStageDisk` (repeated submission) |
-| Multiple windows | Partly | `TestNearestEditor`. Not proven with real windows |
+| Multiple windows | Partly | `TestNearestEditor` and headless VS Code tests for independent dirty state. `tests/editor/pair.js` checks single-window delivery, refresh from the clean window and a second browser open with an unsaved edit, in two real windows on Linux. Other systems need a CI run |
 | Launch while offline | Partly | `TestLaunch`, `TestLaunchedEditor`, `TestPendingOpenExpires`, `TestRestartBeforeClaim`. Not proven with a packaged editor |
 | One action yields at most one dispatch | Automated | `TestCommitTwice`, `TestLostAfterSave`, `TestKillAtEveryTransition`, `TestUnknownBlocksTheRecord` |
 | Never discard either version | Automated | `TestTwoEditorsOneBase`, `TestReadBack`, `TestResolveReviewed`, `TestLocalChanges` |
@@ -61,7 +61,7 @@ other two systems have to be read from CI.
 | Second OS account denied | Partly | `TestPrivateEndpoint` and `TestPeer` check the folder mode and the comparison of user IDs. A connection from a real second account is not proven on any system |
 | Unknown extension | Partly | `TestAllows`, `TestHostRefusesStrangers`. Not proven with an extension in Chrome |
 | Remote pipe client | Not proven | A second Windows machine that tries to open the pipe |
-| Untrusted workspace | Partly | "a workspace cannot choose the program". The check that keeps VS Code off in an untrusted folder has no test |
+| Untrusted workspace | Partly | `tests/extension.test.mjs` checks the VS Code activation guard, process starts and commands headlessly. `tests/editor/untrusted.js` checks the installed VSIX in Restricted Mode and directly exercises activation in that workspace; it passed on Linux. Other systems need a CI run |
 | Expired principal | Automated | `TestChangedSinceReview` (user, signed out), `TestTwoBrowsers`. Not proven with a session that really expires |
 | Wrong origin | Automated | `TestUntrustedReplies`, `TestOtherOrigin`, `TestUnavailableField` |
 | Stale review | Automated | `TestStaleReview`, `TestExpiredReview`, `TestChangedSinceReview` |

@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
 const { readFileSync } = require('node:fs');
-const { relative } = require('node:path');
+const { basename, dirname, join, relative } = require('node:path');
 const { promisify } = require('node:util');
 const vscode = require('vscode');
 const { Browser, extensionId, origin } = require('./browser.js');
@@ -190,6 +190,42 @@ exports.tests = {
     await run('push');
     await note('no changes to push');
     assert.equal(sent().length, 1);
+  },
+
+  async 'Save As creates an untracked copy that cannot be pushed'() {
+    const { doc, path, record } = await open('Original', 'old');
+    await status(origin);
+    const copy = join(dirname(path), 'Copy.script.js');
+    const jobs = await nowsync('jobs', '--json');
+    const updates = browser.calls('provider.update').length;
+    await type(doc, 'copy ');
+    const saving = vscode.commands.executeCommand('workbench.action.files.saveAs');
+    // The simple file dialog is a QuickInput. Keep its platform-specific directory.
+    await until('Save As filename', () => screen.page(filename => {
+      const input = document.activeElement;
+      if (!(input instanceof HTMLInputElement) || !input.closest('.quick-input-widget') ||
+          !input.value.endsWith(filename)) return false;
+      input.setSelectionRange(input.value.length - filename.length, input.value.length);
+      return true;
+    }, basename(path)));
+    await screen.send('Input.insertText', { text: 'Copy.script.js' });
+    await screen.press('Enter', 13);
+    await saving;
+    await until('saved copy', () => active() && relative(active().uri.fsPath, copy) === '' && !active().isDirty);
+    assert.ok(readFileSync(copy, 'utf8') === 'copy old');
+    assert.ok(readFileSync(path, 'utf8') === 'old');
+    await status('connected');
+    for (const command of ['info', 'push']) {
+      await vscode.commands.executeCommand('notifications.clearAll');
+      await until('cleared notifications', async () => !(await screen.notes()).length);
+      await run(command);
+      await note('does not belong to a ServiceNow record');
+    }
+    assert.ok(await nowsync('jobs', '--json') === jobs);
+    assert.equal(browser.calls('provider.update').length, updates);
+    assert.ok(record.text === 'old');
+    await vscode.window.showTextDocument(vscode.Uri.file(path));
+    await status(origin);
   },
 
   async 'Save All sends nothing'() {
