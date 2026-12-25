@@ -17,8 +17,23 @@ import (
 	p "github.com/sainishwanth/NowSync/internal/protocol"
 )
 
-// version is set by release builds with -ldflags "-X main.version=1.2.3".
-var version = "dev"
+// Release builds set both: packaging takes the version from packaging/VERSION
+// and passes -ldflags "-X main.version=1.2.3 -X main.commit=...".
+var (
+	version = "dev"
+	commit  string
+)
+
+// named is the version for people, with the commit of a release build and other details.
+func named(details ...string) string {
+	if commit != "" {
+		details = append([]string{"commit " + commit}, details...)
+	}
+	if len(details) == 0 {
+		return "nowsync " + version
+	}
+	return "nowsync " + version + " (" + strings.Join(details, ", ") + ")"
+}
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "daemon" {
@@ -314,7 +329,11 @@ func run(args []string, out, stderr io.Writer) int {
 	protocol := fmt.Sprintf("%d.%d", client.Major, client.Minor)
 	switch o.name {
 	case "version":
-		return a.print(map[string]string{"version": version, "protocol": protocol}, "nowsync "+version+" (protocol "+protocol+")")
+		answer := map[string]string{"version": version, "protocol": protocol}
+		if commit != "" {
+			answer["commit"] = commit
+		}
+		return a.print(answer, named("protocol "+protocol))
 	case "help":
 		return a.print(map[string]string{"usage": usage}, usage)
 	}

@@ -32,18 +32,20 @@ type Change struct {
 	State    string `json:"state"`
 	Version  string `json:"version"`
 	Previous string `json:"previous,omitempty"`
+	Newer    string `json:"newer,omitempty"` // the version that an older one replaced
 }
 
 type Folder struct {
-	Dir    string
-	report func(file string) (string, error)
-	rename func(from, to string) error
-	remove func(file string) error
+	Dir      string
+	report   func(file string) (build, error)
+	rename   func(from, to string) error
+	remove   func(file string) error
+	computer string // system/processor, also when it runs a program for another one
 }
 
 // New uses the program folder of this user, or a folder below NOWSYNC_ROOT when that is set.
 func New() (*Folder, error) {
-	f := &Folder{report: report, rename: os.Rename, remove: os.Remove}
+	f := &Folder{report: report, rename: os.Rename, remove: os.Remove, computer: computer()}
 	if root := os.Getenv("NOWSYNC_ROOT"); root != "" {
 		f.Dir = filepath.Join(root, "program")
 		return f, nil
@@ -67,19 +69,17 @@ func New() (*Folder, error) {
 }
 
 // report asks a program for its version. A virus scanner can delay a new program.
-func report(file string) (string, error) {
+func report(file string) (build, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, file, "version", "--json")
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
-	var answer struct {
-		Version string `json:"version"`
-	}
+	var answer build
 	if err == nil {
 		err = json.Unmarshal(out, &answer)
 	}
-	return answer.Version, err
+	return answer, err
 }
 
 func executable(name string) string {
@@ -96,6 +96,7 @@ func (f *Folder) Previous() string { return filepath.Join(f.Dir, executable("now
 // build identifies a program that was put here.
 type build struct {
 	Version string `json:"version"`
+	Commit  string `json:"commit,omitempty"`
 	SHA256  string `json:"sha256"`
 }
 
@@ -131,9 +132,12 @@ func (f *Folder) save(r record) error {
 // Install puts a copy of source here. It calls stop when the new program is
 // ready, before it takes the place of the old one.
 func (f *Folder) Install(source, version string, stop func() error) (Change, error) {
+	if err := f.suits(source); err != nil {
+		return Change{}, err
+	}
 	r := f.load()
 	if r.Program.is(source) && f.intact(r) {
-		return Change{Unchanged, r.Program.Version, r.Previous.Version}, nil
+		return Change{State: Unchanged, Version: r.Program.Version, Previous: r.Previous.Version}, nil
 	}
 	c, err := f.put(source, version, r, stop)
 	c.State = Installed
@@ -193,9 +197,12 @@ func (f *Folder) moveAway(file string) string {
 
 // Repair puts a copy of source here only when the program is missing or damaged.
 func (f *Folder) Repair(source, version string, stop func() error) (Change, error) {
+	if err := f.suits(source); err != nil {
+		return Change{}, err
+	}
 	r := f.load()
 	if f.intact(r) {
-		return Change{Unchanged, r.Program.Version, r.Previous.Version}, nil
+		return Change{State: Unchanged, Version: r.Program.Version, Previous: r.Previous.Version}, nil
 	}
 	if a, err := os.Stat(source); err == nil {
 		if b, err := os.Stat(f.Program()); err == nil && os.SameFile(a, b) {
@@ -213,6 +220,9 @@ func (f *Folder) Rollback(stop func() error) (Change, error) {
 	if !r.Previous.is(f.Previous()) {
 		return Change{}, errors.New("there is no unchanged earlier program in " + f.Dir)
 	}
+	if err := f.suits(f.Previous()); err != nil {
+		return Change{}, err
+	}
 	c, err := f.put(f.Previous(), r.Previous.Version, r, stop)
 	c.State = RolledBack
 	return c, err
@@ -222,8 +232,8 @@ func (f *Folder) intact(r record) bool {
 	if !r.Program.is(f.Program()) {
 		return false
 	}
-	version, err := f.report(f.Program())
-	return err == nil && version == r.Program.Version
+	reported, err := f.report(f.Program())
+	return err == nil && reported.Version == r.Program.Version
 }
 
 // put replaces the program and keeps the old one as the previous program.
@@ -234,6 +244,7 @@ func (f *Folder) put(source, version string, r record, stop func() error) (Chang
 	}
 	defer f.remove(next)
 	var backup, old string
+	var reported build
 	if _, err = os.Lstat(f.Program()); err == nil {
 		if backup, old, err = f.stage(f.Program()); err != nil {
 			return Change{}, err
@@ -242,7 +253,7 @@ func (f *Folder) put(source, version string, r record, stop func() error) (Chang
 	if err = stop(); err == nil {
 		if f.replace(next, f.Program()) != nil {
 			err = errors.New("cannot replace " + f.Program())
-		} else if reported, e := f.report(f.Program()); e != nil || reported != version {
+		} else if reported, err = f.report(f.Program()); err != nil || reported.Version != version {
 			return Change{}, f.takeBack(backup)
 		}
 	}
@@ -259,9 +270,10 @@ func (f *Folder) put(source, version string, r record, stop func() error) (Chang
 			kept = errors.New("nowsync was updated, but the program before it could not be kept")
 		}
 	}
-	r.Program = build{version, sum}
+	replaced := newer(r.Program.Version, version)
+	r.Program = build{version, reported.Commit, sum}
 	f.clear()
-	return Change{Version: version, Previous: r.Previous.Version}, errors.Join(f.save(r), kept)
+	return Change{Version: version, Previous: r.Previous.Version, Newer: replaced}, errors.Join(f.save(r), kept)
 }
 
 func (f *Folder) takeBack(backup string) error {

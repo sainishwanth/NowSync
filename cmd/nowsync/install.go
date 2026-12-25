@@ -182,6 +182,9 @@ func pathAdvice(f *install.Folder) string {
 func (r installReport) text() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "nowsync %s: %s\nProgram: %s", r.Version, r.State, r.Program)
+	if r.Newer != "" {
+		fmt.Fprintf(&b, "\nThis version is older than %s, which it replaced. An older nowsync may be unable to open the database; check with nowsync doctor", r.Newer)
+	}
 	if r.Previous != "" {
 		fmt.Fprintf(&b, "\nPrevious version: %s (nowsync install --rollback)", r.Previous)
 	}
