@@ -3,7 +3,10 @@
 import assert from 'node:assert/strict';
 import childProcess from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import Module, { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { validReply, validRequest } from '../../browser/tests/contract.mjs';
 
 const require = createRequire(import.meta.url);
@@ -116,7 +119,13 @@ Module._load = function (request, ...rest) {
 };
 const realSpawn = childProcess.spawn;
 
-export async function launch(t, { answers = {}, files = {}, folders = {}, trusted = true, setting = {}, connect = true } = {}) {
+// The only program in PATH. It is looked up, but a Service runs in its place.
+const bin = mkdtempSync(join(tmpdir(), 'ns-'));
+export const installed = join(bin, process.platform === 'win32' ? 'nowsync.exe' : 'nowsync');
+writeFileSync(installed, '', { mode: 0o755 });
+process.on('exit', () => rmSync(bin, { recursive: true, force: true }));
+
+export async function launch(t, { answers = {}, files = {}, folders = {}, trusted = true, setting = {}, connect = true, path = bin } = {}) {
   const services = [];
   const world = {
     // What is on disk. A document keeps its own text until it is reverted.
@@ -249,6 +258,8 @@ export async function launch(t, { answers = {}, files = {}, folders = {}, truste
   });
 
   current = world;
+  const realPath = process.env.PATH;
+  process.env.PATH = path;
   childProcess.spawn = (program, args, options) => {
     world.spawned.push({ program, args, options });
     const service = new Service(world.answers);
@@ -262,6 +273,7 @@ export async function launch(t, { answers = {}, files = {}, folders = {}, truste
     extension.deactivate();
     for (const item of context.subscriptions) item.dispose();
     childProcess.spawn = realSpawn;
+    process.env.PATH = realPath;
     for (const service of services) assert.equal(service.invalid, undefined, 'a message did not match the contract');
   });
   extension.activate(context);

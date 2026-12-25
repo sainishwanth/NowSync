@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { randomUUID } from 'crypto';
 import { offerResolve } from './conflict';
 import type { Job, Resolved, Review } from './contract';
-import { explain, outcomeOf, plain, receipt, unknown, type Message } from './messages';
+import { explain, hiddenChanges, outcomeOf, plain, receipt, unknown, type Message } from './messages';
 import { activeFile, busy, say, wait, type Session } from './session';
 
 const nothing = 'Nothing was sent.';
@@ -101,6 +101,7 @@ async function confirmed(review: Review): Promise<boolean> {
     `Scope: ${review.scope?.name ?? 'unknown'}`,
     `Update set: ${updateSet ? `${updateSet.name} (${updateSet.state})` : 'unknown'}`,
     `Revision: ${review.remoteRevision}`,
+    ...hiddenChanges(review.remote, review.local),
   ].map(label => ({ label }));
   for (;;) {
     const chosen = await vscode.window.showQuickPick([...details, go, stop], {

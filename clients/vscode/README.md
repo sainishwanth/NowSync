@@ -8,7 +8,9 @@ Needs VS Code 1.150 or newer.
 
 Build this folder (`npm ci && npm run package`) and install the `.vsix`, or run the extension from this checkout. The program it talks to is the `nowsync` command from the repository root.
 
-Set **NowSync: Binary** (`nowsync.binary`) to that program. The setting is for this computer. A workspace cannot change it. The extension does not run in an untrusted workspace.
+Set **NowSync: Binary** (`nowsync.binary`) to the full path of that program. The setting is for this computer. A workspace cannot change it. The extension does not run in an untrusted workspace.
+
+A name without a folder, such as the default `nowsync`, is looked up in the absolute folders of PATH only, never in the current or the workspace folder. If it is not there, a message says so and offers the setting.
 
 ## Commands
 
@@ -35,7 +37,7 @@ The status bar shows the connection, the instance, when the file differs from wh
 Push is off for an instance until you turn it on with `nowsync push enable <origin>`, which explains its limit: an edit made on the instance at the same moment can still be overwritten. Production is read-only.
 
 1. Save the file. Unsaved text is refused.
-2. Run **NowSync: Push saved file…**. The changes open as a diff, with a list of the instance, record, user, scope, update set and revision.
+2. Run **NowSync: Push saved file…**. The changes open as a diff, with a list of the instance, record, user, scope, update set and revision. The list also names what a diff can hide: different line endings (`LF`, `CRLF` or `mixed CRLF and LF`), an added or removed final newline (`[noeol]` means there is none), and a whitespace-only change.
 3. Choose **Push to …** in that list. Escape or **Cancel** cancels the review, and nothing is sent.
 
 The review ends when the connection changes, and expires after five minutes. The confirmed text is sent once and never repeated.
@@ -61,7 +63,8 @@ The review ends when the connection changes, and expires after five minutes. The
 ## Limits
 
 - One `nowsync connect` process per window.
-- A dirty document is not reloaded.
+- A dirty document is not reloaded. A file opened through a link counts as the file behind it. While the real path of an unsaved document cannot be read, its text counts as unsaved for every file, so a refresh leaves files as they are.
+- Commands work through a linked folder. A link to the file itself is refused by the service: open the file in the NowSync folder instead.
 - Save As drops the record identity, because the new path is not the projected file.
 - Line-ending settings are left as you set them. If a save changes the bytes because of those settings, the status bar still says the file differs.
 - The status bar knows a file once NowSync has opened it in this window. A file opened from the sidebar can be pushed, compared and resolved, but its status is not shown.

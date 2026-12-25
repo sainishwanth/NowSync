@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { greeting, launch, openRequest, origin, other, refuse, until } from './fake.mjs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { greeting, installed, launch, openRequest, origin, other, refuse, until } from './fake.mjs';
 
 const refreshed = (state, more = {}) => ({ handle: '1', path: greeting, revision: '8', remoteRevision: '8', state, remoteChanged: true, ...more });
 
@@ -68,6 +71,86 @@ test('the service is told about unsaved text', async t => {
   assert.deepEqual((await w.service.ask('editor.state', { path: greeting })).result, { open: true, unsaved: true });
 });
 
+// A real folder with one file, and the same file behind a linked folder and a linked file.
+function linked(t) {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'ns-')));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const at = { real: join(base, 'ws', 'A.js'), folder: join(base, 'link', 'A.js'), file: join(base, 'short.js'), loop: join(base, 'loop.js') };
+  mkdirSync(join(base, 'ws'));
+  writeFileSync(at.real, 'text');
+  try {
+    symlinkSync(join(base, 'ws'), join(base, 'link'), 'junction');
+    symlinkSync(at.real, at.file);
+    symlinkSync(at.loop, at.loop);
+  } catch (error) {
+    if (process.platform !== 'win32') throw error;
+    t.skip('links need a permission here');
+    return undefined;
+  }
+  return at;
+}
+const stateOf = async (w, path) => (await w.service.ask('editor.state', { path })).result;
+
+test('unsaved text behind a link is reported', async t => {
+  const at = linked(t);
+  if (!at) return;
+  for (const path of [at.folder, at.file]) {
+    const w = await launch(t, { files: { [path]: 'text' } });
+    await w.open(path);
+    assert.deepEqual(await stateOf(w, at.real), { open: true, unsaved: false });
+    w.type(path, 'typed');
+    assert.deepEqual(await stateOf(w, at.real), { open: true, unsaved: true });
+  }
+});
+
+test('a clean copy of an open file does not hide the unsaved one', async t => {
+  const at = linked(t);
+  if (!at) return;
+  const w = await launch(t, { files: { [at.real]: 'text', [at.folder]: 'text' } });
+  await w.open(at.real);
+  await w.open(at.folder);
+  w.type(at.folder, 'typed');
+  assert.deepEqual(await stateOf(w, at.real), { open: true, unsaved: true });
+  await w.open(at.real);
+  await w.service.ask('editor.open', openRequest(at.real));
+  assert.equal(w.api.window.activeTextEditor.document.text, 'typed');
+});
+
+test('unsaved text whose path cannot be read counts for the file that is asked about', async t => {
+  const at = linked(t);
+  if (!at) return;
+  const w = await launch(t, { files: { [at.loop]: 'text' } });
+  await w.open(at.loop);
+  assert.deepEqual(await stateOf(w, at.real), { open: false, unsaved: false });
+  w.type(at.loop, 'typed');
+  assert.deepEqual(await stateOf(w, at.real), { open: true, unsaved: true });
+});
+
+test('an open request reuses the document behind a link and tracks it', async t => {
+  const at = linked(t);
+  if (!at) return;
+  const w = await launch(t, { files: { [at.real]: 'text', [at.folder]: 'text' } });
+  await w.open(at.folder);
+  w.type(at.folder, 'typed');
+  await w.service.ask('editor.open', openRequest(at.real));
+  assert.equal(w.documents.length, 1);
+  assert.equal(w.bar.text, 'NowSync: ' + origin + ' (differs from instance)');
+});
+
+test('a refresh does not revert the same file opened under another path', async t => {
+  const at = linked(t);
+  if (!at) return;
+  let finish;
+  const w = await launch(t, { files: { [at.real]: 'text', [at.folder]: 'text' }, answers: { 'field.refresh': () => new Promise(resolve => { finish = resolve; }) } });
+  await w.open(at.folder);
+  const running = w.run('nowsync.refresh');
+  await until(() => finish);
+  await w.open(at.real);
+  finish(refreshed('updated'));
+  await running;
+  assert.ok(!w.ran.includes('workbench.action.files.revert'));
+});
+
 test('two windows report independent dirty state and reopening keeps the edit', async t => {
   const first = await launch(t);
   const second = await launch(t);
@@ -131,9 +214,20 @@ test('an untrusted workspace starts nothing', async t => {
 });
 
 test('a workspace cannot choose the program that is started', async t => {
-  const w = await launch(t, { setting: { workspaceValue: '/tmp/evil' } });
-  assert.deepEqual(w.spawned.map(item => [item.program, item.args, item.options.shell]), [['nowsync', ['connect'], false]]);
+  const w = await launch(t, { setting: { workspaceValue: '/tmp/evil', workspaceFolderValue: '/tmp/evil' } });
+  assert.deepEqual(w.spawned.map(item => [item.program, item.args, item.options.shell]), [[installed, ['connect'], false]]);
   assert.match(w.said('warning')[0], /ignored a workspace setting/);
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(manifest.contributes.configuration.properties['nowsync.binary'].scope, 'machine');
+  assert.equal(manifest.capabilities.untrustedWorkspaces.supported, false);
+});
+
+test('a program that is not in PATH starts nothing and names the setting', async t => {
+  const w = await launch(t, { connect: false, path: '' });
+  await until(() => w.messages.length);
+  assert.deepEqual(w.spawned, []);
+  assert.match(w.said('error')[0], /nowsync was not found in PATH.*full path/);
+  assert.deepEqual(w.messages[0].buttons, ['Open settings']);
 });
 
 test('a read-only revision with the same path cannot hide a dirty file from the service', async t => {

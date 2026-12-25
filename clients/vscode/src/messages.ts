@@ -93,6 +93,30 @@ export function receipt(job: Job): Message {
   return say('warning', `Not finished: ${what} (${job.state.replaceAll('_', ' ')}). See job ${job.jobId} in the queue.`);
 }
 
+// Changes that the diff of the editor hides. The words are those of the Neovim client.
+export function hiddenChanges(instance: string, saved: string): string[] {
+  if (instance === saved) return [];
+  const [from, to] = [lineEnding(instance), lineEnding(saved)];
+  const final = (text: string) => text.endsWith('\n') ? 'yes' : 'no [noeol]';
+  const bare = (text: string) => text.replace(/\s/g, '');
+  return [
+    // With mixed endings on both sides, other lines may have changed theirs.
+    ...(from && to && (from !== to || from === mixed) ? [`Line endings: instance ${from}, saved ${to}`] : []),
+    ...(final(instance) !== final(saved) ? [`Final newline: instance ${final(instance)}, saved ${final(saved)}`] : []),
+    ...(bare(instance) === bare(saved) ? ['Whitespace-only change'] : []),
+  ];
+}
+
+const mixed = 'mixed CRLF and LF';
+
+// Undefined for a text without a line break.
+function lineEnding(text: string): string | undefined {
+  const all = text.split('\n').length - 1;
+  const long = text.split('\r\n').length - 1;
+  if (!all) return undefined;
+  return long === all ? 'CRLF' : long ? mixed : 'LF';
+}
+
 export function unknown(jobId: string, what: string): string {
   return `Unknown: it is not known whether ${what} took the text. Do not push again. Check job ${jobId} in the job queue.`;
 }

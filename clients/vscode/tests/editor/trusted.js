@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
-const { readFileSync } = require('node:fs');
+const { readFileSync, symlinkSync } = require('node:fs');
 const { basename, dirname, join, relative } = require('node:path');
 const { promisify } = require('node:util');
 const vscode = require('vscode');
@@ -118,6 +118,23 @@ exports.tests = {
     assert.equal(doc.isDirty, true);
     assert.equal(readFileSync(path, 'utf8'), 'old');
     await status(origin + ' (differs from instance)');
+    await doc.save();
+  },
+
+  async 'unsaved text of a file opened through a link is kept'() {
+    // Links need a permission on Windows.
+    if (process.platform === 'win32') return;
+    const { record, path } = await open('Linked', 'old');
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    const link = join(dirname(process.env.NOWSYNC_TEST_USER), 'link');
+    symlinkSync(dirname(path), link);
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(join(link, basename(path))));
+    await type(doc, 'mine ');
+    await status(origin + ' (differs from instance)');
+    Object.assign(record, { revision: '8', text: 'new' });
+    await assert.rejects(nowsync('refresh', path, '--json'), error => error.code === 1 && JSON.parse(error.stdout).cause === 'unsaved');
+    assert.equal(doc.getText(), 'mine old');
+    assert.equal(readFileSync(path, 'utf8'), 'old');
     await doc.save();
   },
 
