@@ -46,6 +46,7 @@ const usage = `Usage: nowsync <command> [--json]
   refresh <file>     Get the current server version, keeping local edits
   pull <origin> <scope>
                      Read every supported field of one scope into the workspace (scope name or global)
+  report <origin>    List the records in your current update set (read-only)
   diff <file>        Compare the server version with the file
   diff <file> --history ID
                      Compare a saved version with the file (IDs: nowsync history <file>)
@@ -188,6 +189,9 @@ func parse(args []string) (options, bool) {
 	case "pull":
 		o.args = words
 		return o, len(words) == 2 && instanceOrigin.MatchString(words[0]) && scopeName.MatchString(words[1])
+	case "report":
+		o.args = words
+		return o, len(words) == 1 && instanceOrigin.MatchString(words[0])
 	case "diff":
 		o.args, ok = flags(words, map[string]*string{"--history": &o.id, "--with": &o.with})
 		ok = ok && (o.id == "" || number(o.id)) && (o.with == "" || instanceOrigin.MatchString(o.with))
@@ -330,6 +334,8 @@ func run(args []string, out, stderr io.Writer) int {
 		return a.refresh(ctx, c)
 	case "pull":
 		return a.pull(ctx, c)
+	case "report":
+		return a.updates(ctx, c)
 	case "diff":
 		return a.diff(ctx, c)
 	case "events":

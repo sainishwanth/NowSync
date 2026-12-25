@@ -724,6 +724,33 @@ type ProviderUpdateResult struct {
 	UpdatedBy Label    `json:"updatedBy"`
 	UpdatedOn Stamp    `json:"updatedOn"`
 }
+type ProviderUpdatesMethod = string
+type ProviderUpdatesParams struct {
+	Limit       Count    `json:"limit"`
+	Offset      Count    `json:"offset"`
+	Origin      Origin   `json:"origin"`
+	UpdateSetID RecordID `json:"updateSetId"`
+}
+type ProviderUpdatesReply struct {
+	ID      ID                    `json:"id"`
+	JSONRPC RPC                   `json:"jsonrpc"`
+	Result  ProviderUpdatesResult `json:"result"`
+}
+type ProviderUpdatesRequest struct {
+	ID      *ID                   `json:"id,omitempty"`
+	JSONRPC RPC                   `json:"jsonrpc"`
+	Method  ProviderUpdatesMethod `json:"method"`
+	Params  ProviderUpdatesParams `json:"params"`
+}
+type ProviderUpdatesResult struct {
+	Access      Access        `json:"access"`
+	Count       Count         `json:"count"`
+	Entries     []UpdateEntry `json:"entries"`
+	Offset      Count         `json:"offset"`
+	Origin      Origin        `json:"origin"`
+	UpdateSetID RecordID      `json:"updateSetId"`
+	UserID      RecordID      `json:"userId"`
+}
 type PushStatusMethod = string
 type PushStatusParams struct {
 	Origin Origin `json:"origin"`
@@ -751,6 +778,29 @@ type RecordID = string
 type RecordName struct {
 	ID   RecordID `json:"id"`
 	Name *Label   `json:"name,omitempty"`
+}
+type ReportUpdatesMethod = string
+type ReportUpdatesParams struct {
+	Origin Origin `json:"origin"`
+}
+type ReportUpdatesReply struct {
+	ID      ID                  `json:"id"`
+	JSONRPC RPC                 `json:"jsonrpc"`
+	Result  ReportUpdatesResult `json:"result"`
+}
+type ReportUpdatesRequest struct {
+	ID      *ID                 `json:"id,omitempty"`
+	JSONRPC RPC                 `json:"jsonrpc"`
+	Method  ReportUpdatesMethod `json:"method"`
+	Params  ReportUpdatesParams `json:"params"`
+}
+type ReportUpdatesResult struct {
+	Hidden    Count          `json:"hidden"`
+	Origin    Origin         `json:"origin"`
+	Records   []UpdateRecord `json:"records"`
+	Unnamed   Count          `json:"unnamed"`
+	UpdateSet UpdateSet      `json:"updateSet"`
+	User      User           `json:"user"`
 }
 type Revision = string
 type Route = string
@@ -888,6 +938,17 @@ type TableCount struct {
 }
 type Text = string
 type Time = string
+type UpdateEntry struct {
+	ID       RecordID  `json:"id"`
+	Name     *Label    `json:"name,omitempty"`
+	RecordID *RecordID `json:"recordId,omitempty"`
+	Table    *Table    `json:"table,omitempty"`
+}
+type UpdateRecord struct {
+	Name     *Label   `json:"name,omitempty"`
+	RecordID RecordID `json:"recordId"`
+	Table    Table    `json:"table"`
+}
 type UpdateSet struct {
 	ID        RecordID `json:"id"`
 	IsDefault *Boolean `json:"isDefault,omitempty"`
@@ -949,6 +1010,8 @@ var operations = map[string]struct {
 	"provider.scope":    {"ProviderScope", func() any { return new(ProviderScopeRequest) }, func() any { return new(ProviderScopeReply) }},
 	"provider.list":     {"ProviderList", func() any { return new(ProviderListRequest) }, func() any { return new(ProviderListReply) }},
 	"scope.list":        {"ScopeList", func() any { return new(ScopeListRequest) }, func() any { return new(ScopeListReply) }},
+	"provider.updates":  {"ProviderUpdates", func() any { return new(ProviderUpdatesRequest) }, func() any { return new(ProviderUpdatesReply) }},
+	"report.updates":    {"ReportUpdates", func() any { return new(ReportUpdatesRequest) }, func() any { return new(ReportUpdatesReply) }},
 	"editor.open":       {"EditorOpen", func() any { return new(EditorOpenRequest) }, func() any { return new(EditorOpenReply) }},
 	"editor.state":      {"EditorState", func() any { return new(EditorStateRequest) }, func() any { return new(EditorStateReply) }},
 	"field.refresh":     {"FieldRefresh", func() any { return new(FieldRefreshRequest) }, func() any { return new(FieldRefreshReply) }},

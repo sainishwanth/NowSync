@@ -54,6 +54,7 @@ export class Instance {
     }));
     if (url.pathname.startsWith('/api/now/stats/')) {
       const by=url.searchParams.get('sysparm_group_by');
+      if (!by) return json(200,{result:{stats:{count:String(found.length)}}});
       return json(200,{result:Object.entries(Object.groupBy(found,row=>row[by])).map(([value,rows])=>
         ({stats:{count:String(rows.length)},groupby_fields:[{field:by,value}]}))});
     }

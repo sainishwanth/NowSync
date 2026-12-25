@@ -27,6 +27,7 @@ var advice = map[p.Outcome][2]string{
 	"history_not_found":     {"this file has no saved version with this ID", "list the saved versions with nowsync history <file>"},
 	"scope_not_found":       {"the instance has no scope with this name, or does not show it to you", "check the name, such as x_acme_app or global"},
 	"provider_outdated":     {"the NowSync extension in the browser is too old for this", "update the extension"},
+	"set_unknown":           {"there is no current update set for you on this instance, or the instance does not show it", "choose one in ServiceNow and try again"},
 	"unsupported":           {"the running service does not support this", "run nowsync stop and try again"},
 	"internal_error":        {"the service failed", "run nowsync doctor"},
 }
@@ -60,6 +61,10 @@ func explain(e error) string {
 	var compared *notCompared
 	if errors.As(e, &compared) {
 		return "cannot compare with " + compared.side + ": " + explain(compared.error)
+	}
+	var reported *notReported
+	if errors.As(e, &reported) {
+		return reported.explain()
 	}
 	var refusal *p.Refusal
 	if !errors.As(e, &refusal) {

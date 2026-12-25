@@ -38,11 +38,11 @@ A client may use only enabled operations. Capability versions are all `1`.
 
 | Kind | Wants |
 |---|---|
-| `browser` | `provider.register`, `provider.read`, `provider.identity`, `provider.update`, `provider.capture`, `provider.scope`, `provider.list`, `field.open` |
+| `browser` | `provider.register`, `provider.read`, `provider.identity`, `provider.update`, `provider.capture`, `provider.scope`, `provider.list`, `provider.updates`, `field.open` |
 | `neovim`, `vscode` | `editor.register`, `editor.open`, `editor.state`, `field.open`, `field.refresh`, `field.diff`, `workspace.resolve` |
 | `cli` | `field.open`, `field.refresh`, `field.diff`, `field.compare`, `scope.list`, `workspace.resolve`, `service.inspect`, `service.stop`, `job.export`, `job.discard` |
 
-`session.hello`, `job.inspect` and `events.resume` are available to every kind. An operation that belongs to another kind is answered with
+`session.hello`, `job.inspect` and `events.resume` are available to every kind, `report.updates` to every kind but `browser`. An operation that belongs to another kind is answered with
 `unsupported`. In particular a browser cannot read local files: `field.diff` and `workspace.resolve` are refused.
 
 ## Operations
@@ -57,6 +57,7 @@ A client may use only enabled operations. Capability versions are all `1`.
 | `field.diff` | editor, cli | Path → `base`, `local` and `remote` text. Reads the record; writes nothing. |
 | `field.compare` | cli | Path and exactly one of `historyId` and `origin` → `local` and `other` text with the origin and revision of both. `historyId` reads a saved version without a browser and returns its `history` entry. `origin` reads the same table, record and field there; it never looks for another record. Writes nothing, and does not count as the review for `conflict.resolve`. |
 | `scope.list` | cli | Origin and scope name → `fields` that can be opened, `skipped` tables that are not supported, and `problems`: supported tables whose records could not all be listed. Reads names only; writes nothing. It can take several reads, so allow minutes for a large scope. |
+| `report.updates` | editor, cli | Origin → `user`, `updateSet` and `records` of the current update set, read again now. `hidden` counts the entries that the instance does not show to this user; `unnamed` counts entries that name no single record by sys_id, such as dictionary entries. `set_unknown` when no current update set can be seen. Reads only; a page that fails fails the whole report. Allow minutes for a large set. |
 | `workspace.resolve` | editor, cli | Path → origin, table, record, field and whether the file differs from its base. No network. |
 | `editor.register` | editor | Surface, actions, optional folder open in this editor → `sessionId`, `workspaceRoot`. Lasts as long as the connection. |
 | `service.inspect` | cli | → version, browsers with their instances, editors. |
@@ -73,6 +74,7 @@ A client may use only enabled operations. Capability versions are all `1`.
 | `provider.identity` | browser | 5 s | Origin → the same shape as `provider.register`, read again now |
 | `provider.scope` | browser | 20 s | Origin, scope name → `access`, and when present the scope and the number of records per table, unsupported tables included |
 | `provider.list` | browser | 20 s | Origin, table, scope ID, offset, limit (at most 1000) → `access` and one page of record IDs and names, ordered by ID |
+| `provider.updates` | browser | 20 s | Origin, update set ID, offset, limit (at most 1000) → `access`, the `count` of all entries in the set, and one page of entries, ordered by ID |
 | `editor.open` | editor | 5 s | File and record → `opened` |
 | `editor.state` | editor | 3 s | Path → `open`, `unsaved` |
 
@@ -97,6 +99,8 @@ See fixtures/messages.json for complete request and reply examples. session.desc
 - `updatedOn` is the raw UTC value of `sys_updated_on`. `scope` is the scope of the record, not of the session; its `name` is the technical name such as `x_acme_app`.
 - In `provider.scope`, `access: "missing"` means that no scope has exactly this name. `tables` and `records` are empty unless `access` is `present`.
 - A page of `provider.list` may be short before the end, when the user may not see some records. The service compares the total with the count.
+- In `provider.updates`, `count` includes entries that the user may not read; `entries` leaves them out. Give `table` and `recordId` together, and only
+  when the entry is named `{table}_{sys_id}`; otherwise send the `id` alone. `access: "denied"` means that not even the count could be read.
 - `production` is a hint from the instance. Send `true` when in doubt.
 - When a read cannot be done, answer with an error whose `data.outcome` is one of `not_signed_in`, `tab_unavailable`, `instance_unavailable`,
   `identity_changed`, `timeout` or `too_large`. Any other outcome is treated as `instance_unavailable`. Never put response text, tokens or cookies into an error.
@@ -167,6 +171,7 @@ Every error has `error.data.outcome`. `message` repeats it and is not meant for 
 | -32000 | `history_not_found` | The file has no saved version with this ID: list them again |
 | -32000 | `scope_not_found` | The instance has no scope with this name, or does not show it: check the name |
 | -32000 | `provider_outdated` | The browser extension does not know this operation: update it |
+| -32000 | `set_unknown` | No current update set can be seen for this user: choose one in ServiceNow |
 | -32000 | `job_active` | Only held and conflict jobs can be exported or discarded |
 
 ## Worked example: open

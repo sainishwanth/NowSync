@@ -1,5 +1,5 @@
 // Reads through a signed-in tab. README.md lists every request.
-import type {FieldValue,Instance,ProviderCaptureParams,ProviderCaptureResult,ProviderListParams,ProviderListResult,ProviderReadParams,ProviderReadResult,ProviderScopeParams,ProviderScopeResult,ProviderUpdateParams,ProviderUpdateResult,Scope,UpdateSet,User} from '../../../contracts/v1/types.js';
+import type {FieldValue,Instance,ProviderCaptureParams,ProviderCaptureResult,ProviderListParams,ProviderListResult,ProviderReadParams,ProviderReadResult,ProviderScopeParams,ProviderScopeResult,ProviderUpdateParams,ProviderUpdateResult,ProviderUpdatesParams,ProviderUpdatesResult,Scope,UpdateEntry,UpdateSet,User} from '../../../contracts/v1/types.js';
 import {Refusal,isLabel,isRecordId,within} from './contract.js';
 import {get,send,type Reply} from './page.js';
 
@@ -243,6 +243,33 @@ export async function names({origin,table:name,scopeId,offset,limit}:ProviderLis
       return {id,...(isLabel(row.name) && {name:row.name})};
     });
     return {...reply, access:'present', records};
+  });
+}
+
+// updates lists one page of an update set and counts all of it. An entry that the user may not read is
+// only counted. The payload, which holds the record itself, is never requested.
+export async function updates({origin,updateSetId,offset,limit}:ProviderUpdatesParams): Promise<ProviderUpdatesResult> {
+  return inTab(origin, readTime, async fetch => {
+    const user = await signedIn(fetch), reply = {origin, updateSetId, offset, userId:user.id};
+    const total = await result(fetch, '/api/now/stats/sys_update_xml?' + new URLSearchParams({
+      sysparm_query:`update_set=${updateSetId}`, sysparm_count:'true'}));
+    const got = 'access' in total ? total : await result(fetch, table('sys_update_xml', 'sys_id,name,target_name,update_set',
+      `update_set=${updateSetId}^ORDERBYsys_id`, limit) + `&sysparm_offset=${offset}`);
+    if ((await signedIn(fetch)).id !== user.id) throw new Refusal('identity_changed');
+    if ('access' in total) return {...reply, access:total.access, count:0, entries:[]};
+    const count = Number(counted((total.value as any)?.stats?.count) ?? NaN);
+    if (!(count <= 0xffffffff)) throw new Refusal('instance_unavailable');
+    if ('access' in got) return {...reply, access:'present', count, entries:[]};
+    if (!Array.isArray(got.value) || got.value.length > limit) throw new Refusal('instance_unavailable');
+    const entries = (got.value as Row[]).flatMap((row):UpdateEntry[] => {
+      const {sys_id:id, name, target_name:label, update_set:set} = row ?? {};
+      if (set !== undefined && set !== updateSetId || id !== undefined && !isRecordId(id)) throw new Refusal('instance_unavailable');
+      if (!isRecordId(id) || set === undefined || typeof name !== 'string') return [];
+      // Dictionary entries, form layouts and the like are named by their content, not by a sys_id.
+      const [,of,recordId] = name.match(/^([a-z][a-z0-9_]{0,79})_([a-f0-9]{32})$/) ?? [];
+      return [{id, ...(of && {table:of, recordId, ...(isLabel(label) && {name:label})})}];
+    });
+    return {...reply, access:'present', count, entries};
   });
 }
 

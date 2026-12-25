@@ -78,6 +78,15 @@ func (c *Client) ListScope(ctx context.Context, q p.ScopeListParams) (p.ScopeLis
 	return r.(*p.ScopeListReply).Result, nil
 }
 
+// ReportUpdates lists the current update set. The service reads it in pages, like a scope.
+func (c *Client) ReportUpdates(ctx context.Context, origin string) (p.ReportUpdatesResult, error) {
+	r, e := c.call(ctx, "report.updates", p.ReportUpdatesParams{Origin: origin}, 10*time.Minute)
+	if e != nil {
+		return p.ReportUpdatesResult{}, e
+	}
+	return r.(*p.ReportUpdatesReply).Result, nil
+}
+
 func (c *Client) Inspect(ctx context.Context) (p.ServiceInspectResult, error) {
 	r, e := c.call(ctx, "service.inspect", p.ServiceInspectParams{}, slow)
 	if e != nil {

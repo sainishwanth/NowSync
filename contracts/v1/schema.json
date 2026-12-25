@@ -193,6 +193,18 @@
       "required": ["table", "outcome"],
       "additionalProperties": true
     },
+    "UpdateEntry": {
+      "type": "object",
+      "properties": {"id": {"$ref": "#/$defs/RecordID"}, "table": {"$ref": "#/$defs/Table"}, "recordId": {"$ref": "#/$defs/RecordID"}, "name": {"$ref": "#/$defs/Label"}},
+      "required": ["id"],
+      "additionalProperties": true
+    },
+    "UpdateRecord": {
+      "type": "object",
+      "properties": {"table": {"$ref": "#/$defs/Table"}, "recordId": {"$ref": "#/$defs/RecordID"}, "name": {"$ref": "#/$defs/Label"}},
+      "required": ["table", "recordId"],
+      "additionalProperties": true
+    },
     "EditorChoice": {"type": "string", "enum": ["neovim", "vscode", "ask", "none"]},
     "Route": {"type": "string", "enum": ["delivered", "launched", "choose", "none", "not_configured", "not_found", "no_answer"]},
     "FileState": {"type": "string", "enum": ["created", "updated", "unchanged", "local_changes"]},
@@ -1663,6 +1675,78 @@
       "additionalProperties": true,
       "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
     },
+    "ProviderUpdatesMethod": {"type": "string", "enum": ["provider.updates"]},
+    "ProviderUpdatesParams": {
+      "type": "object",
+      "properties": {
+        "origin": {"$ref": "#/$defs/Origin"},
+        "updateSetId": {"$ref": "#/$defs/RecordID"},
+        "offset": {"$ref": "#/$defs/Count"},
+        "limit": {"$ref": "#/$defs/Count"}
+      },
+      "required": ["origin", "updateSetId", "offset", "limit"],
+      "additionalProperties": false
+    },
+    "ProviderUpdatesResult": {
+      "type": "object",
+      "properties": {
+        "origin": {"$ref": "#/$defs/Origin"},
+        "updateSetId": {"$ref": "#/$defs/RecordID"},
+        "offset": {"$ref": "#/$defs/Count"},
+        "userId": {"$ref": "#/$defs/RecordID"},
+        "access": {"$ref": "#/$defs/Access"},
+        "count": {"$ref": "#/$defs/Count"},
+        "entries": {"type": "array", "items": {"$ref": "#/$defs/UpdateEntry"}}
+      },
+      "required": ["origin", "updateSetId", "offset", "userId", "access", "count", "entries"],
+      "additionalProperties": true
+    },
+    "ProviderUpdatesRequest": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "method": {"$ref": "#/$defs/ProviderUpdatesMethod"}, "params": {"$ref": "#/$defs/ProviderUpdatesParams"}},
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+    "ProviderUpdatesReply": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "result": {"$ref": "#/$defs/ProviderUpdatesResult"}},
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": true,
+      "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
+    },
+    "ReportUpdatesMethod": {"type": "string", "enum": ["report.updates"]},
+    "ReportUpdatesParams": {
+      "type": "object",
+      "properties": {"origin": {"$ref": "#/$defs/Origin"}},
+      "required": ["origin"],
+      "additionalProperties": false
+    },
+    "ReportUpdatesResult": {
+      "type": "object",
+      "properties": {
+        "origin": {"$ref": "#/$defs/Origin"},
+        "user": {"$ref": "#/$defs/User"},
+        "updateSet": {"$ref": "#/$defs/UpdateSet"},
+        "records": {"type": "array", "items": {"$ref": "#/$defs/UpdateRecord"}},
+        "hidden": {"$ref": "#/$defs/Count"},
+        "unnamed": {"$ref": "#/$defs/Count"}
+      },
+      "required": ["origin", "user", "updateSet", "records", "hidden", "unnamed"],
+      "additionalProperties": true
+    },
+    "ReportUpdatesRequest": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "method": {"$ref": "#/$defs/ReportUpdatesMethod"}, "params": {"$ref": "#/$defs/ReportUpdatesParams"}},
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+    "ReportUpdatesReply": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "result": {"$ref": "#/$defs/ReportUpdatesResult"}},
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": true,
+      "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
+    },
     "EditorOpenMethod": {"type": "string", "enum": ["editor.open"]},
     "EditorOpenParams": {
       "type": "object",
@@ -2227,6 +2311,10 @@
     {"$ref": "#/$defs/ProviderListReply"},
     {"$ref": "#/$defs/ScopeListRequest"},
     {"$ref": "#/$defs/ScopeListReply"},
+    {"$ref": "#/$defs/ProviderUpdatesRequest"},
+    {"$ref": "#/$defs/ProviderUpdatesReply"},
+    {"$ref": "#/$defs/ReportUpdatesRequest"},
+    {"$ref": "#/$defs/ReportUpdatesReply"},
     {"$ref": "#/$defs/EditorOpenRequest"},
     {"$ref": "#/$defs/EditorOpenReply"},
     {"$ref": "#/$defs/EditorStateRequest"},

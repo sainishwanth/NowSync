@@ -1,10 +1,10 @@
 import type {Instance,SessionHelloParams,SessionHelloResult,FieldOpenParams,FieldOpenResult} from '../../../contracts/v1/types.js';
 import {isOrigin,isRecordId,outcomeOf,Refusal,supported,supports,within} from './contract.js';
 import {look,type Look} from './page.js';
-import {capture,identity,names,read,scope,update} from './provider.js';
+import {capture,identity,names,read,scope,update,updates} from './provider.js';
 import {Session} from './session.js';
 
-const wanted = ['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','field.open'].map(name => ({name,version:1}));
+const wanted = ['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','provider.updates','field.open'].map(name => ({name,version:1}));
 const permission = (origin:string) => ({origins:[origin+'/*']});
 
 async function inspect(tabId:number, origin:string):Promise<Look> {
@@ -110,7 +110,8 @@ export function start() {
     }
     if (method === 'provider.list' && !supports(p.table,'script')) throw new Refusal('unsupported_field');
     if (method === 'provider.read' && !p.fields.every((field:string)=>supports(p.table,field))) throw new Refusal('unsupported_field');
-    const value = method === 'provider.scope' ? await scope(p) : method === 'provider.list' ? await names(p) : await read(p);
+    const value = method === 'provider.scope' ? await scope(p) : method === 'provider.list' ? await names(p)
+      : method === 'provider.updates' ? await updates(p) : await read(p);
     if (previous.user.id !== value.userId) void identity(p.origin).then(register).catch(()=>{});
     return value;
   }

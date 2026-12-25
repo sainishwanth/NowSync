@@ -24,6 +24,8 @@ const requests:Record<string,(params:any) => boolean> = {
   'provider.list': p => only(p, 'origin', 'table', 'scopeId', 'offset', 'limit') && isOrigin(p.origin) && isName(p.table)
     && (p.scopeId === 'global' || isRecordId(p.scopeId)) && Number.isInteger(p.offset) && p.offset >= 0
     && Number.isInteger(p.limit) && p.limit > 0 && p.limit <= 1000,
+  'provider.updates': p => only(p, 'origin', 'updateSetId', 'offset', 'limit') && isOrigin(p.origin) && isRecordId(p.updateSetId)
+    && Number.isInteger(p.offset) && p.offset >= 0 && Number.isInteger(p.limit) && p.limit > 0 && p.limit <= 1000,
 };
 
 function check(message:any) {
