@@ -19,6 +19,14 @@ import (
 //go:embed INSTALL.txt
 var installText string
 
+// notices holds the licences of the code that is linked into the program.
+//
+//go:embed THIRD-PARTY-NOTICES.txt
+var notices string
+
+// guideNames are the documents that a user needs without the repository.
+var guideNames = []string{"PRIVACY.md", "TROUBLESHOOTING.md", "USER_GUIDE.md"}
+
 func main() {
 	root, err := os.Getwd()
 	if err != nil {
@@ -35,6 +43,12 @@ func main() {
 
 func run(root, commit string, args []string) error {
 	if len(args) == 1 && args[0] == "release" {
+		if err := checkClean(root, commit); err != nil {
+			return err
+		}
+		if err := buildClients(root); err != nil {
+			return err
+		}
 		return release(root, commit)
 	}
 	if len(args) == 1 && args[0] == "all" {
@@ -58,7 +72,8 @@ func run(root, commit string, args []string) error {
 }
 
 // assemble puts everything beside the program in dir and returns what to pack.
-func assemble(dir, dist, title string) ([]string, error) {
+func assemble(dir, root, title string) ([]string, error) {
+	dist := filepath.Join(root, "clients", "browser", "dist")
 	if _, err := os.Stat(dist); err == nil {
 		if _, err = os.Stat(filepath.Join(dist, "manifest.json")); err != nil {
 			return nil, fmt.Errorf("%s has no manifest.json; build the extension again", dist)
@@ -69,8 +84,24 @@ func assemble(dir, dist, title string) ([]string, error) {
 	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "INSTALL.txt"), []byte(title+installText), 0644); err != nil {
+	files := map[string]string{
+		"INSTALL.txt":             title + strings.ReplaceAll(installText, "@VERSION@", version),
+		"THIRD-PARTY-NOTICES.txt": notices,
+	}
+	for _, name := range guideNames {
+		b, err := os.ReadFile(filepath.Join(root, "docs", name))
+		if err != nil {
+			return nil, err
+		}
+		files["docs/"+name] = string(b)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "docs"), 0755); err != nil {
 		return nil, err
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0644); err != nil {
+			return nil, err
+		}
 	}
 	names, sums, err := checksums(dir)
 	if err != nil {

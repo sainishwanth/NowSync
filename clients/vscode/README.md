@@ -6,7 +6,9 @@ Opens a script that the local `nowsync` service has projected into a file. Savin
 
 Needs VS Code 1.150 or newer.
 
-Install `nowsync-<version>-vscode.vsix` from a release with **Install from VSIX**. Or build this folder (`npm ci && npm run package`) and install the `.vsix`, or run the extension from this checkout. The program it talks to is the `nowsync` command from the repository root.
+Install `nowsync-<version>-vscode.vsix` from a release with **Install from VSIX**. The program it talks to is `nowsync`. It is in the zip for your computer of the same release, `nowsync-<version>-<system>.zip`, and `INSTALL.txt` in that zip shows how to install it. The Arch Linux package has it too.
+
+In the source repository you can build this folder (`npm ci && npm run package`) and install the `.vsix`, or run the extension from the checkout. There, `go build -o nowsync ./cmd/nowsync` in the top folder makes the program.
 
 Set **NowSync: Binary** (`nowsync.binary`) to the full path of that program. The setting is for this computer. A workspace cannot change it. The extension does not run in an untrusted workspace.
 

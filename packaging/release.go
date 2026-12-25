@@ -62,18 +62,19 @@ func chosen(names []string) ([]system, error) {
 	return list, nil
 }
 
+func git(dir string, args ...string) (string, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		return "", errors.New("cannot read the commit; build in a git checkout")
+	}
+	return string(out), nil
+}
+
 // commitOf names the commit in root, and says when the files there are not that commit.
 func commitOf(root string) (string, error) {
-	git := func(args ...string) (string, error) {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = root
-		out, err := cmd.Output()
-		if err != nil {
-			return "", errors.New("cannot read the commit; build in a git checkout")
-		}
-		return string(out), nil
-	}
-	out, err := git("rev-parse", "--show-prefix", "HEAD")
+	out, err := git(root, "rev-parse", "--show-prefix", "HEAD")
 	if err != nil {
 		return "", err
 	}
@@ -84,7 +85,7 @@ func commitOf(root string) (string, error) {
 		return "", errors.New("run this in the top folder of the repository")
 	}
 	commit = strings.TrimSpace(commit)
-	changes, err := git("status", "--porcelain")
+	changes, err := git(root, "status", "--porcelain", "--untracked-files=all")
 	if err != nil {
 		return "", err
 	}
@@ -94,14 +95,21 @@ func commitOf(root string) (string, error) {
 	return commit, nil
 }
 
-// build makes the program for s in dir. Settings and paths of the computer that
-// builds stay out of it, so the same source and Go version give the same bytes.
+// environment keeps the Go settings of the computer that builds out of the
+// program, also those of go env -w and of a go.work file.
+func environment(s system) []string {
+	return append(os.Environ(), "GOOS="+s.goos, "GOARCH="+s.goarch, "CGO_ENABLED=0", "GOENV=off", "GOWORK=off", "GOFLAGS=", "GOEXPERIMENT=", "GOAMD64=v1", "GOARM64=v8.0")
+}
+
+// build makes the program for s in dir. The same source and the same build of Go
+// give the same bytes. The version of Go is not enough: distributions change it,
+// for example with nodwarf5 on Arch Linux.
 func build(root, dir string, s system, commit string) error {
 	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false",
 		"-ldflags", "-X main.version="+version+" -X main.commit="+commit,
 		"-o", filepath.Join(dir, s.program()), "./cmd/nowsync")
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "GOOS="+s.goos, "GOARCH="+s.goarch, "CGO_ENABLED=0", "GOFLAGS=", "GOEXPERIMENT=", "GOAMD64=v1", "GOARM64=v8.0")
+	cmd.Env = environment(s)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("cannot build for %s: %w", s.name, err)
@@ -120,12 +128,56 @@ func pack(root, out string, s system, commit string) (string, error) {
 		return "", err
 	}
 	title := fmt.Sprintf("NowSync %s for %s\nCommit %s\n", version, s.name, commit)
-	names, err := assemble(dir, filepath.Join(root, "clients", "browser", "dist"), title)
+	names, err := assemble(dir, root, title)
 	if err != nil {
 		return "", err
 	}
 	file := filepath.Join(out, fmt.Sprintf("nowsync-%s-%s-%s.zip", version, s.goos, s.goarch))
 	return file, writeZip(file, dir, names)
+}
+
+// checkClean refuses files that are not in the commit. Git status does not show
+// the ones that it ignores, so the folders that a build copies or compiles as a
+// whole are checked too.
+func checkClean(root, commit string) error {
+	if strings.HasSuffix(commit, "-dirty") {
+		return errors.New("a release holds only what is in the commit; commit the changes or remove them first")
+	}
+	extra, err := git(root, "ls-files", "--others", "--", "clients/browser/public", "clients/browser/src/*.ts", "clients/vscode/src/*.ts", "cmd/*.go", "contracts/*.go", "internal/*.go")
+	if err != nil {
+		return err
+	}
+	if extra != "" {
+		return fmt.Errorf("these files are not in the commit; remove them first:\n%s", extra)
+	}
+	return nil
+}
+
+// buildClients replaces the built clients, because files of an earlier build
+// can stay in them.
+func buildClients(root string) error {
+	scripts := [][2]string{{"browser", "build"}, {"vscode", "package"}}
+	for _, x := range scripts {
+		dir := filepath.Join(root, "clients", x[0])
+		if _, err := os.Stat(filepath.Join(dir, "node_modules")); err != nil {
+			return fmt.Errorf("%s has no node_modules; run npm ci there", dir)
+		}
+	}
+	for _, x := range scripts {
+		dir := filepath.Join(root, "clients", x[0])
+		for _, name := range []string{"dist", "nowsync.vsix"} {
+			if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
+				return err
+			}
+		}
+		cmd := exec.Command("npm", "run", x[1])
+		cmd.Dir = dir
+		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("npm run %s in %s: %w", x[1], dir, err)
+		}
+	}
+	return nil
 }
 
 // release fills dist with everything that a release offers, or leaves no dist.
@@ -218,13 +270,17 @@ func allZips(root, commit string, client *zip.Reader) (err error) {
 	return os.WriteFile(filepath.Join(dist, "SHA256SUMS"), []byte(sums), 0644)
 }
 
-// neovimZip packs the plugin without its tests.
+// neovimZip packs the files of the plugin that git knows, without its tests.
 func neovimZip(out, dir string) error {
-	names, _, err := checksums(dir)
+	files, err := git(dir, "ls-files", "-z")
 	if err != nil {
 		return err
 	}
-	return writeZip(out, dir, slices.DeleteFunc(names, func(name string) bool { return strings.HasPrefix(name, "tests/") }))
+	names := slices.DeleteFunc(strings.Split(files, "\x00"), func(name string) bool { return name == "" || strings.HasPrefix(name, "tests/") })
+	if len(names) == 0 {
+		return fmt.Errorf("git knows no files in %s", dir)
+	}
+	return writeZip(out, dir, names)
 }
 
 // aurZip fills the version and checksums into the Arch package. The files whose

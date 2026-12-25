@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"crypto/sha256"
+	"debug/buildinfo"
 	"debug/elf"
 	"debug/macho"
 	"debug/pe"
@@ -28,6 +29,7 @@ func small(t *testing.T) string {
 	root := t.TempDir()
 	write(t, "module example.invalid/small\n\ngo 1.27\n", 0600, root, "go.mod")
 	write(t, "package main\n\nvar version, commit string\n\nfunc main() { println(version, commit) }\n", 0600, root, "cmd", "nowsync", "main.go")
+	guides(t, root)
 	return root
 }
 
@@ -59,12 +61,22 @@ func clients(t *testing.T, root, browser, vscode string) {
 	}
 }
 
-// neovim adds a plugin, with a test that no user needs.
+// neovim adds a plugin, with a test that no user needs and notes that git does
+// not know.
 func neovim(t *testing.T, root string) {
 	t.Helper()
 	for _, name := range []string{"README.md", "doc/help.txt", "lua/client/init.lua", "plugin/client.lua", "tests/run.lua"} {
 		write(t, name, 0600, root, "clients", "neovim", filepath.FromSlash(name))
 	}
+	// The files have to be known to git, but need no commit.
+	for _, args := range [][]string{{"init", "-q"}, {"add", "clients/neovim"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatal(err, string(out))
+		}
+	}
+	write(t, "private", 0600, root, "clients", "neovim", "notes.txt")
 }
 
 // zipped returns the names in a file of dist, and its texts.
@@ -175,6 +187,28 @@ func TestTheSameSourceGivesTheSameZip(t *testing.T) {
 	}
 	if zips[0] != zips[1] {
 		t.Fatal("the same source gave two zips")
+	}
+}
+
+// Settings from go env -w and a go.work file above the source stay out.
+func TestGoSettingsOfTheBuilderDoNotCount(t *testing.T) {
+	root := small(t)
+	write(t, "GOFLAGS=-tags=leak\n", 0600, root, "env")
+	t.Setenv("GOENV", filepath.Join(root, "env"))
+	write(t, "go 1.27\n\nuse .\n\ngodebug default=go1.21\n", 0600, root, "go.work")
+	t.Setenv("GOWORK", filepath.Join(root, "go.work"))
+	dir := t.TempDir()
+	if err := build(root, dir, systems[0], testCommit); err != nil {
+		t.Fatal(err)
+	}
+	info, err := buildinfo.ReadFile(filepath.Join(dir, systems[0].program()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, setting := range info.Settings {
+		if setting.Key == "-tags" || setting.Key == "DefaultGODEBUG" {
+			t.Error("the program has", setting.Key, setting.Value)
+		}
 	}
 }
 
@@ -301,6 +335,9 @@ func TestTheCommitOfTheSource(t *testing.T) {
 		t.Fatal(got, err)
 	}
 	write(t, "package main\n", 0600, root, "cmd", "nowsync", "new.go")
+	t.Setenv("GIT_CONFIG_COUNT", "1") // Some people hide untracked files.
+	t.Setenv("GIT_CONFIG_KEY_0", "status.showUntrackedFiles")
+	t.Setenv("GIT_CONFIG_VALUE_0", "no")
 	if got, err := commitOf(root); err != nil || got != head+"-dirty" {
 		t.Fatal(got, err)
 	}
@@ -358,8 +395,61 @@ func TestNamedPackageCommand(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "nowsync-"+version+"-linux-arm64.zip")); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(root, testCommit, []string{"release"}); err == nil || !strings.Contains(err.Error(), "manifest.json") {
+}
+
+func TestAReleaseHoldsOnlyTheCommit(t *testing.T) {
+	root := small(t)
+	clients(t, root, version, version)
+	if err := run(root, testCommit+"-dirty", []string{"release"}); err == nil || !strings.Contains(err.Error(), "commit") {
+		t.Error("released changes that are in no commit", err)
+	}
+	// Git ignores this file, so the checkout still looks clean.
+	write(t, ".env*\n", 0600, root, ".gitignore")
+	write(t, "private", 0600, root, "clients", "browser", "public", ".env.local")
+	write(t, "", 0600, root, "clients", "vscode", "node_modules", "tool", "src", "tool.ts")
+	if err := run(root, testCommit, []string{"release"}); err == nil || !strings.Contains(err.Error(), ".env.local") || strings.Contains(err.Error(), "node_modules") {
+		t.Error("released an ignored file", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "dist")); !os.IsNotExist(err) {
+		t.Error("left files that look like a release", err)
+	}
+}
+
+func TestAReleaseBuildsTheClientsAgain(t *testing.T) {
+	root := t.TempDir()
+	for _, client := range []string{"browser", "vscode"} {
+		write(t, `{"scripts":{"build":"node make.js build","package":"node make.js package"}}`, 0600, root, "clients", client, "package.json")
+		write(t, "const fs = require('fs')\nfs.mkdirSync('dist')\nfs.writeFileSync('dist/made', process.argv[2])\n", 0600, root, "clients", client, "make.js")
+		write(t, "old", 0600, root, "clients", client, "dist", "removed.js")
+	}
+	write(t, "old", 0600, root, "clients", "vscode", "nowsync.vsix")
+	for _, client := range []string{"browser", "vscode"} {
+		if err := buildClients(root); err == nil || !strings.Contains(err.Error(), "npm ci") || !strings.Contains(err.Error(), client) {
+			t.Fatal(client, err)
+		}
+		if text(t, root, "clients", "browser", "dist", "removed.js") != "old" {
+			t.Fatal("removed a build that it cannot replace")
+		}
+		if err := os.Mkdir(filepath.Join(root, "clients", client, "node_modules"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := exec.LookPath("npm"); err != nil {
+		t.Skip("npm is not on PATH")
+	}
+	if err := buildClients(root); err != nil {
 		t.Fatal(err)
+	}
+	for client, script := range map[string]string{"browser": "build", "vscode": "package"} {
+		if got := text(t, root, "clients", client, "dist", "made"); got != script {
+			t.Error(client, got)
+		}
+		if _, err := os.Stat(filepath.Join(root, "clients", client, "dist", "removed.js")); !os.IsNotExist(err) {
+			t.Error("kept an old file of", client, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "clients", "vscode", "nowsync.vsix")); !os.IsNotExist(err) {
+		t.Error("kept the old package", err)
 	}
 }
 
@@ -391,7 +481,7 @@ func TestAllZipsWithoutVSIX(t *testing.T) {
 				t.Error(f.Name, f.Mode())
 			}
 		}
-		if !slices.Equal(names, []string{"INSTALL.txt", "extension/manifest.json", s.program(), "SHA256SUMS"}) {
+		if !slices.Equal(names, []string{"INSTALL.txt", "THIRD-PARTY-NOTICES.txt", "docs/PRIVACY.md", "docs/TROUBLESHOOTING.md", "docs/USER_GUIDE.md", "extension/manifest.json", s.program(), "SHA256SUMS"}) {
 			t.Error(names)
 		}
 	}
@@ -429,15 +519,116 @@ func TestArchPackageNamesThisRelease(t *testing.T) {
 	if strings.Contains(pkgbuild, "@") || !strings.Contains(pkgbuild, "\npkgver="+version+"\n") {
 		t.Error(pkgbuild)
 	}
-	for variable, file := range map[string]string{"sha256sums_x86_64": "linux-amd64.zip", "sha256sums_aarch64": "linux-arm64.zip"} {
-		sum := fmt.Sprintf("%x", sha256.Sum256([]byte(text(t, root, "dist", "nowsync-"+version+"-"+file))))
-		if !strings.Contains(pkgbuild, "\n"+variable+"=('"+sum+"')\n") {
-			t.Error(variable, "is not the checksum of", file)
+	// Makepkg pairs a file with the checksum at the same position.
+	list := func(variable string) []string {
+		found := regexp.MustCompile(`(?m)^` + variable + `=\(([^)]*)\)$`).FindStringSubmatch(pkgbuild)
+		if found == nil {
+			t.Fatal("no", variable)
+		}
+		return strings.Fields(strings.NewReplacer(`"`, "", "'", "").Replace(found[1]))
+	}
+	for suffix, files := range map[string][]string{"": {"neovim.zip", "vscode.vsix"}, "_x86_64": {"linux-amd64.zip"}, "_aarch64": {"linux-arm64.zip"}} {
+		var sources, sums []string
+		for _, file := range files {
+			sources = append(sources, "$_files/nowsync-$pkgver-"+file)
+			sums = append(sums, fmt.Sprintf("%x", sha256.Sum256([]byte(text(t, root, "dist", "nowsync-"+version+"-"+file)))))
+		}
+		if got := list("source" + suffix); !slices.Equal(got, sources) {
+			t.Error("source"+suffix, "names", got)
+		}
+		if got := list("sha256sums" + suffix); !slices.Equal(got, sums) {
+			t.Error("sha256sums"+suffix, "does not fit the files of source"+suffix)
 		}
 	}
-	for _, file := range []string{"neovim.zip", "vscode.vsix"} {
-		if sum := fmt.Sprintf("'%x'", sha256.Sum256([]byte(text(t, root, "dist", "nowsync-"+version+"-"+file)))); !strings.Contains(pkgbuild, sum) {
-			t.Error("no checksum of", file)
+	for _, line := range []string{"\ninstall=nowsync-bin.install\n", "\n  install -Dm755 program/nowsync \"$pkgdir/usr/bin/nowsync\"\n"} {
+		if !strings.Contains(pkgbuild, line) {
+			t.Error("PKGBUILD lacks", strings.TrimSpace(line))
+		}
+	}
+	// It is the first file that a person opens, and nothing can be downloaded.
+	top, _, _ := strings.Cut(pkgbuild, "\npkgname=")
+	for _, words := range []string{"makepkg -si", "not public", "cannot download", "neovim.zip", "vscode.vsix", "linux-amd64.zip", "linux-arm64.zip"} {
+		if !strings.Contains(top, words) {
+			t.Error("the top of PKGBUILD does not mention", words)
+		}
+	}
+}
+
+// Another copy can come first on PATH, so every step names the packaged one.
+func TestArchStepsStartThePackagedProgram(t *testing.T) {
+	steps := text(t, "aur", "nowsync-bin.install")
+	guide := text(t, "..", "docs", "USER_GUIDE.md")
+	_, guide, _ = strings.Cut(guide, "\n### Arch Linux\n")
+	guide, _, _ = strings.Cut(guide, "\n### ")
+	for name, words := range map[string]string{"nowsync-bin.install": steps, "USER_GUIDE.md": guide} {
+		for _, orders := range [][2]string{{"/usr/bin/nowsync uninstall", "/usr/bin/nowsync host install"}, {"/usr/bin/nowsync stop", "/usr/bin/nowsync host remove --browser all"}} {
+			first := strings.Index(words, orders[0])
+			if first < 0 || strings.LastIndex(words, orders[1]) < first {
+				t.Error(name, "does not ask for", orders[0], "and then", orders[1])
+			}
+		}
+		if plain := regexp.MustCompile(`(?m)(^|[^/\w-])nowsync (uninstall|stop|doctor|host \w+)`).FindString(words); plain != "" {
+			t.Errorf("%s has a step that can start another program: %q", name, plain)
+		}
+	}
+	_, removal, _ := strings.Cut(steps, "pre_remove()")
+	if !strings.Contains(removal, "/usr/bin/nowsync stop") || !strings.Contains(removal, "/usr/bin/nowsync host remove --browser all") {
+		t.Error("removal leaves the service or the registrations", removal)
+	}
+}
+
+func TestArchPackageBuilds(t *testing.T) {
+	if _, err := exec.LookPath("makepkg"); err != nil {
+		t.Skip("makepkg is not on PATH")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("makepkg refuses to run as root")
+	}
+	root := small(t)
+	clients(t, root, version, version)
+	if err := release(root, testCommit); err != nil {
+		t.Fatal(err)
+	}
+	for _, machine := range []string{"x86_64", "aarch64"} {
+		dir := t.TempDir()
+		if err := os.CopyFS(dir, os.DirFS(filepath.Join(root, "dist"))); err != nil {
+			t.Fatal(err)
+		}
+		z, err := zip.OpenReader(filepath.Join(dir, "nowsync-"+version+"-aur.zip"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = os.CopyFS(dir, z)
+		z.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("makepkg", "--nodeps")
+		cmd.Dir = dir
+		// Settings and folders of this user stay out of it.
+		cmd.Env = append(os.Environ(), "CARCH="+machine, "PKGEXT=.pkg.tar", "HOME="+dir, "XDG_CONFIG_HOME="+dir, "PKGDEST="+dir, "SRCDEST="+dir, "BUILDDIR="+dir)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatal(machine, err, string(out))
+		}
+		out, err := exec.Command("bsdtar", "-tf", filepath.Join(dir, "nowsync-bin-"+version+"-1-"+machine+".pkg.tar")).Output()
+		if err != nil {
+			t.Fatal(machine, err)
+		}
+		var names []string
+		for _, name := range strings.Fields(string(out)) {
+			if !strings.HasSuffix(name, "/") {
+				names = append(names, name)
+			}
+		}
+		slices.Sort(names)
+		want := []string{".BUILDINFO", ".INSTALL", ".MTREE", ".PKGINFO", "usr/bin/nowsync",
+			"usr/share/doc/nowsync-bin/PRIVACY.md", "usr/share/doc/nowsync-bin/TROUBLESHOOTING.md", "usr/share/doc/nowsync-bin/USER_GUIDE.md",
+			"usr/share/licenses/nowsync-bin/THIRD-PARTY-NOTICES.txt",
+			"usr/share/nowsync/extension/manifest.json", "usr/share/nowsync/extension/worker.js",
+			"usr/share/nowsync/neovim/README.md", "usr/share/nowsync/neovim/doc/help.txt", "usr/share/nowsync/neovim/lua/client/init.lua", "usr/share/nowsync/neovim/plugin/client.lua",
+			"usr/share/nowsync/nowsync.vsix"}
+		if !slices.Equal(names, want) {
+			t.Error(machine, names)
 		}
 	}
 }

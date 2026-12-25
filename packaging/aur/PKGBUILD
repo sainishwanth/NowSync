@@ -1,4 +1,13 @@
-# The release fills in the version and the checksums. See docs/RELEASING.md.
+# Put these files of the same release beside this one:
+#   nowsync-@VERSION@-neovim.zip
+#   nowsync-@VERSION@-vscode.vsix
+#   nowsync-@VERSION@-linux-amd64.zip, or
+#   nowsync-@VERSION@-linux-arm64.zip on an ARM computer (aarch64)
+# Then run makepkg -si here, as your own user. The files are not public, so
+# makepkg cannot download them.
+#
+# The release fills in the version and the checksums. See docs/RELEASING.md in
+# the source repository.
 pkgname=nowsync-bin
 pkgver=@VERSION@
 pkgrel=1
@@ -44,4 +53,6 @@ package() {
   install -dm755 "$share"
   cp -r --no-preserve=ownership program/extension neovim "$share/"
   install -Dm644 "nowsync-$pkgver-vscode.vsix" "$share/nowsync.vsix"
+  install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" program/docs/*.md
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" program/THIRD-PARTY-NOTICES.txt
 }

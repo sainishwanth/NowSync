@@ -160,6 +160,9 @@ func (a app) registerWith(program string, s nativehost.Status) (nativehost.Statu
 
 // pathAdvice is empty when typing nowsync already starts the installed program.
 func pathAdvice(f *install.Folder) string {
+	// On Windows the lookup starts in the current folder, unlike PowerShell. That
+	// is often the unpacked folder, which hides what PATH really starts.
+	os.Setenv("NoDefaultCurrentDirectoryInExePath", "1")
 	found, _ := exec.LookPath("nowsync")
 	a, e := os.Stat(found)
 	b, e2 := os.Stat(f.Program())

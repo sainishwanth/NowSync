@@ -1,20 +1,27 @@
 post_install() {
   cat <<'TEXT'
 Set NowSync up as your own user, not as root:
-  1. nowsync host install --browser brave --extension-id fkkjlbnipecgbggiglbjmjhidjjemmgp
+  1. Only if you ran "nowsync install" before: /usr/bin/nowsync uninstall
+     It removes that older copy. Your files, queue and settings stay.
+  2. /usr/bin/nowsync host install --browser brave --extension-id fkkjlbnipecgbggiglbjmjhidjjemmgp
      (or chrome, chromium, edge)
-  2. Load /usr/share/nowsync/extension as an unpacked extension in that browser.
-  3. Neovim: vim.opt.runtimepath:prepend("/usr/share/nowsync/neovim")
+  3. Load /usr/share/nowsync/extension as an unpacked extension in that browser.
+  4. Neovim: vim.opt.runtimepath:prepend("/usr/share/nowsync/neovim")
      VS Code: code --install-extension /usr/share/nowsync/nowsync.vsix
-  4. nowsync doctor
-Do not run "nowsync install": it makes a second copy that pacman does not update.
+  5. /usr/bin/nowsync doctor
+Do not run "nowsync install" now: it makes a second copy that pacman does not
+update. The user guide is /usr/share/doc/nowsync-bin/USER_GUIDE.md.
+
+Before you remove this package, as your own user:
+  /usr/bin/nowsync stop
+  /usr/bin/nowsync host remove --browser all
 TEXT
 }
 
 post_upgrade() {
   cat <<'TEXT'
 NowSync was updated. As your own user:
-  1. nowsync stop
+  1. /usr/bin/nowsync stop
   2. Reload the extension on the extensions page of the browser.
   3. Restart Neovim. For VS Code install /usr/share/nowsync/nowsync.vsix again.
 TEXT
@@ -23,7 +30,10 @@ TEXT
 pre_remove() {
   cat <<'TEXT'
 Your scripts, queue, history and settings stay. Remove the extension in the
-browser yourself. If you did not run "nowsync host remove --browser all" before,
-delete com.nowsync.host.json from the NativeMessagingHosts folder of the browser.
+browser yourself. These two steps belong before the removal, as your own user:
+  /usr/bin/nowsync stop
+  /usr/bin/nowsync host remove --browser all
+If you did not run them, end the nowsync process yourself and delete
+com.nowsync.host.json from the NativeMessagingHosts folder of the browser.
 TEXT
 }
