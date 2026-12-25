@@ -15,6 +15,7 @@ import (
 	"github.com/sainishwanth/NowSync/internal/nativehost"
 	"github.com/sainishwanth/NowSync/internal/paths"
 	p "github.com/sainishwanth/NowSync/internal/protocol"
+	"github.com/sainishwanth/NowSync/internal/store"
 )
 
 // version is set by release builds with -ldflags "-X main.version=1.2.3".
@@ -28,10 +29,13 @@ func main() {
 }
 
 type status struct {
-	State    string `json:"state"`
-	Protocol string `json:"protocol"`
-	Endpoint string `json:"endpoint"`
-	Queue    string `json:"queue"`
+	PID      int      `json:"pid,omitempty"`
+	Backups  []string `json:"backups,omitempty"`
+	Warning  string   `json:"warning,omitempty"`
+	State    string   `json:"state"`
+	Protocol string   `json:"protocol"`
+	Endpoint string   `json:"endpoint"`
+	Queue    string   `json:"queue"`
 }
 
 const usage = `Usage: nowsync <command> [--json]
@@ -52,12 +56,12 @@ const usage = `Usage: nowsync <command> [--json]
                      Compare a saved version with the file (IDs: nowsync history <file>)
   diff <file> --with <origin>
                      Compare the same record on another connected instance with the file
-  doctor             Check service, browser, editors and workspace
+  doctor [--trace FILE] Check local setup or save a redacted diagnostic report
   status [--start]   Show local service and queue locations
   stop               Stop the service, for example before an upgrade
   job <id>           Inspect a numeric job
   job discard <id> [--export FILE]
-                     Delete a held or conflict job, saving its text first
+                     Delete a held, conflict or rejected job, saving its text first
   events [--cursor N] Resume events
   config list | get <key> | set <key> [value...]
                      Settings: default-editor, editor.neovim, editor.vscode, workspace
@@ -143,7 +147,10 @@ func parse(args []string) (options, bool) {
 	switch o.name {
 	case "daemon", "connect":
 		return o, len(words) == 0 && !o.json
-	case "version", "help", "doctor", "stop":
+	case "doctor":
+		o.args, ok = flags(words, map[string]*string{"--trace": &o.export})
+		return o, ok && len(o.args) == 0
+	case "version", "help", "stop":
 		return o, len(words) == 0
 	case "status":
 		o.start = len(words) == 1 && words[0] == "--start"
@@ -386,7 +393,7 @@ func (a app) status(protocol string) int {
 	if a.start {
 		connect = client.Connect
 	}
-	s := status{"stopped", protocol, a.places.Endpoint, a.places.Queue}
+	s := status{State: "stopped", Protocol: protocol, Endpoint: a.places.Endpoint, Queue: a.places.Queue}
 	c, e := connect(context.Background())
 	switch {
 	case e == nil:
@@ -399,10 +406,24 @@ func (a app) status(protocol string) int {
 	default:
 		return a.failed(e)
 	}
-	if _, q := a.places.Owner(); q != "" {
+	if pid, q := a.places.Owner(); q != "" {
+		s.PID = pid
 		s.Queue = q
 	}
-	return a.print(s, fmt.Sprintf("nowsync %s (protocol %s)\nEndpoint: %s\nQueue: %s", s.State, s.Protocol, s.Endpoint, s.Queue))
+	human := fmt.Sprintf("nowsync %s (protocol %s)\nEndpoint: %s\nQueue: %s", s.State, s.Protocol, s.Endpoint, s.Queue)
+	s.Backups, e = store.Backups(s.Queue)
+	if e != nil {
+		s.Warning = "Cannot list queue backups."
+	} else if len(s.Backups) > 0 {
+		s.Warning = "Queue backups contain script text. Keep them private."
+	}
+	if s.Warning != "" {
+		human += "\n" + s.Warning
+	}
+	for _, path := range s.Backups {
+		human += "\n" + path
+	}
+	return a.print(s, human)
 }
 
 func (a app) events(ctx context.Context, c *client.Client) int {

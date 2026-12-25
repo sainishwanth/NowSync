@@ -110,7 +110,7 @@ func (h *hub) stage(ctx context.Context, m *member, q p.EditStageParams) (any, e
 	if err != nil {
 		return nil, err
 	}
-	id, err := h.store.StageEdit(m.clientID, u, f.ID, raw)
+	id, created, err := h.store.StageEdit(m.clientID, u, f.ID, raw)
 	var limit *store.LimitError
 	if errors.As(err, &limit) {
 		return nil, d.Outcome("queue_full")
@@ -119,7 +119,7 @@ func (h *hub) stage(ctx context.Context, m *member, q p.EditStageParams) (any, e
 		return nil, err
 	}
 	j, err := h.store.Job(id)
-	if err == nil && j.Version == 1 {
+	if err == nil && created {
 		h.changed(j)
 	}
 	return details(j).Job, err
@@ -448,16 +448,36 @@ func (h *hub) reconcile(ctx context.Context, m *member, key string) (any, error)
 	return h.verify(ctx, b, &j, a)
 }
 
+// cancelEdit ends a job that was never sent. A job that holds the only copy of its
+// text is held instead, until the user exports or discards it.
 func (h *hub) cancelEdit(ctx context.Context, key string) (any, error) {
 	j, release, e := h.locked(ctx, key)
 	if e != nil {
 		return nil, e
 	}
 	defer release()
-	if j.State != d.Staged && j.State != d.AwaitingApproval && j.State != d.Ready && j.State != d.Checking {
+	a := details(j)
+	// Only reading back after an update fills in the value.
+	if _, e = d.Transition(j.State, d.Withdraw); e != nil || a.Job.Value != nil {
 		return nil, d.Outcome("wrong_state")
 	}
-	a := details(j)
+	// A missing projection or unreadable file cannot prove a second copy.
+	inFile := false
+	if f, err := h.store.ProjectionByID(j.Projection); err == nil {
+		local, state, err := h.files.Local(f)
+		inFile = err == nil && state != workspace.Missing && local == j.Update.Value
+	}
+	ended, e := h.store.Withdraw(j, inFile)
+	if e == nil {
+		h.changed(ended)
+		return details(ended).Job, nil
+	}
+	if e != store.ErrOnlyCopy {
+		return nil, e
+	}
+	if j.State == d.Held {
+		return a.Job, nil
+	}
 	a.Approval = ""
 	return h.finish(&j, a, d.Cancel)
 }

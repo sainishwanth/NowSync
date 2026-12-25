@@ -43,13 +43,15 @@ func scanJob(row *sql.Row) (Job, error) {
 func (s *Store) Job(id int64) (Job, error) { return scanJob(s.db.QueryRow(selectJob+"WHERE id=?", id)) }
 
 func (s *Store) Stage(client string, u domain.Update) (int64, error) {
-	return s.StageEdit(client, u, 0, nil)
+	id, _, err := s.StageEdit(client, u, 0, nil)
+	return id, err
 }
-func (s *Store) StageEdit(client string, u domain.Update, projection int64, metadata []byte) (int64, error) {
+func (s *Store) StageEdit(client string, u domain.Update, projection int64, metadata []byte) (int64, bool, error) {
 	if client == "" || (!u.Valid() && (projection == 0 || u.Base == "" || u.Operation == "" || u.Identity.Principal == "")) {
-		return 0, domain.InvalidUpdate
+		return 0, false, domain.InvalidUpdate
 	}
 	var id int64
+	created := false
 	err := write(s.db, func(tx *sql.Tx) error {
 		j, err := scanJob(tx.QueryRow(selectJob+"WHERE client=? AND operation=?", client, u.Operation))
 		if err == nil {
@@ -66,6 +68,7 @@ func (s *Store) StageEdit(client string, u domain.Update, projection int64, meta
 		if err != sql.ErrNoRows {
 			return err
 		}
+		created = true
 		var pending int64
 		// Everything counts that Clean will never remove by itself.
 		err = tx.QueryRow(`SELECT coalesce(sum(length(snapshot)+coalesce(length(previous),0)),0) FROM jobs LEFT JOIN edits ON job=id
@@ -93,12 +96,12 @@ func (s *Store) StageEdit(client string, u domain.Update, projection int64, meta
 		return err
 	})
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if s.stageBoundary != nil {
 		s.stageBoundary(true)
 	}
-	return id, nil
+	return id, created, nil
 }
 
 var ErrStale = errors.New("job state or version changed")
@@ -143,6 +146,9 @@ func (s *Store) AdvanceEdit(j Job, event domain.Event, data []byte) (Job, error)
 }
 func (s *Store) advance(id int64, state domain.State, version int64, event domain.Event, data []byte, u *domain.Update) (Job, error) {
 	next, err := domain.Transition(state, event)
+	if next == domain.Discarded {
+		return Job{}, errors.New("use Discard or Withdraw")
+	}
 	if err != nil {
 		return Job{}, err
 	}

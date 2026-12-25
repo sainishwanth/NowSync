@@ -67,7 +67,7 @@ func TestBrowserAllowlist(t *testing.T) {
 func TestDiscard(t *testing.T) {
 	for s := Staged; s < stateCount; s++ {
 		next, err := Transition(s, Discard)
-		allowed := s == Held || s == Conflict
+		allowed := s == Held || s == Conflict || s == Rejected
 		if (err == nil) != allowed || allowed && next != Discarded {
 			t.Error("discard from", s, next, err)
 		}

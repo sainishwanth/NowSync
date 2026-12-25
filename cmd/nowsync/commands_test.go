@@ -107,13 +107,28 @@ func TestDiscardCommand(t *testing.T) {
 		t.Fatal(e)
 	}
 	const script = "// private λ\r\n"
-	for _, op := range []string{"held", "staged"} {
+	for _, op := range []string{"held", "staged", "rejected"} {
 		u := domain.Update{Target: target, Identity: domain.Identity{Principal: "dev", Generation: "1", Scope: "app", UpdateSet: "set"}, Operation: op, Base: "b", Value: domain.Freeze([]byte(script))}
 		if _, e = s.Stage("cli", u); e != nil {
 			t.Fatal(e)
 		}
 	}
 	if _, e = s.Advance(1, domain.Staged, 1, domain.Cancel); e != nil {
+		t.Fatal(e)
+	}
+	j, e := s.Job(3)
+	for _, event := range []domain.Event{domain.Check, domain.ChecksPassed, domain.Approve} {
+		if e == nil {
+			j, e = s.Advance(3, j.State, j.Version, event)
+		}
+	}
+	if e == nil {
+		j, e = s.Dispatch(3, j.Version, func(domain.Update) error { return nil })
+	}
+	if e == nil {
+		_, e = s.Advance(3, j.State, j.Version, domain.Refused)
+	}
+	if e != nil {
 		t.Fatal(e)
 	}
 	if e = s.Close(); e != nil {
@@ -134,10 +149,18 @@ func TestDiscardCommand(t *testing.T) {
 	if out := tool(t, bin, 0, "job", "1"); !strings.Contains(out, "discarded") {
 		t.Fatal(out)
 	}
-	if out := tool(t, bin, 9, "job", "discard", "2"); !strings.Contains(out, "only held and conflict") {
+	if out := tool(t, bin, 9, "job", "discard", "2"); !strings.Contains(out, "only held, conflict and rejected") {
 		t.Fatal(out)
 	}
-	tool(t, bin, 8, "job", "discard", "3")
+	tool(t, bin, 8, "job", "discard", "4")
+
+	rejected := filepath.Join(t.TempDir(), "rejected.js")
+	if out := tool(t, bin, 0, "job", "discard", "3", "--export", rejected); strings.Contains(out, "private") || fileText(t, rejected) != script {
+		t.Fatal(out)
+	}
+	if out := tool(t, bin, 0, "job", "3"); !strings.Contains(out, "discarded") {
+		t.Fatal(out)
+	}
 }
 
 func TestDoctorProblems(t *testing.T) {

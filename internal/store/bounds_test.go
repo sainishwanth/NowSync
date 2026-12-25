@@ -22,7 +22,8 @@ func stageFor(t *testing.T, s *Store, op, before, value string) (int64, error) {
 	}
 	u := fixture(t, op)
 	u.Before, u.Value = domain.Freeze([]byte(before)), domain.Freeze([]byte(value))
-	return s.StageEdit("a", u, p.ID, []byte("{}"))
+	id, _, err := s.StageEdit("a", u, p.ID, []byte("{}"))
+	return id, err
 }
 
 // A saved job is finished. Nobody can discard it, so it must not fill the queue.
