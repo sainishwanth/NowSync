@@ -4,7 +4,7 @@ Open projected ServiceNow fields, save locally, compare with the browser's
 current read and push after a review. Requires Neovim 0.10+ and the Go `nowsync` executable. No Lua
 dependencies. On Linux, macOS or Windows, put the binary on PATH or set
 `cmd` to its absolute path. Use a signed-in, connected NowSync browser tab
-for open, refresh, diff, conflict, push, report and checking a job. Keep other sync plugins in separate workspaces.
+for pull, remote open, refresh, diff, conflict, push, report and checking a job. Keep other sync plugins in separate workspaces.
 
 ## Install from the monorepo
 
@@ -60,10 +60,15 @@ require("nowsync_client").setup({
 ```
 
 Run `:NowSyncLocal start` if autostart is off, then open a field from the
-browser. Use Tab to complete commands.
+browser. Tab completes commands, known instance URLs for `pull` and relative
+workspace paths for `open`. Run `:checkhealth nowsync_client` to see the
+program, connection and negotiated protocol version (client version offline).
 
 | Command | Effect |
 | --- | --- |
+| `:NowSyncLocal explorer` | Browse local files by instance, scope and table |
+| `:NowSyncLocal open <path>` | Open a workspace file, completing one directory at a time |
+| `:NowSyncLocal pull <origin> <scope>` | Read the scope into the workspace |
 | `:NowSyncLocal info` | Resolve the file's record and base revision locally |
 | `:NowSyncLocal status` | Show connection, workspace and current file state |
 | `:NowSyncLocal refresh` | Read again, preserving local and unsaved edits |
@@ -78,7 +83,32 @@ browser. Use Tab to complete commands.
 
 **Writes stay local.** `:w`, `:wa` and autosave never push. A modified file
 differs from its stored base. Use `:w` before diff to include your latest
-edits. Close any view with `:tabclose`.
+edits. Close the explorer with `:close` and comparison tabs with `:tabclose`.
+
+### Browse and pull
+
+Run `:NowSyncLocal explorer`. Enter expands or closes a folder and opens a
+file. Press `d` to compare, `r` to refresh one field or `R` to rescan the open
+folders. Only visible files need state lookups. Synced and modified compare
+disk with the saved base. Unsaved refers to this editor. A file with no
+record can still be opened locally.
+
+To populate the workspace, connect the instance in the browser and run
+
+```vim
+:NowSyncLocal pull https://acmedev.service-now.com x_acme_app
+```
+
+Use the technical scope name or `global`. One separate `nowsync pull` process
+reads up to four fields at once. The tab shows elapsed time until the CLI
+returns its JSON report. Press `c` to cancel. Closing the tab leaves the pull
+running. Use `:NowSyncLocal pull` alone to return to it or the last report.
+
+The report lists each field and any incomplete or unsupported tables.
+Enter opens an opened or kept file. Kept means local edits remain. Failures,
+kept fields, cancelled reads and incomplete tables prevent full success.
+Cancellation can leave completed files on disk. If the process exits without
+a report, rescan with `R` and check open buffers. Neither action pushes.
 
 ### Push
 

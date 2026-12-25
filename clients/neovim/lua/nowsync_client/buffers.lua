@@ -58,7 +58,7 @@ local function resolve(buf)
   local name = api.nvim_buf_get_name(buf)
   if name == '' then return end
   local path = vim.uv.fs_realpath(name)
-  if not path or not vim.startswith(key(path), key(root) .. '/') then return end
+  if not path or not messages.printable(path) or not vim.startswith(key(path), key(root) .. '/') then return end
   local previous = records[buf]
   connection.request('workspace.resolve', { path = path }, function(err, record)
     if err or not api.nvim_buf_is_loaded(buf) or api.nvim_buf_get_name(buf) ~= name
@@ -180,6 +180,25 @@ function M.reload(buf)
   return ok
 end
 
+--- Shows the new texts of files that the service has written, where they are open.
+function M.written(paths)
+  local changed, preserved = {}, 0
+  for _, path in ipairs(paths) do changed[key(path)] = true end
+  for _, buf in ipairs(api.nvim_list_bufs()) do
+    local name = api.nvim_buf_get_name(buf)
+    if api.nvim_buf_is_loaded(buf) and vim.bo[buf].buftype == '' and name ~= '' and changed[key(name)] then
+      if M.reload(buf) then
+        resolve(buf)
+      else
+        preserved = preserved + 1
+        local reason = vim.bo[buf].modified and 'unsaved changes were kept' or 'buffer could not be reloaded'
+        messages.warn(vim.fs.basename(name) .. ': ' .. reason .. '. Run :NowSyncLocal diff there')
+      end
+    end
+  end
+  return preserved
+end
+
 function M.request(method, done)
   local buf = api.nvim_get_current_buf()
   local name = api.nvim_buf_get_name(buf)
@@ -226,9 +245,10 @@ function M.refresh()
   end)
 end
 
-local function open(p, reply)
-  if vim.fn.filereadable(p.path) == 0 then return reply({ opened = false }) end
-  local buf = find(p.path)
+--- Shows the file in a window for files. Reports whether it could be read.
+local function show(path)
+  if vim.fn.filereadable(path) == 0 then return false end
+  local buf = find(path)
   local win = buf and vim.fn.win_findbuf(buf)[1]
   if win then
     api.nvim_set_current_win(win)
@@ -252,9 +272,26 @@ local function open(p, reply)
   end
   local saved
   if buf and win then saved = api.nvim_win_call(win, snapshot) end
-  if (not buf or not vim.bo.modified) and not read(buf, p.path) then return reply({ opened = false }) end
+  if (not buf or not vim.bo.modified) and not read(buf, path) then return false end
   if saved and api.nvim_win_is_valid(win) then api.nvim_win_call(win, function() restore(saved) end) end
   remember(api.nvim_get_current_buf())
+  return true
+end
+
+function M.unsaved(path)
+  local buf = find(path)
+  return buf ~= nil and vim.bo[buf].modified
+end
+
+--- Shows a file of the workspace that the user has picked here.
+function M.open(path)
+  if not show(path) then return false end
+  resolve(api.nvim_get_current_buf())
+  return true
+end
+
+local function open(p, reply)
+  if not show(p.path) then return reply({ opened = false }) end
   p.state = p.localChanges and 'modified' or 'synced'
   track(api.nvim_get_current_buf(), p)
   reply({ opened = true })

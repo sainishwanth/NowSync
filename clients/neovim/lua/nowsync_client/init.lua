@@ -38,6 +38,9 @@ function M.enable()
     conflict = require('nowsync_client.versions').conflict,
     history = require('nowsync_client.versions').history,
     report = require('nowsync_client.report').show,
+    explorer = require('nowsync_client.explorer').show,
+    open = require('nowsync_client.explorer').open,
+    pull = require('nowsync_client.pull').show,
     push = require('nowsync_client.push').push,
     queue = require('nowsync_client.queue').show,
     start = connection.start,
@@ -50,11 +53,21 @@ function M.enable()
   local names = vim.tbl_keys(actions)
   table.sort(names)
   vim.api.nvim_create_user_command('NowSyncLocal', function(opts)
+    if opts.fargs[1] == 'open' then return actions.open(table.concat(opts.fargs, ' ', 2):match('.+')) end
+    if opts.fargs[1] == 'pull' then return actions.pull(unpack(opts.fargs, 2)) end
     local action = actions[opts.args]
     if action then return action() end
     messages.warn('Choose ' .. table.concat(names, ', '))
-  end, { nargs = 1, complete = function(prefix)
-    return vim.tbl_filter(function(name) return vim.startswith(name, prefix) end, names)
+  end, { nargs = '+', complete = function(prefix, line, pos)
+    local args = line:sub(1, pos):match('NowSyncLocal%s+(.*)$') or ''
+    local choices = names
+    if args:match('^open%s') then return require('nowsync_client.explorer').files(prefix) end
+    if args:match('^pull%s+%S*$') then
+      choices = require('nowsync_client.explorer').instances()
+    elseif args:find('%s') then
+      return {}
+    end
+    return vim.tbl_filter(function(name) return vim.startswith(name, prefix) end, choices)
   end })
   for _, name in ipairs(names) do
     vim.keymap.set('n', '<Plug>(NowSyncLocal-' .. name .. ')', '<Cmd>NowSyncLocal ' .. name .. '<CR>')
@@ -75,6 +88,7 @@ function M.enable()
   end
   vim.api.nvim_create_autocmd('DirChanged', { group = group, callback = connection.moved })
   vim.api.nvim_create_autocmd('VimLeavePre', { group = group, callback = function()
+    require('nowsync_client.pull').leave()
     require('nowsync_client.push').leave()
     connection.stop()
   end })

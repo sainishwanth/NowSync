@@ -6,16 +6,21 @@ function M.check()
   health.start('NowSync local client')
   local program = vim.fn.exepath(vim.fs.normalize(connection.cmd[1]))
   if program == '' then
-    return health.error(connection.cmd[1] .. ' was not found. Install nowsync or configure cmd.')
+    health.error(connection.cmd[1] .. ' was not found. Install nowsync or configure cmd.')
+  else
+    health.ok(program)
   end
-  health.ok(program)
   local status = connection.status
   if status.state == 'connected' then
     health.ok('Connected with protocol ' .. status.protocol .. ' in ' .. status.root)
-  elseif status.reason then
-    health.warn(status.reason)
   else
-    health.info('Connection ' .. status.state .. '. Use :NowSyncLocal start to connect.')
+    local version = connection.major .. '.' .. connection.minor
+    local detail = 'Connection ' .. status.state .. '. Client protocol ' .. version .. '. '
+    if status.reason then
+      health.warn(detail .. status.reason)
+    else
+      health.info(detail .. 'Use :NowSyncLocal start to connect.')
+    end
   end
 end
 
