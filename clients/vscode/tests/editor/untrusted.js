@@ -7,7 +7,7 @@ const { Screen, until } = require('./screen.js');
 const launches = channel('child_process');
 // The channel can publish before spawnargs is populated.
 const children = [];
-const count = ({ child }) => children.push(child);
+const count = ({ process: child }) => children.push(child);
 const starts = () => children.filter(child => child.spawnfile === process.env.NOWSYNC_TEST_BINARY ||
   /(^|[\\/])nowsync(\.exe)?$/i.test(child.spawnfile)).length;
 
