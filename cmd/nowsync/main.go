@@ -104,16 +104,16 @@ also: the versions differ (diff), local edits were kept (refresh), a field was n
 6 startup failure or timeout, 7 queue failure, 8 job not found, 9 operation refused.`
 
 type options struct {
-	yes, force            bool
-	name, action          string
-	id                    string // of a job or a history entry
-	with                  string // origin of the instance to compare with
-	args                  []string
-	table, field          string
-	export                string
-	browser, extensionID  string
-	cursor                uint32
-	start, json, exported bool
+	yes, force           bool
+	name, action         string
+	id                   string // of a job or a history entry
+	with                 string // origin of the instance to compare with
+	args                 []string
+	table, field         string
+	export               string
+	browser, extensionID string
+	cursor               uint32
+	start, json          bool
 }
 
 // flags takes "--name value" pairs out of words. It refuses unknown and repeated ones.

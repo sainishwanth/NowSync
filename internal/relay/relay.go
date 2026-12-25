@@ -171,6 +171,11 @@ func refuse(b []byte, code int32, outcome string) (refusal []byte, request bool)
 	if json.Unmarshal(b, &header) != nil || header.ID == nil {
 		return nil, false
 	}
+	// As in the service, an unusable ID is answered on null and not sent back.
+	// Silence would leave the sender of a request waiting for its deadline.
+	if !p.ValidID(header.ID) {
+		header.ID = jsontext.Value("null")
+	}
 	refusal, err := json.Marshal(p.Failure{JSONRPC: "2.0", ID: p.ID(header.ID), Error: p.Fault{Code: code, Message: outcome, Data: p.ErrorData{Outcome: outcome}}})
 	if err != nil {
 		return nil, false
