@@ -21,7 +21,8 @@ func safe(name string) string {
 		return "unnamed"
 	}
 	if reserved(name) {
-		return "_" + name
+		// The prefix counts towards the limit too.
+		name = strings.TrimRight("_"+name[:min(len(name), maxName-1)], " .")
 	}
 	return name
 }

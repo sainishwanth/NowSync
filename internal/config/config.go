@@ -65,8 +65,9 @@ func (c Config) check() error {
 		if len(command) == 0 || !filepath.IsAbs(command[0]) {
 			return errors.New("editor." + editor + " must start with the absolute path of a program")
 		}
-		// Windows runs these through cmd.exe, which interprets the arguments.
-		switch strings.ToLower(filepath.Ext(command[0])) {
+		// Windows runs these through cmd.exe, which interprets the arguments. It
+		// also ignores dots and spaces at the end of a path, and "\." after it.
+		switch strings.ToLower(filepath.Ext(strings.TrimRight(command[0], `. /\`))) {
 		case ".bat", ".cmd":
 			return errors.New("editor." + editor + " must be a program, not a batch file; for VS Code use Code.exe")
 		}
