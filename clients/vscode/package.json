@@ -1,12 +1,12 @@
 {
   "name": "nowsync-vscode",
   "displayName": "NowSync",
-  "description": "Open a saved ServiceNow script from the local NowSync service. Saving writes only the local file.",
+  "description": "Edit saved ServiceNow scripts through the local NowSync service. Saving writes only the local file; a push is reviewed and confirmed.",
   "version": "0.1.0",
   "publisher": "nowsync",
   "private": true,
   "engines": {
-    "vscode": "^1.90.0"
+    "vscode": "^1.150.0"
   },
   "extensionKind": [
     "ui"
@@ -25,7 +25,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "npm run build && node --test tests/*.test.mjs",
+    "test": "npm run build && node --test --test-timeout=10000 tests/*.test.mjs",
     "package": "npm run build && vsce package --no-dependencies --allow-missing-repository -o nowsync.vsix"
   },
   "devDependencies": {
@@ -70,7 +70,99 @@
         "command": "nowsync.workspace",
         "title": "NowSync: Open workspace folder",
         "enablement": "nowsync.connected"
+      },
+      {
+        "command": "nowsync.push",
+        "title": "NowSync: Push saved file…",
+        "enablement": "nowsync.connected"
+      },
+      {
+        "command": "nowsync.conflict",
+        "title": "NowSync: Resolve conflict…",
+        "enablement": "nowsync.connected"
+      },
+      {
+        "command": "nowsync.history",
+        "title": "NowSync: Show saved versions",
+        "enablement": "nowsync.connected"
+      },
+      {
+        "command": "nowsync.report",
+        "title": "NowSync: List current update set",
+        "enablement": "nowsync.connected"
+      },
+      {
+        "command": "nowsync.reconcile",
+        "title": "NowSync: Check the result",
+        "icon": "$(search)",
+        "enablement": "nowsync.connected"
+      },
+      {
+        "command": "nowsync.refreshViews",
+        "title": "NowSync: Reload the sidebar",
+        "icon": "$(refresh)",
+        "enablement": "nowsync.connected"
       }
-    ]
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "nowsync",
+          "title": "NowSync",
+          "icon": "media/nowsync.svg"
+        }
+      ]
+    },
+    "views": {
+      "nowsync": [
+        {
+          "id": "nowsync.files",
+          "name": "Files"
+        },
+        {
+          "id": "nowsync.jobs",
+          "name": "Job queue"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "nowsync.files",
+        "contents": "NowSync is not connected.\n[Reconnect](command:nowsync.reconnect)",
+        "when": "!nowsync.connected"
+      },
+      {
+        "view": "nowsync.files",
+        "contents": "No files yet. Open a script from the browser extension.",
+        "when": "nowsync.connected"
+      },
+      {
+        "view": "nowsync.jobs",
+        "contents": "No jobs.",
+        "when": "nowsync.connected"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "nowsync.reconcile",
+          "when": "false"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "nowsync.refreshViews",
+          "when": "view == nowsync.files || view == nowsync.jobs",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "nowsync.reconcile",
+          "when": "view == nowsync.jobs && viewItem == job.unknown",
+          "group": "inline"
+        }
+      ]
+    }
   }
 }
