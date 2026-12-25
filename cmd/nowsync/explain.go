@@ -19,11 +19,15 @@ var advice = map[p.Outcome][2]string{
 	"too_large":             {"the text is too large to transfer", "edit this field in ServiceNow"},
 	"invalid_reply":         {"the browser returned something else than was asked for", "update the extension and nowsync to the same version"},
 	"busy":                  {"too many operations are running", "wait a moment and try again"},
-	"unsupported_field":     {"NowSync does not handle this table and field", "use sys_script_include and script"},
+	"unsupported_field":     {"NowSync does not handle this table and field", "use a table and field from the list in the README"},
 	"not_in_workspace":      {"this file does not belong to a ServiceNow record", "open the field with NowSync first"},
 	"file_unavailable":      {"the file or its folder cannot be read or written, or is not UTF-8", "check that it exists and is not locked by another program"},
 	"invalid_config":        {"the settings file is not valid", "run nowsync config list"},
 	"job_active":            {"only held and conflict jobs can be discarded", "check the job with nowsync job <id>"},
+	"history_not_found":     {"this file has no saved version with this ID", "list the saved versions with nowsync history <file>"},
+	"scope_not_found":       {"the instance has no scope with this name, or does not show it to you", "check the name, such as x_acme_app or global"},
+	"provider_outdated":     {"the NowSync extension in the browser is too old for this", "update the extension"},
+	"set_unknown":           {"there is no current update set for you on this instance, or the instance does not show it", "choose one in ServiceNow and try again"},
 	"unsupported":           {"the running service does not support this", "run nowsync stop and try again"},
 	"internal_error":        {"the service failed", "run nowsync doctor"},
 }
@@ -45,7 +49,23 @@ func reason(d p.ErrorData) (problem, next string) {
 	return text[0], text[1]
 }
 
+// notCompared names the side of a comparison that the refusal is about.
+type notCompared struct {
+	side string
+	error
+}
+
+func (e *notCompared) Unwrap() error { return e.error }
+
 func explain(e error) string {
+	var compared *notCompared
+	if errors.As(e, &compared) {
+		return "cannot compare with " + compared.side + ": " + explain(compared.error)
+	}
+	var reported *notReported
+	if errors.As(e, &reported) {
+		return reported.explain()
+	}
 	var refusal *p.Refusal
 	if !errors.As(e, &refusal) {
 		return e.Error()

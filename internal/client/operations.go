@@ -59,6 +59,34 @@ func (c *Client) Diff(ctx context.Context, file string) (p.FieldDiffResult, erro
 	return r.(*p.FieldDiffReply).Result, nil
 }
 
+// Compare reads a saved version, or the same record on another instance.
+func (c *Client) Compare(ctx context.Context, q p.FieldCompareParams) (p.FieldCompareResult, error) {
+	r, e := c.call(ctx, "field.compare", q, slow)
+	if e != nil {
+		return p.FieldCompareResult{}, e
+	}
+	return r.(*p.FieldCompareReply).Result, nil
+}
+
+// ListScope names the supported fields of one scope. The service reads the names in
+// pages, each with its own deadline.
+func (c *Client) ListScope(ctx context.Context, q p.ScopeListParams) (p.ScopeListResult, error) {
+	r, e := c.call(ctx, "scope.list", q, 10*time.Minute)
+	if e != nil {
+		return p.ScopeListResult{}, e
+	}
+	return r.(*p.ScopeListReply).Result, nil
+}
+
+// ReportUpdates lists the current update set. The service reads it in pages, like a scope.
+func (c *Client) ReportUpdates(ctx context.Context, origin string) (p.ReportUpdatesResult, error) {
+	r, e := c.call(ctx, "report.updates", p.ReportUpdatesParams{Origin: origin}, 10*time.Minute)
+	if e != nil {
+		return p.ReportUpdatesResult{}, e
+	}
+	return r.(*p.ReportUpdatesReply).Result, nil
+}
+
 func (c *Client) Inspect(ctx context.Context) (p.ServiceInspectResult, error) {
 	r, e := c.call(ctx, "service.inspect", p.ServiceInspectParams{}, slow)
 	if e != nil {

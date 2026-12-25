@@ -131,7 +131,9 @@
         "queue_full",
         "no_conflict",
         "unsaved_edits",
-        "history_not_found"
+        "history_not_found",
+        "scope_not_found",
+        "provider_outdated"
       ]
     },
     "State": {
@@ -165,7 +167,44 @@
     "Revision": {"type": "string", "pattern": "^[0-9]{1,10}$"},
     "Stamp": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$"},
     "ScopeID": {"type": "string", "pattern": "^(global|[a-f0-9]{32})$"},
+    "ScopeName": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,99}$"},
     "Access": {"type": "string", "enum": ["present", "missing", "hidden", "denied"]},
+    "TableCount": {
+      "type": "object",
+      "properties": {"table": {"$ref": "#/$defs/Table"}, "count": {"$ref": "#/$defs/Count"}},
+      "required": ["table", "count"],
+      "additionalProperties": true
+    },
+    "RecordName": {
+      "type": "object",
+      "properties": {"id": {"$ref": "#/$defs/RecordID"}, "name": {"$ref": "#/$defs/Label"}},
+      "required": ["id"],
+      "additionalProperties": true
+    },
+    "ScopeField": {
+      "type": "object",
+      "properties": {"table": {"$ref": "#/$defs/Table"}, "recordId": {"$ref": "#/$defs/RecordID"}, "field": {"$ref": "#/$defs/Field"}, "name": {"$ref": "#/$defs/Label"}},
+      "required": ["table", "recordId", "field"],
+      "additionalProperties": true
+    },
+    "ScopeProblem": {
+      "type": "object",
+      "properties": {"table": {"$ref": "#/$defs/Table"}, "outcome": {"$ref": "#/$defs/Outcome"}, "access": {"$ref": "#/$defs/Access"}},
+      "required": ["table", "outcome"],
+      "additionalProperties": true
+    },
+    "UpdateEntry": {
+      "type": "object",
+      "properties": {"id": {"$ref": "#/$defs/RecordID"}, "table": {"$ref": "#/$defs/Table"}, "recordId": {"$ref": "#/$defs/RecordID"}, "name": {"$ref": "#/$defs/Label"}},
+      "required": ["id"],
+      "additionalProperties": true
+    },
+    "UpdateRecord": {
+      "type": "object",
+      "properties": {"table": {"$ref": "#/$defs/Table"}, "recordId": {"$ref": "#/$defs/RecordID"}, "name": {"$ref": "#/$defs/Label"}},
+      "required": ["table", "recordId"],
+      "additionalProperties": true
+    },
     "EditorChoice": {"type": "string", "enum": ["neovim", "vscode", "ask", "none"]},
     "Route": {"type": "string", "enum": ["delivered", "launched", "choose", "none", "not_configured", "not_found", "no_answer"]},
     "FileState": {"type": "string", "enum": ["created", "updated", "unchanged", "local_changes"]},
@@ -1533,6 +1572,181 @@
       "additionalProperties": true,
       "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
     },
+    "ProviderScopeMethod": {"type": "string", "enum": ["provider.scope"]},
+    "ProviderScopeParams": {
+      "type": "object",
+      "properties": {"origin": {"$ref": "#/$defs/Origin"}, "scope": {"$ref": "#/$defs/ScopeName"}},
+      "required": ["origin", "scope"],
+      "additionalProperties": false
+    },
+    "ProviderScopeResult": {
+      "type": "object",
+      "properties": {
+        "origin": {"$ref": "#/$defs/Origin"},
+        "userId": {"$ref": "#/$defs/RecordID"},
+        "access": {"$ref": "#/$defs/Access"},
+        "scope": {"$ref": "#/$defs/Scope"},
+        "tables": {"type": "array", "items": {"$ref": "#/$defs/TableCount"}}
+      },
+      "required": ["origin", "userId", "access", "tables"],
+      "additionalProperties": true
+    },
+    "ProviderScopeRequest": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "method": {"$ref": "#/$defs/ProviderScopeMethod"}, "params": {"$ref": "#/$defs/ProviderScopeParams"}},
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+    "ProviderScopeReply": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "result": {"$ref": "#/$defs/ProviderScopeResult"}},
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": true,
+      "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
+    },
+    "ProviderListMethod": {"type": "string", "enum": ["provider.list"]},
+    "ProviderListParams": {
+      "type": "object",
+      "properties": {
+        "origin": {"$ref": "#/$defs/Origin"},
+        "table": {"$ref": "#/$defs/Table"},
+        "scopeId": {"$ref": "#/$defs/ScopeID"},
+        "offset": {"$ref": "#/$defs/Count"},
+        "limit": {"$ref": "#/$defs/Count"}
+      },
+      "required": ["origin", "table", "scopeId", "offset", "limit"],
+      "additionalProperties": false
+    },
+    "ProviderListResult": {
+      "type": "object",
+      "properties": {
+        "origin": {"$ref": "#/$defs/Origin"},
+        "table": {"$ref": "#/$defs/Table"},
+        "scopeId": {"$ref": "#/$defs/ScopeID"},
+        "offset": {"$ref": "#/$defs/Count"},
+        "userId": {"$ref": "#/$defs/RecordID"},
+        "access": {"$ref": "#/$defs/Access"},
+        "records": {"type": "array", "items": {"$ref": "#/$defs/RecordName"}}
+      },
+      "required": ["origin", "table", "scopeId", "offset", "userId", "access", "records"],
+      "additionalProperties": true
+    },
+    "ProviderListRequest": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "method": {"$ref": "#/$defs/ProviderListMethod"}, "params": {"$ref": "#/$defs/ProviderListParams"}},
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+    "ProviderListReply": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "result": {"$ref": "#/$defs/ProviderListResult"}},
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": true,
+      "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
+    },
+    "ScopeListMethod": {"type": "string", "enum": ["scope.list"]},
+    "ScopeListParams": {
+      "type": "object",
+      "properties": {"origin": {"$ref": "#/$defs/Origin"}, "scope": {"$ref": "#/$defs/ScopeName"}},
+      "required": ["origin", "scope"],
+      "additionalProperties": false
+    },
+    "ScopeListResult": {
+      "type": "object",
+      "properties": {
+        "scope": {"$ref": "#/$defs/Scope"},
+        "fields": {"type": "array", "items": {"$ref": "#/$defs/ScopeField"}},
+        "skipped": {"type": "array", "items": {"$ref": "#/$defs/TableCount"}},
+        "problems": {"type": "array", "items": {"$ref": "#/$defs/ScopeProblem"}}
+      },
+      "required": ["scope", "fields", "skipped", "problems"],
+      "additionalProperties": true
+    },
+    "ScopeListRequest": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "method": {"$ref": "#/$defs/ScopeListMethod"}, "params": {"$ref": "#/$defs/ScopeListParams"}},
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+    "ScopeListReply": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "result": {"$ref": "#/$defs/ScopeListResult"}},
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": true,
+      "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
+    },
+    "ProviderUpdatesMethod": {"type": "string", "enum": ["provider.updates"]},
+    "ProviderUpdatesParams": {
+      "type": "object",
+      "properties": {
+        "origin": {"$ref": "#/$defs/Origin"},
+        "updateSetId": {"$ref": "#/$defs/RecordID"},
+        "offset": {"$ref": "#/$defs/Count"},
+        "limit": {"$ref": "#/$defs/Count"}
+      },
+      "required": ["origin", "updateSetId", "offset", "limit"],
+      "additionalProperties": false
+    },
+    "ProviderUpdatesResult": {
+      "type": "object",
+      "properties": {
+        "origin": {"$ref": "#/$defs/Origin"},
+        "updateSetId": {"$ref": "#/$defs/RecordID"},
+        "offset": {"$ref": "#/$defs/Count"},
+        "userId": {"$ref": "#/$defs/RecordID"},
+        "access": {"$ref": "#/$defs/Access"},
+        "count": {"$ref": "#/$defs/Count"},
+        "entries": {"type": "array", "items": {"$ref": "#/$defs/UpdateEntry"}}
+      },
+      "required": ["origin", "updateSetId", "offset", "userId", "access", "count", "entries"],
+      "additionalProperties": true
+    },
+    "ProviderUpdatesRequest": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "method": {"$ref": "#/$defs/ProviderUpdatesMethod"}, "params": {"$ref": "#/$defs/ProviderUpdatesParams"}},
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+    "ProviderUpdatesReply": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "result": {"$ref": "#/$defs/ProviderUpdatesResult"}},
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": true,
+      "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
+    },
+    "ReportUpdatesMethod": {"type": "string", "enum": ["report.updates"]},
+    "ReportUpdatesParams": {
+      "type": "object",
+      "properties": {"origin": {"$ref": "#/$defs/Origin"}},
+      "required": ["origin"],
+      "additionalProperties": false
+    },
+    "ReportUpdatesResult": {
+      "type": "object",
+      "properties": {
+        "origin": {"$ref": "#/$defs/Origin"},
+        "user": {"$ref": "#/$defs/User"},
+        "updateSet": {"$ref": "#/$defs/UpdateSet"},
+        "records": {"type": "array", "items": {"$ref": "#/$defs/UpdateRecord"}},
+        "hidden": {"$ref": "#/$defs/Count"},
+        "unnamed": {"$ref": "#/$defs/Count"}
+      },
+      "required": ["origin", "user", "updateSet", "records", "hidden", "unnamed"],
+      "additionalProperties": true
+    },
+    "ReportUpdatesRequest": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "method": {"$ref": "#/$defs/ReportUpdatesMethod"}, "params": {"$ref": "#/$defs/ReportUpdatesParams"}},
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+    "ReportUpdatesReply": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "result": {"$ref": "#/$defs/ReportUpdatesResult"}},
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": true,
+      "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
+    },
     "EditorOpenMethod": {"type": "string", "enum": ["editor.open"]},
     "EditorOpenParams": {
       "type": "object",
@@ -1661,6 +1875,42 @@
     "FieldDiffReply": {
       "type": "object",
       "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "result": {"$ref": "#/$defs/FieldDiffResult"}},
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": true,
+      "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
+    },
+    "FieldCompareMethod": {"type": "string", "enum": ["field.compare"]},
+    "FieldCompareParams": {
+      "type": "object",
+      "properties": {"path": {"$ref": "#/$defs/Path"}, "historyId": {"$ref": "#/$defs/Key"}, "origin": {"$ref": "#/$defs/Origin"}},
+      "required": ["path"],
+      "additionalProperties": false
+    },
+    "FieldCompareResult": {
+      "type": "object",
+      "properties": {
+        "handle": {"$ref": "#/$defs/Key"},
+        "path": {"$ref": "#/$defs/Path"},
+        "origin": {"$ref": "#/$defs/Origin"},
+        "revision": {"$ref": "#/$defs/Revision"},
+        "local": {"$ref": "#/$defs/Text"},
+        "other": {"$ref": "#/$defs/Text"},
+        "otherOrigin": {"$ref": "#/$defs/Origin"},
+        "otherRevision": {"$ref": "#/$defs/Revision"},
+        "history": {"$ref": "#/$defs/HistoryEntry"}
+      },
+      "required": ["handle", "path", "origin", "revision", "local", "other", "otherOrigin", "otherRevision"],
+      "additionalProperties": true
+    },
+    "FieldCompareRequest": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "method": {"$ref": "#/$defs/FieldCompareMethod"}, "params": {"$ref": "#/$defs/FieldCompareParams"}},
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+    "FieldCompareReply": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "result": {"$ref": "#/$defs/FieldCompareResult"}},
       "required": ["jsonrpc", "id", "result"],
       "additionalProperties": true,
       "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
@@ -2055,6 +2305,16 @@
     {"$ref": "#/$defs/ProviderUpdateReply"},
     {"$ref": "#/$defs/ProviderCaptureRequest"},
     {"$ref": "#/$defs/ProviderCaptureReply"},
+    {"$ref": "#/$defs/ProviderScopeRequest"},
+    {"$ref": "#/$defs/ProviderScopeReply"},
+    {"$ref": "#/$defs/ProviderListRequest"},
+    {"$ref": "#/$defs/ProviderListReply"},
+    {"$ref": "#/$defs/ScopeListRequest"},
+    {"$ref": "#/$defs/ScopeListReply"},
+    {"$ref": "#/$defs/ProviderUpdatesRequest"},
+    {"$ref": "#/$defs/ProviderUpdatesReply"},
+    {"$ref": "#/$defs/ReportUpdatesRequest"},
+    {"$ref": "#/$defs/ReportUpdatesReply"},
     {"$ref": "#/$defs/EditorOpenRequest"},
     {"$ref": "#/$defs/EditorOpenReply"},
     {"$ref": "#/$defs/EditorStateRequest"},
@@ -2063,6 +2323,8 @@
     {"$ref": "#/$defs/FieldRefreshReply"},
     {"$ref": "#/$defs/FieldDiffRequest"},
     {"$ref": "#/$defs/FieldDiffReply"},
+    {"$ref": "#/$defs/FieldCompareRequest"},
+    {"$ref": "#/$defs/FieldCompareReply"},
     {"$ref": "#/$defs/WorkspaceResolveRequest"},
     {"$ref": "#/$defs/WorkspaceResolveReply"},
     {"$ref": "#/$defs/ServiceInspectRequest"},

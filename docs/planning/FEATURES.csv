@@ -20,7 +20,7 @@ F18,S5,Native distribution,Installer,"Clean install, update, repair, remove","Re
 F19,S6,Field catalog,Editors,"Open supported rule, client script and widget fields","Text, language and identity correct per class",Unsupported class is read-only,Planned
 F20,S6,History and compare,Editors,Pick prior revision or second instance,Read-only diff labels both sides,No implicit match by name or cross-instance write,Planned
 F21,S6,Bulk workflows,Developer,Scope pull and reviewed queue,"Per-record receipts, bounded concurrency and cancellation","Partial failures visible, no blanket success",Planned
-F22,S6,Module demonstration,All clients,Install a read-only update set report,View same results through four clients without core change,Denied consistently; uninstall removes actions,Planned
+F22,S6,Update set report,CLI,"List the current update set without installing anything","One service message, records the user can see",No write and no instance configuration,Planned
 F23,S7,Desktop qualification,QA,Run platform and load gates,Publish supported combinations with evidence,Unproven combinations remain experimental,Planned
 F24,Later,Browser suite,Browser,Run standalone commands and inspection,"Navigation, forms, lists, scripts, snippets, CSDM and dashboards independent of editor",No daemon required for local actions,Planned
 F25,Later,Developer tooling,Editors + CLI,Find references or inspect impact,"Shared metadata and source index supports LSP, diagnostics, update reviews and CI",No private results across principals,Planned

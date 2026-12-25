@@ -29,9 +29,12 @@ func (a app) confirm() bool {
 	answer, e := bufio.NewReader(os.Stdin).ReadString('\n')
 	return e == nil && strings.EqualFold(strings.TrimSpace(answer), "y")
 }
+
+var instanceOrigin = regexp.MustCompile(`^https://[a-z0-9][a-z0-9-]{0,62}\.service-now\.com$`)
+
 func (a app) setPush() int {
 	origin := a.args[0]
-	if !regexp.MustCompile(`^https://[a-z0-9][a-z0-9-]{0,62}\.service-now\.com$`).MatchString(origin) {
+	if !instanceOrigin.MatchString(origin) {
 		fmt.Fprintln(a.stderr, "Invalid instance origin")
 		return 2
 	}

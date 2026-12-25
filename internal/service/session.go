@@ -22,10 +22,10 @@ const minor = 1
 // offers lists what each kind of client may use. It also keeps a browser away
 // from local files and from stopping the service.
 var offers = map[p.Kind][]string{
-	"browser": {"provider.register", "provider.read", "provider.identity", "provider.update", "provider.capture", "field.open"},
+	"browser": {"provider.register", "provider.read", "provider.identity", "provider.update", "provider.capture", "provider.scope", "provider.list", "provider.updates", "field.open"},
 	"neovim":  {"editor.register", "editor.open", "editor.state", "field.open", "field.refresh", "field.diff", "workspace.resolve"},
 	"vscode":  {"editor.register", "editor.open", "editor.state", "field.open", "field.refresh", "field.diff", "workspace.resolve"},
-	"cli":     {"field.open", "field.refresh", "field.diff", "workspace.resolve", "service.inspect", "service.stop", "job.export", "job.discard"},
+	"cli":     {"field.open", "field.refresh", "field.diff", "field.compare", "scope.list", "workspace.resolve", "service.inspect", "service.stop", "job.export", "job.discard"},
 }
 
 func available(kind p.Kind) []p.Capability {
@@ -34,7 +34,7 @@ func available(kind p.Kind) []p.Capability {
 		list = append(list, p.Capability{Name: "job.changed", Version: 1})
 	}
 	if kind != "browser" {
-		for _, name := range []string{"job.reconcile", "edit.cancel", "job.list", "history.list", "history.read", "conflict.resolve", "edit.stage", "edit.review", "edit.commit", "push.status"} {
+		for _, name := range []string{"job.reconcile", "edit.cancel", "job.list", "history.list", "history.read", "conflict.resolve", "edit.stage", "edit.review", "edit.commit", "push.status", "report.updates"} {
 			list = append(list, p.Capability{Name: name, Version: 1})
 		}
 	}
@@ -250,6 +250,10 @@ func (m *member) dispatch(ctx context.Context, id p.ID, method string, req any) 
 		return m.slow(id, func(ctx context.Context) (any, error) { return h.open(ctx, m, q.Params) })
 	case *p.FieldRefreshRequest:
 		return m.slow(id, func(ctx context.Context) (any, error) { return h.refresh(ctx, m, q.Params.Path) })
+	case *p.ScopeListRequest:
+		return m.slow(id, func(ctx context.Context) (any, error) { return h.listScope(ctx, m, q.Params) })
+	case *p.ReportUpdatesRequest:
+		return m.slow(id, func(ctx context.Context) (any, error) { return h.reportUpdates(ctx, m, q.Params.Origin) })
 	case *p.PushStatusRequest:
 		return quick(h.pushStatus(q.Params.Origin))
 	case *p.EditCommitRequest:
@@ -272,6 +276,8 @@ func (m *member) dispatch(ctx context.Context, id p.ID, method string, req any) 
 		return m.slow(id, func(ctx context.Context) (any, error) { return h.stage(ctx, m, q.Params) })
 	case *p.FieldDiffRequest:
 		return m.slow(id, func(ctx context.Context) (any, error) { return h.diff(ctx, m, q.Params.Path) })
+	case *p.FieldCompareRequest:
+		return m.slow(id, func(ctx context.Context) (any, error) { return h.compare(ctx, m, q.Params) })
 	}
 	return quick(nil, errUnsupported)
 }

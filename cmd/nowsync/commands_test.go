@@ -16,7 +16,7 @@ import (
 
 func TestParse(t *testing.T) {
 	for _, line := range []string{
-		"open https://acmedev.service-now.com " + sysID, "open --table t a b --field f --json", "refresh a.js", "diff --json a.js", "doctor --json", "stop", "connect",
+		"open https://acmedev.service-now.com " + sysID, "open --table t a b --field f --json", "refresh a.js", "diff --json a.js", "diff a.js --history 3", "diff --history 3 a.js --json", "diff a.js --with https://acmedevtest.service-now.com", "doctor --json", "stop", "connect",
 		"job 1", "job discard 1", "job discard 1 --export f", "job discard --export f 1", "events --cursor 3", "config list", "config get workspace", "config set workspace",
 		"host install --browser all", "host install --browser edge --extension-id x", "host status --browser chrome --json", "native-host x --parent-window=0",
 	} {
@@ -26,6 +26,9 @@ func TestParse(t *testing.T) {
 	}
 	for _, line := range []string{
 		"open", "open a", "open a b c", "open a b --table", "open a b --shell x", "open a b --table x --table y", "refresh", "refresh a b", "diff", "doctor x", "stop now",
+		"diff a b", "diff --history 3", "diff a --history", "diff a --history x", "diff a --history 0", "diff a --history 3 --history 4", "diff a --with", "diff a --with acmedevtest",
+		"diff a --with acmedevtest.service-now.com", "diff a --with http://acmedevtest.service-now.com", "diff a --with https://acmedevtest.service-now.com/x", "diff a --name Greeting",
+		"diff a --history 3 --with https://acmedevtest.service-now.com",
 		"connect --json", "job discard", "job discard x", "job discard 1 --export", "job discard 1 2", "job remove 1", "config", "config get", "config drop x",
 		"host install", "host install --browser firefox", "host remove --browser chrome --extension-id x", "host clean --browser chrome", "native-host",
 	} {
@@ -181,7 +184,7 @@ func TestRefusedCommands(t *testing.T) {
 func TestAdvice(t *testing.T) {
 	for _, outcome := range []domain.Outcome{
 		domain.ProviderUnavailable, domain.ProviderDisconnected, domain.AccountAmbiguous, domain.IdentityChanged, domain.NotSignedIn, domain.TabUnavailable, domain.InstanceUnavailable,
-		domain.Timeout, domain.TooLarge, domain.InvalidReply, domain.Busy, domain.UnsupportedField, domain.NotInWorkspace, domain.FileUnavailable, domain.InvalidConfig,
+		domain.Timeout, domain.TooLarge, domain.InvalidReply, domain.Busy, domain.UnsupportedField, domain.NotInWorkspace, domain.FileUnavailable, domain.InvalidConfig, domain.ScopeNotFound, domain.ProviderOutdated, domain.SetUnknown,
 	} {
 		if text := advice[string(outcome)]; text[0] == "" || text[1] == "" {
 			t.Error("no advice for", outcome)

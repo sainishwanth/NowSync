@@ -49,11 +49,93 @@ An editor that is already connected is always used first. Otherwise nowsync star
 
 ## Files
 
-Scripts are at `<workspace>/<instance>/<scope>/<table>/<name>.<field>.js`. When two records would share a name, the
+Scripts are at `<workspace>/<instance>/<scope>/<table>/<name>.<field>.js`. The template of a widget ends in
+`.template.html` and its CSS in `.css.css`. When two records would share a name, the
 later one gets part of its sys_id. The database, not the name, decides which record a file belongs to, so a renamed or
 copied file is not connected to a record.
 
 Local edits are never overwritten. `refresh` keeps them, reports it and exits with 1; `diff` shows both versions.
+
+## Pull a scope
+
+`nowsync pull <origin> <scope>` reads every supported field of one scope into the workspace. The scope is its technical
+name, such as `x_acme_app`, or `global`. There is no way to pull every scope at once.
+
+```text
+$ nowsync pull https://acmedev.service-now.com x_acme_app
+skipped: sys_ui_page: NowSync does not support this table (records: 2)
+opened: sys_script_include Greeting (11111111111111111111111111111111) script: created /home/dev/NowSync/acmedev/x_acme_app/sys_script_include/Greeting.script.js
+kept: sys_script Set greeting (55555555555555555555555555555555) script: the file has local edits /home/dev/NowSync/acmedev/x_acme_app/sys_script/Set greeting.script.js
+failed: sys_ui_script Shared (66666666666666666666666666666666) script: the browser did not answer in time; check the instance in your browser and try again
+Opened 1 of 3 supported fields of x_acme_app on https://acmedev.service-now.com; kept: 1, failed: 1
+```
+
+| Line | Meaning |
+| --- | --- |
+| `opened` | The file holds the server version: `created`, `updated` or `unchanged`. No editor is started |
+| `kept` | Local or unsaved edits were found, so the file was left alone, as with `refresh` |
+| `failed` | Why the field could not be read. For a whole table: why its records could not all be listed |
+| `cancelled` | The pull was interrupted before this field was read |
+| `skipped` | A table that NowSync does not support. Nothing of it is written, and it is not a failure |
+
+- The command exits with 0 only when every listed field was opened and every supported table was listed completely.
+- At most four fields are read at a time.
+- Ctrl+C starts no new reads. The reads already sent are finished and reported, and none is sent again. A second Ctrl+C
+  leaves at once.
+- Instances that look like production can be pulled. A pull never pushes and does not enable push.
+- With `--json` the whole report is one object, printed at the end.
+- A browser must be connected to the instance, with an extension of the same version as nowsync.
+
+## Report the current update set
+
+`nowsync report <origin>` lists the records in your current update set on that instance: table, name and sys_id.
+
+```text
+$ nowsync report https://acmedev.service-now.com
+Update set: Greeting work (in progress) of Dev Example on https://acmedev.service-now.com
+sys_script_include Greeting (11111111111111111111111111111111)
+sys_ui_page [no name shown] (55555555555555555555555555555555)
+Records: 2; hidden: 1; entries without a sys_id: 1
+```
+
+- It only reads. It never changes a record or an update set, never enables or starts a push, and writes no file. Nothing
+  has to be installed or configured on the instance. Instances that look like production can be reported.
+- The list comes from the entries of the update set (`sys_update_xml`), so it includes tables that NowSync cannot open.
+  The records themselves are not read. A record that the update set deletes is listed like any other.
+- `hidden` is the number of entries that the instance counts but does not show you. An entry that the instance leaves out
+  of its count as well cannot be reported.
+- `entries without a sys_id` are changes such as dictionary entries and form layouts. The update set names them by their
+  content, so there is no sys_id to print. They are counted, not listed.
+- If no browser is connected, or there is no current update set that NowSync can see, the command says so, prints no
+  records and exits with 9. A report that fails half-way prints no records either.
+- With `--json` the report is one object: `origin`, `user`, `updateSet`, `records`, `hidden` and `unnamed`.
+- The extension must be of the same version as nowsync.
+
+## Compare
+
+| Command | Compares the file with |
+| --- | --- |
+| `nowsync diff <file>` | The current version on the instance the file came from |
+| `nowsync diff <file> --history <id>` | A saved version of this file. `nowsync history <file>` lists the IDs. Works without a browser |
+| `nowsync diff <file> --with <origin>` | The same table, sys_id and field on another connected instance |
+
+```text
+$ nowsync diff Greeting.script.js --with https://acmedevtest.service-now.com
+--- https://acmedevtest.service-now.com (revision 4)
++++ /home/dev/NowSync/acmedev/global/sys_script_include/Greeting.script.js (https://acmedev.service-now.com, base revision 7)
+
+$ nowsync diff Greeting.script.js --history 3
+--- history 3 (saved 2026-01-02T03:04:05Z, revision 7)
++++ /home/dev/NowSync/acmedev/global/sys_script_include/Greeting.script.js (https://acmedev.service-now.com, base revision 8)
+```
+
+All three only read: they never write the file or an instance, and never enable or start a push. Lines with `-` are the
+other version, lines with `+` are the file. Equal texts print nothing and exit with 0.
+
+`--with` needs the full origin, such as `https://acmedevtest.service-now.com`, and a browser that is connected to it.
+It never searches by name: a script that has another sys_id there is reported as missing. The two flags cannot be combined.
+
+## Clean-up
 
 At startup the service deletes finished jobs older than 30 days and all but the three newest database backups.
 Held and conflict jobs stay until `nowsync job discard <id>`. Add `--export FILE` to save the text to a new file first.
@@ -63,7 +145,7 @@ Held and conflict jobs stay until `nowsync job discard <id>`. Add `--export FILE
 | Code | Meaning |
 | --- | --- |
 | 0 | Success |
-| 1 | Request failed; also: the versions differ (`diff`), local edits were kept (`refresh`), problems found (`doctor`) |
+| 1 | Request failed; also: the versions differ (`diff`), local edits were kept (`refresh`), a field was not opened (`pull`), problems found (`doctor`) |
 | 2 | Wrong usage |
 | 3 | The service is already running (`daemon`) |
 | 4 | Permission refused |

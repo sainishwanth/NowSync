@@ -40,18 +40,26 @@ export class Instance {
       row.sys_updated_by=this.user.user_name;
       return json(200,{result:row});
     }
-    const fields=url.searchParams.get('sysparm_fields').split(',');
+    const fields=url.searchParams.get('sysparm_fields')?.split(',');
     const cut=row=>Object.fromEntries(fields.filter(f=>f in row && !this.hidden.has(table+'.'+f)).map(f=>[f,row[f]]));
     if (id) {
       const row=rows.find(r=>r.sys_id===id);
       return row?json(200,{result:cut(row)}):failure(404,'No Record found');
     }
-    const terms=url.searchParams.get('sysparm_query').split('^');
+    const query=url.searchParams.get('sysparm_query').split('^'), terms=query.filter(term=>!term.startsWith('ORDERBY'));
     const found=rows.filter(row=>terms.every(term=>{
       if (term==='sys_id=javascript:gs.getUserID()') return row.sys_id===this.user.sys_id;
       const [,name,op,value]=term.match(/^([\w.]+?)(=|IN)(.*)$/);
       return op==='='?row[name]===value:value.split(',').includes(row[name]);
     }));
-    return json(200,{result:found.slice(0,Number(url.searchParams.get('sysparm_limit'))).map(cut)});
+    if (url.pathname.startsWith('/api/now/stats/')) {
+      const by=url.searchParams.get('sysparm_group_by');
+      if (!by) return json(200,{result:{stats:{count:String(found.length)}}});
+      return json(200,{result:Object.entries(Object.groupBy(found,row=>row[by])).map(([value,rows])=>
+        ({stats:{count:String(rows.length)},groupby_fields:[{field:by,value}]}))});
+    }
+    if (query.includes('ORDERBYsys_id')) found.sort((a,b)=>a.sys_id<b.sys_id?-1:1);
+    const offset=Number(url.searchParams.get('sysparm_offset') ?? 0);
+    return json(200,{result:found.slice(offset,offset+Number(url.searchParams.get('sysparm_limit'))).map(cut)});
   }
 }

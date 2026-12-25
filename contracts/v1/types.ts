@@ -276,6 +276,37 @@ export type Fault = {
   message: Text;
 };
 export type Field = string;
+export type FieldCompareMethod = "field.compare";
+export type FieldCompareParams = {
+  historyId?: Key;
+  origin?: Origin;
+  path: Path;
+};
+export type FieldCompareReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: FieldCompareResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type FieldCompareRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: FieldCompareMethod;
+  params: FieldCompareParams;
+};
+export type FieldCompareResult = {
+  handle: Key;
+  history?: HistoryEntry;
+  local: Text;
+  origin: Origin;
+  other: Text;
+  otherOrigin: Origin;
+  otherRevision: Revision;
+  path: Path;
+  revision: Revision;
+};
 export type FieldDiffMethod = "field.diff";
 export type FieldDiffParams = {
   path: Path;
@@ -586,7 +617,7 @@ export type Label = string;
 export type LocalState = "synced" | "modified" | "missing";
 export type Null = null;
 export type Origin = string;
-export type Outcome = "stale_base" | "wrong_scope" | "unsupported_guard" | "identity_changed" | "approval_expired" | "capture_unknown" | "delivery_unknown" | "set_changed" | "field_unavailable" | "invalid_update" | "no_change" | "incompatible_major" | "parse_error" | "invalid_request" | "method_not_found" | "invalid_params" | "unsupported" | "job_not_found" | "internal_error" | "provider_unavailable" | "provider_disconnected" | "account_ambiguous" | "not_signed_in" | "tab_unavailable" | "instance_unavailable" | "timeout" | "too_large" | "invalid_reply" | "busy" | "unsupported_field" | "not_in_workspace" | "file_unavailable" | "invalid_config" | "job_active" | "push_disabled" | "production" | "field_read_only" | "scope_unknown" | "set_unknown" | "set_closed" | "default_set" | "unresolved_push" | "overlap_possible" | "update_rejected" | "provider_read_only" | "wrong_state" | "operation_reused" | "queue_full" | "no_conflict" | "unsaved_edits" | "history_not_found";
+export type Outcome = "stale_base" | "wrong_scope" | "unsupported_guard" | "identity_changed" | "approval_expired" | "capture_unknown" | "delivery_unknown" | "set_changed" | "field_unavailable" | "invalid_update" | "no_change" | "incompatible_major" | "parse_error" | "invalid_request" | "method_not_found" | "invalid_params" | "unsupported" | "job_not_found" | "internal_error" | "provider_unavailable" | "provider_disconnected" | "account_ambiguous" | "not_signed_in" | "tab_unavailable" | "instance_unavailable" | "timeout" | "too_large" | "invalid_reply" | "busy" | "unsupported_field" | "not_in_workspace" | "file_unavailable" | "invalid_config" | "job_active" | "push_disabled" | "production" | "field_read_only" | "scope_unknown" | "set_unknown" | "set_closed" | "default_set" | "unresolved_push" | "overlap_possible" | "update_rejected" | "provider_read_only" | "wrong_state" | "operation_reused" | "queue_full" | "no_conflict" | "unsaved_edits" | "history_not_found" | "scope_not_found" | "provider_outdated";
 export type Path = string;
 export type ProviderCaptureMethod = "provider.capture";
 export type ProviderCaptureParams = {
@@ -632,6 +663,37 @@ export type ProviderIdentityRequest = {
   jsonrpc: RPC;
   method: ProviderIdentityMethod;
   params: ProviderIdentityParams;
+};
+export type ProviderListMethod = "provider.list";
+export type ProviderListParams = {
+  limit: Count;
+  offset: Count;
+  origin: Origin;
+  scopeId: ScopeID;
+  table: Table;
+};
+export type ProviderListReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: ProviderListResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type ProviderListRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: ProviderListMethod;
+  params: ProviderListParams;
+};
+export type ProviderListResult = {
+  access: Access;
+  offset: Count;
+  origin: Origin;
+  records: RecordName[];
+  scopeId: ScopeID;
+  table: Table;
+  userId: RecordID;
 };
 export type ProviderReadMethod = "provider.read";
 export type ProviderReadParams = {
@@ -684,6 +746,32 @@ export type ProviderRegisterRequest = {
 export type ProviderRegisterResult = {
   connection: Key;
 };
+export type ProviderScopeMethod = "provider.scope";
+export type ProviderScopeParams = {
+  origin: Origin;
+  scope: ScopeName;
+};
+export type ProviderScopeReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: ProviderScopeResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type ProviderScopeRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: ProviderScopeMethod;
+  params: ProviderScopeParams;
+};
+export type ProviderScopeResult = {
+  access: Access;
+  origin: Origin;
+  scope?: Scope;
+  tables: TableCount[];
+  userId: RecordID;
+};
 export type ProviderUpdateMethod = "provider.update";
 export type ProviderUpdateParams = {
   field: Field;
@@ -719,6 +807,36 @@ export type ProviderUpdateResult = {
   updatedBy: Label;
   updatedOn: Stamp;
 };
+export type ProviderUpdatesMethod = "provider.updates";
+export type ProviderUpdatesParams = {
+  limit: Count;
+  offset: Count;
+  origin: Origin;
+  updateSetId: RecordID;
+};
+export type ProviderUpdatesReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: ProviderUpdatesResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type ProviderUpdatesRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: ProviderUpdatesMethod;
+  params: ProviderUpdatesParams;
+};
+export type ProviderUpdatesResult = {
+  access: Access;
+  count: Count;
+  entries: UpdateEntry[];
+  offset: Count;
+  origin: Origin;
+  updateSetId: RecordID;
+  userId: RecordID;
+};
 export type PushStatusMethod = "push.status";
 export type PushStatusParams = {
   origin: Origin;
@@ -746,13 +864,80 @@ export type PushStatusResult = {
 export type RPC = "2.0";
 export type Reason = "unavailable" | "version_mismatch";
 export type RecordID = string;
+export type RecordName = {
+  id: RecordID;
+  name?: Label;
+};
+export type ReportUpdatesMethod = "report.updates";
+export type ReportUpdatesParams = {
+  origin: Origin;
+};
+export type ReportUpdatesReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: ReportUpdatesResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type ReportUpdatesRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: ReportUpdatesMethod;
+  params: ReportUpdatesParams;
+};
+export type ReportUpdatesResult = {
+  hidden: Count;
+  origin: Origin;
+  records: UpdateRecord[];
+  unnamed: Count;
+  updateSet: UpdateSet;
+  user: User;
+};
 export type Revision = string;
 export type Route = "delivered" | "launched" | "choose" | "none" | "not_configured" | "not_found" | "no_answer";
 export type Scope = {
   id: ScopeID;
   name: Label;
 };
+export type ScopeField = {
+  field: Field;
+  name?: Label;
+  recordId: RecordID;
+  table: Table;
+};
 export type ScopeID = string;
+export type ScopeListMethod = "scope.list";
+export type ScopeListParams = {
+  origin: Origin;
+  scope: ScopeName;
+};
+export type ScopeListReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: ScopeListResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type ScopeListRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: ScopeListMethod;
+  params: ScopeListParams;
+};
+export type ScopeListResult = {
+  fields: ScopeField[];
+  problems: ScopeProblem[];
+  scope: Scope;
+  skipped: TableCount[];
+};
+export type ScopeName = string;
+export type ScopeProblem = {
+  access?: Access;
+  outcome: Outcome;
+  table: Table;
+};
 export type ServiceInspectMethod = "service.inspect";
 export type ServiceInspectParams = {
 };
@@ -854,8 +1039,23 @@ export type SessionHelloResult = {
 export type Stamp = string;
 export type State = "staged" | "checking" | "awaiting_approval" | "ready" | "dispatching" | "verifying" | "verified" | "held" | "conflict" | "unknown" | "rejected" | "discarded" | "saved";
 export type Table = string;
+export type TableCount = {
+  count: Count;
+  table: Table;
+};
 export type Text = string;
 export type Time = string;
+export type UpdateEntry = {
+  id: RecordID;
+  name?: Label;
+  recordId?: RecordID;
+  table?: Table;
+};
+export type UpdateRecord = {
+  name?: Label;
+  recordId: RecordID;
+  table: Table;
+};
 export type UpdateSet = {
   id: RecordID;
   isDefault?: Boolean;
@@ -897,4 +1097,4 @@ export type WorkspaceResolveResult = {
   state: LocalState;
   table: Table;
 };
-export type Message = Failure | SessionHelloRequest | SessionHelloReply | SessionDescribeRequest | SessionDescribeReply | EditorRegisterRequest | EditorRegisterReply | FieldOpenRequest | FieldOpenReply | EditStageRequest | EditStageReply | EditReviewRequest | EditReviewReply | EditCommitRequest | EditCommitReply | JobInspectRequest | JobInspectReply | JobReconcileRequest | JobReconcileReply | EventsResumeRequest | EventsResumeReply | ProviderRegisterRequest | ProviderRegisterReply | ProviderIdentityRequest | ProviderIdentityReply | ProviderReadRequest | ProviderReadReply | ProviderUpdateRequest | ProviderUpdateReply | ProviderCaptureRequest | ProviderCaptureReply | EditorOpenRequest | EditorOpenReply | EditorStateRequest | EditorStateReply | FieldRefreshRequest | FieldRefreshReply | FieldDiffRequest | FieldDiffReply | WorkspaceResolveRequest | WorkspaceResolveReply | ServiceInspectRequest | ServiceInspectReply | ServiceStopRequest | ServiceStopReply | JobExportRequest | JobExportReply | JobDiscardRequest | JobDiscardReply | EditCancelRequest | EditCancelReply | JobListRequest | JobListReply | JobChangedRequest | JobChangedReply | PushStatusRequest | PushStatusReply | ConflictResolveRequest | ConflictResolveReply | HistoryListRequest | HistoryListReply | HistoryReadRequest | HistoryReadReply;
+export type Message = Failure | SessionHelloRequest | SessionHelloReply | SessionDescribeRequest | SessionDescribeReply | EditorRegisterRequest | EditorRegisterReply | FieldOpenRequest | FieldOpenReply | EditStageRequest | EditStageReply | EditReviewRequest | EditReviewReply | EditCommitRequest | EditCommitReply | JobInspectRequest | JobInspectReply | JobReconcileRequest | JobReconcileReply | EventsResumeRequest | EventsResumeReply | ProviderRegisterRequest | ProviderRegisterReply | ProviderIdentityRequest | ProviderIdentityReply | ProviderReadRequest | ProviderReadReply | ProviderUpdateRequest | ProviderUpdateReply | ProviderCaptureRequest | ProviderCaptureReply | ProviderScopeRequest | ProviderScopeReply | ProviderListRequest | ProviderListReply | ScopeListRequest | ScopeListReply | ProviderUpdatesRequest | ProviderUpdatesReply | ReportUpdatesRequest | ReportUpdatesReply | EditorOpenRequest | EditorOpenReply | EditorStateRequest | EditorStateReply | FieldRefreshRequest | FieldRefreshReply | FieldDiffRequest | FieldDiffReply | FieldCompareRequest | FieldCompareReply | WorkspaceResolveRequest | WorkspaceResolveReply | ServiceInspectRequest | ServiceInspectReply | ServiceStopRequest | ServiceStopReply | JobExportRequest | JobExportReply | JobDiscardRequest | JobDiscardReply | EditCancelRequest | EditCancelReply | JobListRequest | JobListReply | JobChangedRequest | JobChangedReply | PushStatusRequest | PushStatusReply | ConflictResolveRequest | ConflictResolveReply | HistoryListRequest | HistoryListReply | HistoryReadRequest | HistoryReadReply;

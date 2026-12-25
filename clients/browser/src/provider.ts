@@ -1,5 +1,5 @@
 // Reads through a signed-in tab. README.md lists every request.
-import type {FieldValue,Instance,ProviderCaptureParams,ProviderCaptureResult,ProviderReadParams,ProviderReadResult,ProviderUpdateParams,ProviderUpdateResult,Scope,UpdateSet,User} from '../../../contracts/v1/types.js';
+import type {FieldValue,Instance,ProviderCaptureParams,ProviderCaptureResult,ProviderListParams,ProviderListResult,ProviderReadParams,ProviderReadResult,ProviderScopeParams,ProviderScopeResult,ProviderUpdateParams,ProviderUpdateResult,ProviderUpdatesParams,ProviderUpdatesResult,Scope,UpdateEntry,UpdateSet,User} from '../../../contracts/v1/types.js';
 import {Refusal,isLabel,isRecordId,within} from './contract.js';
 import {get,send,type Reply} from './page.js';
 
@@ -192,7 +192,88 @@ export async function read({origin,table:name,recordId,fields}:ProviderReadParam
   });
 }
 
-const stamp = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/;
+// tablesOf counts the records of one scope by table. It asks for no record.
+async function tablesOf(fetch:Fetch, name:string): Promise<Pick<ProviderScopeResult,'access'|'scope'|'tables'>> {
+  let id = 'global';
+  if (name !== 'global') {
+    const got = await result(fetch, table('sys_scope', 'sys_id,scope', `scope=${name}`));
+    if ('access' in got) return {access:got.access, tables:[]};
+    if (!Array.isArray(got.value)) throw new Refusal('instance_unavailable');
+    const rows = got.value as Row[], found = rows[0]?.scope;
+    // The instance ignores upper and lower case, the caller does not.
+    if (!rows.length || rows.length === 1 && typeof found === 'string' && found !== name && found.toLowerCase() === name.toLowerCase()) return {access:'missing', tables:[]};
+    const known = rows[0]?.sys_id;
+    if (rows.length !== 1 || found !== name || !isRecordId(known)) throw new Refusal('instance_unavailable');
+    id = known;
+  }
+  const got = await result(fetch, '/api/now/stats/sys_metadata?' + new URLSearchParams({
+    sysparm_query:`sys_scope=${id}`, sysparm_count:'true', sysparm_group_by:'sys_class_name'}));
+  if ('access' in got && got.access === 'denied') return {access:'denied', tables:[]};
+  if ('access' in got || !Array.isArray(got.value)) throw new Refusal('instance_unavailable');
+  const tables = (got.value as any[]).map(group => ({table:group?.groupby_fields?.[0]?.value, count:Number(counted(group?.stats?.count) ?? NaN)}))
+    .filter(t => t.table !== ''); // records without a table have no name to report
+  if (!tables.every(t => typeof t.table === 'string' && /^[a-z][a-z0-9_]{0,79}$/.test(t.table) && t.count <= 0xffffffff)) throw new Refusal('instance_unavailable');
+  return {access:'present', scope:{id, name}, tables};
+}
+
+export async function scope({origin,scope:name}:ProviderScopeParams): Promise<ProviderScopeResult> {
+  return inTab(origin, readTime, async fetch => {
+    const user = await signedIn(fetch);
+    const found = await tablesOf(fetch, name);
+    if ((await signedIn(fetch)).id !== user.id) throw new Refusal('identity_changed');
+    return {origin, userId:user.id, ...found};
+  });
+}
+
+// names lists one page of a table in one scope, without any script. A page can be short before the end,
+// because the instance removes records that the user may not see after it has cut the page.
+export async function names({origin,table:name,scopeId,offset,limit}:ProviderListParams): Promise<ProviderListResult> {
+  return inTab(origin, readTime, async fetch => {
+    const user = await signedIn(fetch);
+    const got = await result(fetch, table(name, 'sys_id,name,sys_class_name,sys_scope',
+      `sys_scope=${scopeId}^sys_class_name=${name}^ORDERBYsys_id`, limit) + `&sysparm_offset=${offset}`);
+    if ((await signedIn(fetch)).id !== user.id) throw new Refusal('identity_changed');
+    const reply = {origin, table:name, scopeId, offset, userId:user.id};
+    if ('access' in got) return {...reply, access:got.access, records:[]};
+    if (!Array.isArray(got.value) || got.value.length > limit) throw new Refusal('instance_unavailable');
+    const records = (got.value as Row[]).map(row => {
+      // A row of another scope would mean that the instance ignored the condition.
+      const id = row?.sys_id;
+      if (!isRecordId(id) || row.sys_scope !== scopeId || row.sys_class_name !== name) throw new Refusal('instance_unavailable');
+      return {id,...(isLabel(row.name) && {name:row.name})};
+    });
+    return {...reply, access:'present', records};
+  });
+}
+
+// updates lists one page of an update set and counts all of it. An entry that the user may not read is
+// only counted. The payload, which holds the record itself, is never requested.
+export async function updates({origin,updateSetId,offset,limit}:ProviderUpdatesParams): Promise<ProviderUpdatesResult> {
+  return inTab(origin, readTime, async fetch => {
+    const user = await signedIn(fetch), reply = {origin, updateSetId, offset, userId:user.id};
+    const total = await result(fetch, '/api/now/stats/sys_update_xml?' + new URLSearchParams({
+      sysparm_query:`update_set=${updateSetId}`, sysparm_count:'true'}));
+    const got = 'access' in total ? total : await result(fetch, table('sys_update_xml', 'sys_id,name,target_name,update_set',
+      `update_set=${updateSetId}^ORDERBYsys_id`, limit) + `&sysparm_offset=${offset}`);
+    if ((await signedIn(fetch)).id !== user.id) throw new Refusal('identity_changed');
+    if ('access' in total) return {...reply, access:total.access, count:0, entries:[]};
+    const count = Number(counted((total.value as any)?.stats?.count) ?? NaN);
+    if (!(count <= 0xffffffff)) throw new Refusal('instance_unavailable');
+    if ('access' in got) return {...reply, access:'present', count, entries:[]};
+    if (!Array.isArray(got.value) || got.value.length > limit) throw new Refusal('instance_unavailable');
+    const entries = (got.value as Row[]).flatMap((row):UpdateEntry[] => {
+      const {sys_id:id, name, target_name:label, update_set:set} = row ?? {};
+      if (set !== undefined && set !== updateSetId || id !== undefined && !isRecordId(id)) throw new Refusal('instance_unavailable');
+      if (!isRecordId(id) || set === undefined || typeof name !== 'string') return [];
+      // Dictionary entries, form layouts and the like are named by their content, not by a sys_id.
+      const [,of,recordId] = name.match(/^([a-z][a-z0-9_]{0,79})_([a-f0-9]{32})$/) ?? [];
+      return [{id, ...(of && {table:of, recordId, ...(isLabel(label) && {name:label})})}];
+    });
+    return {...reply, access:'present', count, entries};
+  });
+}
+
+const stamp =/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/;
 const counted = (v:unknown) => typeof v === 'string' && /^[0-9]{1,10}$/.test(v) ? v : undefined;
 
 // update sends one PATCH and never repeats it. A failure before that request is a refusal.

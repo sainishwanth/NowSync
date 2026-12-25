@@ -1,10 +1,10 @@
 import type {Instance,SessionHelloParams,SessionHelloResult,FieldOpenParams,FieldOpenResult} from '../../../contracts/v1/types.js';
 import {isOrigin,isRecordId,outcomeOf,Refusal,supported,supports,within} from './contract.js';
 import {look,type Look} from './page.js';
-import {capture,identity,read,update} from './provider.js';
+import {capture,identity,names,read,scope,update,updates} from './provider.js';
 import {Session} from './session.js';
 
-const wanted = ['provider.register','provider.read','provider.identity','provider.update','provider.capture','field.open'].map(name => ({name,version:1}));
+const wanted = ['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','provider.updates','field.open'].map(name => ({name,version:1}));
 const permission = (origin:string) => ({origins:[origin+'/*']});
 
 async function inspect(tabId:number, origin:string):Promise<Look> {
@@ -108,21 +108,23 @@ export function start() {
       if (!supports(p.table, 'script')) throw new Refusal('unsupported_field');
       return capture(p);
     }
-    if (!p.fields.every((field:string)=>supports(p.table,field))) throw new Refusal('unsupported_field');
-    const value = await read(p);
+    if (method === 'provider.list' && !supports(p.table,'script')) throw new Refusal('unsupported_field');
+    if (method === 'provider.read' && !p.fields.every((field:string)=>supports(p.table,field))) throw new Refusal('unsupported_field');
+    const value = method === 'provider.scope' ? await scope(p) : method === 'provider.list' ? await names(p)
+      : method === 'provider.updates' ? await updates(p) : await read(p);
     if (previous.user.id !== value.userId) void identity(p.origin).then(register).catch(()=>{});
     return value;
   }
 
-  async function open({origin,table,recordId,editor,tabId}:any) {
+  async function open({origin,table,recordId,field='script',editor,tabId}:any) {
     if (!origins.has(origin)) return {problem:'not_connected'};
-    if (!supports(table,'script') || !isRecordId(recordId)) return {problem:'unsupported_field'};
+    if (!supports(table,field) || !isRecordId(recordId)) return {problem:'unsupported_field'};
     const page = await inspect(tabId,origin);
     if (page.record?.id !== recordId || page.record.table !== table) return {problem:'no_record'};
     try {
       await refresh(origin);
       if (!session || !registered.has(origin)) throw new Refusal('provider_disconnected');
-      const params:FieldOpenParams = {origin,table,recordId,field:'script',...(editor && {preferredEditor:editor})};
+      const params:FieldOpenParams = {origin,table,recordId,field,...(editor && {preferredEditor:editor})};
       const result:FieldOpenResult = await session.call('field.open',params,35000);
       if (!['delivered','launched','choose','none','not_configured','not_found','no_answer'].includes(result?.route)
         || typeof result.path !== 'string' || !Array.isArray(result.choices)) throw new Refusal('invalid_reply');

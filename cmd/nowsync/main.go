@@ -44,7 +44,14 @@ const usage = `Usage: nowsync <command> [--json]
   jobs [--json]
   job reconcile <id>
   refresh <file>     Get the current server version, keeping local edits
+  pull <origin> <scope>
+                     Read every supported field of one scope into the workspace (scope name or global)
+  report <origin>    List the records in your current update set (read-only)
   diff <file>        Compare the server version with the file
+  diff <file> --history ID
+                     Compare a saved version with the file (IDs: nowsync history <file>)
+  diff <file> --with <origin>
+                     Compare the same record on another connected instance with the file
   doctor             Check service, browser, editors and workspace
   status [--start]   Show local service and queue locations
   stop               Stop the service, for example before an upgrade
@@ -66,14 +73,15 @@ Commands start the service when they need it.
 NOWSYNC_ROOT overrides every directory. Use a private absolute path.
 Linux prefers private /run/user/<uid>, then /tmp/nowsync-<uid>, independent of XDG_RUNTIME_DIR.
 Exit codes: 0 success (including passive stopped/starting status), 1 request failure,
-also: the versions differ (diff), local edits were kept (refresh), problems found (doctor),
+also: the versions differ (diff), local edits were kept (refresh), a field was not opened (pull), problems found (doctor),
 2 usage, 3 already running, 4 permission refused, 5 incompatible protocol,
 6 startup failure or timeout, 7 queue failure, 8 job not found, 9 operation refused.`
 
 type options struct {
 	yes                   bool
 	name, action          string
-	id                    string // of a job
+	id                    string // of a job or a history entry
+	with                  string // origin of the instance to compare with
 	args                  []string
 	table, field          string
 	export                string
@@ -175,9 +183,19 @@ func parse(args []string) (options, bool) {
 		o.table, o.field = "sys_script_include", "script"
 		o.args, ok = flags(words, map[string]*string{"--table": &o.table, "--field": &o.field})
 		return o, ok && len(o.args) == 2
-	case "refresh", "diff":
+	case "refresh":
 		o.args = words
 		return o, len(words) == 1 && words[0] != ""
+	case "pull":
+		o.args = words
+		return o, len(words) == 2 && instanceOrigin.MatchString(words[0]) && scopeName.MatchString(words[1])
+	case "report":
+		o.args = words
+		return o, len(words) == 1 && instanceOrigin.MatchString(words[0])
+	case "diff":
+		o.args, ok = flags(words, map[string]*string{"--history": &o.id, "--with": &o.with})
+		ok = ok && (o.id == "" || number(o.id)) && (o.with == "" || instanceOrigin.MatchString(o.with))
+		return o, ok && len(o.args) == 1 && o.args[0] != "" && (o.id == "" || o.with == "")
 	case "config":
 		if len(words) == 0 {
 			return o, false
@@ -314,6 +332,10 @@ func run(args []string, out, stderr io.Writer) int {
 		return a.open(ctx, c)
 	case "refresh":
 		return a.refresh(ctx, c)
+	case "pull":
+		return a.pull(ctx, c)
+	case "report":
+		return a.updates(ctx, c)
 	case "diff":
 		return a.diff(ctx, c)
 	case "events":

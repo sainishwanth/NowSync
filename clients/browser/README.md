@@ -13,13 +13,13 @@ Development ID: `fkkjlbnipecgbggiglbjmjhidjjemmgp`
 
    `brave`, `chromium` and `edge` work the same way. `nowsync host status` shows what is installed.
 3. Open the instance, click the toolbar icon, then Connect. That grants this origin only.
-4. On a saved Script Include, choose Open in editor. Alt+Shift+O opens it in the default editor.
+4. On the form of a saved Script Include, business rule, client script, UI script or widget, choose Open in editor. For a widget, choose the field first: `script`, `template` or `css`. Alt+Shift+O opens the `script` field in the default editor.
 
 The Phase 0 preview still works when the service is not running.
 
 ## What it reads
 
-Same-origin GETs to `/api/now/table`, with `sysparm_display_value=false` and `sysparm_exclude_reference_link=true`. Lists use `sysparm_limit` 2 unless noted.
+Same-origin GETs to `/api/now/table` unless noted, with `sysparm_display_value=false` and `sysparm_exclude_reference_link=true`. Lists use `sysparm_limit` 2 unless noted.
 
 - Who is signed in: `sys_user` where `sys_id=javascript:gs.getUserID()`, fields `sys_id,name,user_name`. Exactly one row is accepted.
 - Current update set and scope: `sys_user_preference` where `user={id}^nameINsys_update_set,apps.current_app` (limit 10, fields `name,value`). Then `sys_update_set/{id}` (`sys_id,name,state`) and `sys_scope/{id}` (`sys_id,name`). `global` needs no second read.
@@ -27,7 +27,10 @@ Same-origin GETs to `/api/now/table`, with `sysparm_display_value=false` and `sy
 - The saved script: `/{table}/{sys_id}` with `sys_id`, `name`, the requested field, and `sys_scope,sys_scope.scope,sys_mod_count,sys_updated_on,sys_updated_by`. The user is read again afterwards; a different user is refused.
 - Immediately before a push, the current update set: `sys_user_preference` where `user={id}^name=sys_update_set` (limit 10, fields `name,value`). One value is required, and it must be the reviewed set. Anything else sends nothing.
 - A push, only after the service has reviewed it: one `PATCH /{table}/{sys_id}` whose body is that field and nothing else. It is not repeated, even if the page goes away after the request. If the revision, user, scope or update set no longer matches, nothing is sent. A failure after the request is unknown.
-- Update-set entries: `sys_update_xml` where `update_set` is the reviewed set and `name` is `{table}_{sys_id}`, fields `sys_id,update_set,sys_mod_count,sys_updated_on,sys_updated_by`, limit 20.
+- For `nowsync pull`, the scope: `sys_scope` where `scope={name}`, fields `sys_id,scope` (not for `global`). Then the number of records per table: `/api/now/stats/sys_metadata` where `sys_scope={id}`, grouped by `sys_class_name`.
+- For `nowsync pull`, the record names of a supported table: `/{table}` where `sys_scope={id}^sys_class_name={table}`, ordered by `sys_id`, fields `sys_id,name,sys_class_name,sys_scope`, in pages of up to 1000. Each script is then read like a single one. The user is read before and after, as for a script.
+- For `nowsync report`, the size of the current update set: `/api/now/stats/sys_update_xml` where `update_set={id}`. Then its entries: `sys_update_xml` where `update_set={id}`, ordered by `sys_id`, fields `sys_id,name,target_name,update_set`, in pages of up to 1000. The payload is not requested. The user is read before and after.
+- After a push, the update-set entries of that record: `sys_update_xml` where `update_set` is the reviewed set and `name` is `{table}_{sys_id}`, fields `sys_id,update_set,sys_mod_count,sys_updated_on,sys_updated_by`, limit 20.
 
 The toolbar preview of a Script Include is a separate GET of `sys_script_include/{sys_id}` with `sys_id,name,script,sys_scope,sys_scope.name,sys_mod_count,sys_updated_on,sys_updated_by,active`.
 

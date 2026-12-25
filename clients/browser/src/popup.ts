@@ -1,4 +1,5 @@
 import type {FieldOpenResult,Instance} from '../../../contracts/v1/types.js';
+import {supported} from './contract.js';
 import type {Look} from './page.js';
 import {probe} from './probe.js';
 
@@ -13,7 +14,7 @@ const http:Record<number,string> = {
   429:'The instance is rate limiting requests. Wait before refreshing.'
 };
 const messages = {
-  form:'Open a saved Script Include, not a list or REST API Explorer. If the form is embedded, try opening it in a new tab.',
+  form:'The preview only shows a saved Script Include, not a list or another record. If the form is embedded, try opening it in a new tab.',
   changed:'The form changed during the read. Refresh to check the current record.',
   network:'The request failed or redirected. Check your connection and sign-in.',
   large:'The saved record is too large for preview.',
@@ -90,7 +91,7 @@ const advice:Record<string,string> = {
   tab_unavailable:'Open a tab on the instance and refresh.',
   instance_unavailable:'Check the instance and Table API access.',
   not_connected:'Connect this instance first.',
-  no_record:'Open a saved Script Include and refresh.',
+  no_record:'Open the form of a saved script or widget and refresh.',
   identity_changed:'Your account changed. Refresh and open again.',
   timeout:'The request timed out. Try again.',
   too_large:'The record exceeds the size limit.'
@@ -101,7 +102,7 @@ const editorName = (name?:string)=>name === 'neovim' ? 'Neovim' : name === 'vsco
 function explain({result:r,problem,host,access}:Outcome) {
   el('install').hidden = host !== 'missing';
   if (host && host !== 'ready') return advice[host];
-  if (problem === 'field_unavailable') return access === 'hidden' ? 'The API hid the script field. Check field permissions.'
+  if (problem === 'field_unavailable') return access === 'hidden' ? 'The API hid this field. Check field permissions.'
     : access === 'denied' ? 'Access denied. Check Table API permissions.' : 'Record or field missing. Refresh the form.';
   if (problem) return advice[problem] ?? 'NowSync refused the request. Run nowsync doctor and try again.';
   if (!r) return '';
@@ -122,6 +123,15 @@ el('copy').onclick = async ()=>{
     feedback.textContent = 'Command copied.';
   } catch { feedback.textContent = 'Select and copy the command manually.'; }
 };
+// Each field is a file of its own, so a record with several of them needs a choice.
+const field = el('field') as HTMLSelectElement;
+let offered = '';
+function offer(table = '') {
+  const names = supported.filter(s=>s.table === table).map(s=>s.field);
+  el('fields').hidden = names.length < 2;
+  if (table !== offered) field.replaceChildren(...names.map(name=>new Option(name)));
+  offered = table;
+}
 async function connection() {
   const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
   const tabId = tab?.id;
@@ -136,6 +146,7 @@ async function connection() {
     'Update set '+(instance.updateSet?.name ?? 'unknown'),instance.production && 'Treat as production'].filter(Boolean).join(' · ') : '';
   el('draft').textContent = unsaved ? 'Unsaved changes stay here. NowSync opens the saved version.' : '';
   el('actions').hidden = !connected || !record;
+  offer(record?.table);
   feedback.textContent = explain(state.problem || state.host && state.host !== 'ready' ? state : state.last ?? state);
   connect.onclick = async ()=>{
     connect.disabled = true;
@@ -156,7 +167,7 @@ async function connection() {
     open.disabled = true;
     feedback.textContent = 'Opening saved version…';
     try {
-      feedback.textContent = explain(await send({do:'open',origin,tabId,recordId:record.id,table:record.table,
+      feedback.textContent = explain(await send({do:'open',origin,tabId,recordId:record.id,table:record.table,field:field.value,
         editor:(el('editor') as HTMLSelectElement).value}));
     } catch { feedback.textContent = 'Refresh NowSync and try again.'; }
     finally { open.disabled = false; open.focus(); }
