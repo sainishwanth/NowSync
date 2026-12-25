@@ -1,0 +1,119 @@
+# NowSync privacy policy
+
+This describes NowSync 0.2.0: the browser extension, the `nowsync` program on your computer, and the Neovim and VS Code clients. It is a pre-release. The builds are unsigned. There is no automatic update and no store listing published from this tree.
+
+NowSync is an independent tool. It is not affiliated with ServiceNow.
+
+NowSync does not send telemetry. It does not contact the author of NowSync or an analytics host. A request leaves your computer only for the origin of a page you already have open, and only to that origin. Opening the toolbar can request a saved Script Include before you click Connect. After you connect, the extension can also read that origin when you are not using the toolbar. This policy states what the program does today.
+
+Contact for privacy questions: TODO. The owner has not set an address yet.
+
+## What NowSync reads
+
+It reads through a browser tab that is already open. It does not open a tab to call the API. The only tab it opens on its own is the table list described below. Opening the toolbar reads the active tab. After you connect an origin, a later read can use any open tab on that origin, not only the tab you clicked. That list of open tabs is not your browser history.
+
+For reads, the service can try another connected browser for the same account and origin if the newest session is unavailable or signed out. It does not switch browsers on a timeout or instance error, or retry a push through another browser.
+
+Some reads happen when you are not using the toolbar. While an origin stays connected, an alarm named `reconnect` runs once a minute. If that origin is not registered with the local program, the alarm reads who is signed in, the current update set and scope, and the production property, on a tab that is already open, and then tries the local program again. Browser startup, a dropped native host, and a finished load of a tab on that origin do that same read, and only when the origin is not registered. Registration is kept in memory, so it is lost when the extension starts again. The alarm does not open a tab. It is removed when no origin is connected.
+
+From the page, without an API call, it reads whether the page is a ServiceNow form, the table name, the sys_id, and whether the form has unsaved edits. The session token (`g_ck`) is used inside that page as the `X-UserToken` header. The extension does not receive the token, does not store it, and does not read cookies. The browser attaches the existing session cookie because the request is same-origin.
+
+From the instance, same-origin JSON only:
+
+- Who is signed in: one `sys_user` row, fields `sys_id`, `name`, and `user_name`. The name kept for display is `name`, or `user_name` if `name` is missing.
+- The current update set and application scope, from `sys_user_preference`, then `sys_update_set` (`sys_id`, `name`, `state`, `is_default`) and `sys_scope` (`sys_id`, `name`). `global` needs no second read.
+- The property `glide.installation.production`, field `value` only, as a hint. A personal developer instance whose host is `dev` plus at least five digits on `service-now.com` is not treated as production.
+- One supported field of one saved record: `sys_id`, `name`, that field, `sys_scope`, `sys_scope.scope`, `sys_mod_count`, `sys_updated_on`, and `sys_updated_by`. The supported fields are Script Include, business rule, client script, and UI script `script`; and a widget's `script`, `template`, and `css`. Any other table or field is refused.
+- For a pull of one scope: the scope row, a count of records by table, then record names (`sys_id`, `name`, class, scope) and each supported field as above. The user is read again before and after.
+- For a report of the current update set: a count of `sys_update_xml` rows, then each entry's `sys_id`, `name`, `target_name`, and `update_set`. The payload, which holds the record body, is not requested.
+- Immediately before a push: the record's revision and scope, and the current update set, again. The extension rechecks the reviewed set’s name and `is_default` flag. A default set, a set named `Default`, or a flag that cannot be verified as false stops the update.
+- After a push: update-set entries for that record (`sys_id`, `update_set`, `sys_mod_count`, `sys_updated_on`, `sys_updated_by`), at most 20. Not the payload.
+
+Opening the toolbar looks for a saved Script Include. It sends that request only when the active tab's address is `https://` plus a label plus `.service-now.com`. The request does not need Connect, and it does not need the local service. The preview is one GET of `sys_script_include` for `sys_id`, `name`, `script`, scope, revision, `sys_updated_on`, `sys_updated_by`, and `active`. The text is shown in the popup. It is not written to extension storage.
+
+On a saved record of any table, Copy sys_id, Copy link, and Copy encoded query read the table and sys_id from the page and put text on the clipboard. They send no API request. Open table list asks the browser to open `{origin}/{table}_list.do`. That is an ordinary page load.
+
+Example origin used in this document: `https://acmedev.service-now.com`.
+
+## Where it is stored
+
+All of this stays on your computer, in your user account. The files are not encrypted. On Linux and macOS the queue directory must be mode 0700 and the queue files mode 0600, or NowSync refuses to open them. New workspace files are created mode 0600; a file that already exists keeps its mode. Workspace folders are created mode 0700.
+
+If `NOWSYNC_ROOT` is set to an absolute folder, the queue, settings, workspace, program copy, and browser-registration files for a trial all live under that folder. Otherwise:
+
+| What | Linux | macOS | Windows |
+|---|---|---|---|
+| Scripts you open | `~/NowSync`, or the folder in settings | same | `%USERPROFILE%\NowSync`, or the folder in settings |
+| Settings | `~/.config/nowsync/config.json`, or under `XDG_CONFIG_HOME` | `~/Library/Application Support/NowSync/config.json` | `%AppData%\NowSync\config.json` |
+| Queue | `~/.local/state/nowsync/queue.db`, or under `XDG_STATE_HOME` | `~/Library/Application Support/NowSync/queue.db` | `%LocalAppData%\NowSync\queue.db` |
+| Program copy after `nowsync install` | `~/.local/share/nowsync`, or under `XDG_DATA_HOME` | `~/Library/Application Support/NowSync/program` | `%LocalAppData%\Programs\NowSync` |
+
+The queue is a SQLite file, `queue.db`, plus `queue.db-wal` and `queue.db-shm` while it is open, and sometimes `queue.db-journal`. A lock file `queue.db.lock` sits beside it. The socket directory also holds `nowsync.owner`, which stores the process id and the queue path, not script text.
+
+On Linux the local socket is `nowsync.sock` in `/run/user/<your uid>` when that directory is yours and mode 0700, otherwise in `/tmp/nowsync-<uid>`. On macOS the socket is in the same Application Support folder as the queue. On Windows the service listens on a named pipe for your account only. The pipe is created so that remote clients are rejected.
+
+The queue holds:
+
+- Each opened field: instance origin, table, sys_id, field name, record name, file path, your user sys_id, the revision, and the field text (the base, a pending replacement, and separately the last dispatched text when it may differ from the base). Scope is not its own column. It is one folder in that file path.
+- Each job: which client opened it, an operation id, instance origin, table, sys_id, field name, your user sys_id, scope id, update-set id, a connection generation, the revision, and the field text. The job row also has a domain column. The browser connection leaves it empty. A push job also stores the previous field text. It stores a JSON record with the file path, record name, your user sys_id and display name, scope, update set, and whether the instance was treated as production. It can also hold the dispatch time and the revision confirmed by the instance. It stores a map from update-set entry id to revision. That map is not the script.
+- History rows: field text, where it came from (`local`, `server`, or `replaced`), revision, and time.
+- Open requests: editor name, a production flag, and an expiry. No field text.
+- A short outbox of job state changes. No field text. It keeps the last 1024 events.
+
+Settings (`config.json`) hold the editor command, the workspace path, and whether push is enabled for an origin such as `https://acmedev.service-now.com`. They do not hold field text. The file can also contain a `defaultSet` flag; it no longer permits a push to a default set. `nowsync push enable` writes only the enabled flag.
+
+The extension stores, in Chrome's local extension storage, the list of origins you clicked Connect for. In session storage, for the current browser session, it stores the origin you are about to grant, and for each connected origin the tab id, the record sys_id, and the last open result (file path, revisions, and status). It does not store field text there. Session storage ends when the browser session ends.
+
+Native-messaging registration stores the path of the `nowsync` program and the extension id (`com.nowsync.host`). It does not store field text. `nowsync doctor --trace FILE` writes a new local file of counts only: versions, and how many jobs and problems of each kind. It does not write paths, origins, names, tokens, or script text, and it does not upload the file. It will not replace a file that already exists.
+
+NowSync does not keep its own log of script text. `nowsync diff`, a push review, and a conflict diff can show that text on your screen. A push review and a conflict diff always show characters that could hide or reorder text as codes such as `<U+001B>`, including when the output is redirected. `nowsync diff` does that on a terminal. Redirected, or as JSON, it keeps the original bytes. `nowsync history`, when you show one saved text, does the same: codes on a terminal, original bytes when redirected. The text stored in the queue, and the text sent to the instance, are not rewritten. The popup preview shows the script as the page returned it.
+
+## How long it is kept
+
+- Workspace files stay until you delete them. Refresh does not overwrite a file that has local edits.
+- History keeps the newest 50 texts for each field. That cap is applied when a history row is saved. A row older than 90 days is removed then, and again when the service starts.
+- At startup, the service removes verified, saved and discarded jobs last updated more than 30 days ago. It keeps the highest job id to prevent reuse, but clears both texts if that row qualifies for cleanup. No other state expires by age. The 64 MiB queue limit counts the proposed and previous texts of all jobs except verified, saved and discarded ones. Held, conflict, rejected and abandoned jobs count until discarded. Unknown jobs keep their text while unresolved. Field copies in the queue are separate from job cleanup.
+- The extension's origin list stays until you disconnect or remove the extension. The per-tab open result stays for the browser session, or until you disconnect that origin.
+- `nowsync uninstall` removes the program and the browser registrations that start it. It does not delete the workspace, the queue, history, or settings, and it prints where they are.
+
+## What backups contain
+
+Before a newer program upgrades the queue, NowSync copies the whole database to `queue.db.backup-<digits>` in the same folder. The copy includes committed pages, so it contains field text, history, job rows, paths, and the user sys_id and display name stored with a push.
+
+This build upgrades the queue to schema version 5. Programs that only understand earlier schemas cannot open it. `nowsync install --rollback` swaps programs, not databases.
+
+The service keeps the two newest of those files, and only after the live queue passes its integrity checks. If the queue is damaged, every backup is kept. A backup is not made on ordinary writes. On Linux and macOS the backup is mode 0600. On Windows its access list allows your user account only. The queue files themselves are not given that Windows access list.
+
+While the queue is opening, a crash can leave a temporary copy in a folder whose name starts with `.inspect-`, or a file whose name contains `.partial-`. The partial file is removed the next time the queue opens. The inspect folder is removed when the service starts. Until then it can hold field text.
+
+## How to delete it
+
+1. Run `nowsync stop` so the service is not using the files.
+2. Run `nowsync uninstall` if you also want the program and the browser registrations removed. Your scripts and queue stay. The command prints their paths. `--force` skips the check for a push still in progress. It still does not delete the queue.
+3. Delete the workspace folder and any files you exported separately.
+4. Delete `queue.db`, `queue.db-wal`, `queue.db-shm`, `queue.db-journal`, `queue.db.lock`, every `queue.db.backup-*` file, and any folder beside the queue whose name starts with `.inspect-`.
+5. Delete `config.json`.
+6. In the popup, choose Disconnect for each instance. That drops the origin from extension storage and removes that site permission. Remove the extension to clear the rest.
+7. If you used Copy sys_id, Copy link, or Copy query, the clipboard still has that text until you copy something else. Your editor can also keep its own undo or backup of a file. NowSync does not remove those.
+
+`nowsync job export <id> <FILE>` saves the proposed text to a new file in any state that still holds it. Export does not remove it. `nowsync job cancel <id>` discards an unsent edit only if the workspace file still has exactly that text. Otherwise it keeps the job held; expiring history does not count as a safe copy.
+
+For an unknown push, `nowsync job reconcile <id>` checks the instance without resending. `nowsync job abandon <id>` gives up that check after confirmation. It unblocks the record but keeps the job text. It cannot undo or prevent a late update.
+
+`nowsync job discard <id>` clears the proposed text of a held, conflict, rejected or abandoned job. Add `--export FILE` to save it first. The previous text remains until startup cleanup. Discard does not clear the field copies, history, exports or backups.
+
+The live queue is opened with SQLite secure delete on. When a value is removed, SQLite overwrites that removed content. The write-ahead log is then cut, so the removed snapshot is not left in `queue.db` or `queue.db-wal`. If another program is reading the queue, that last step waits until the next write. This does not remove text that is still a row: the previous field text, history, and an unknown job. It does not change upgrade backups. Those backups are made with `VACUUM INTO`, which copies the database. It is not a wipe of `queue.db`. Until the queue is marked, startup rebuilds it with `VACUUM`, which drops text an earlier version left in free space. The rebuild does not touch the backups. Deleting the database file, or discarding a job, does not scrub the disk. The workspace, the clipboard, and your editor's own undo are separate copies.
+
+## What is sent, and to whom
+
+The only network requests in the program are made by a page you have open, to that page's own origin. The Script Include preview runs only when that origin is `https://` plus a label plus `.service-now.com`, and it does not need Connect. An origin you connect can be any `https` origin with no `*` in it. The toolbar offers Connect for a host ending in `.service-now.com`, and for any other `https` page that defines `g_ck`. For example, a granted instance can be `https://acmedev.service-now.com`.
+
+Those requests are:
+
+- GET `/api/now/table/...` for the reads listed above, with `sysparm_display_value=false` and `sysparm_exclude_reference_link=true`.
+- GET `/api/now/stats/sys_metadata` and GET `/api/now/stats/sys_update_xml` for a pull or a report.
+- One PATCH `/api/now/table/{table}/{sys_id}` when you push, after you review it. The body is that one field and nothing else. It is not sent again, including if the page closes after the request. If that answer is lost, or the service stops during the send, the outcome is unknown until checked. For 120 seconds after the send, an unchanged record does not prove that the update failed. The field is still not sent again. Push stays off until you run `nowsync push enable` for a host of the form `https://name.service-now.com`. An instance treated as production is not pushed.
+
+No request is sent to the NowSync author, to an analytics host, or to any other site. The local service, the command line, Neovim, and VS Code do not open a network connection. They talk to a Unix socket, a Windows named pipe, or the `nowsync` process on this computer. Native messaging (`com.nowsync.host`) stays on this computer.
+
+The extension does not run in incognito (`not_allowed` in the manifest).
