@@ -32,6 +32,7 @@ type editData struct {
 	Approval   string
 	Expires    time.Time
 	Settled    time.Time // from then on an unchanged record means that the update did not arrive
+	Confirmed  string    // the revision with which the instance answered the update
 	Production bool
 }
 
@@ -134,8 +135,8 @@ func (h *hub) stage(ctx context.Context, m *member, q p.EditStageParams) (any, e
 
 func (h *hub) pushStatus(origin string) (p.PushStatusResult, error) {
 	c, _, err := h.settings()
-	s := c.Push[origin]
-	return p.PushStatusResult{Origin: origin, Enabled: s.Enabled, DefaultSet: s.DefaultSet, Guard: "checked"}, err
+	// No setting allows a push into the default update set.
+	return p.PushStatusResult{Origin: origin, Enabled: c.Push[origin].Enabled, Guard: "checked"}, err
 }
 func (h *hub) locked(ctx context.Context, id string) (store.Job, func(), error) {
 	if h.store == nil {
@@ -228,15 +229,21 @@ func (h *hub) check(ctx context.Context, b *browser.Provider, j store.Job, commi
 	fail(!h.writable(b), "provider_read_only")
 	fail(id.Principal != u.Identity.Principal || f.Principal != id.Principal || remote.Identity != id || commit && id.Generation != u.Identity.Generation || old.Job.User != nil && *old.Job.User != i.User, "identity_changed")
 	fail(i.Scope == nil || remote.ScopeID == "", "scope_unknown")
-	fail(i.Scope != nil && remote.ScopeID != "" && remote.ScopeID != id.Scope || old.Job.Scope != nil && !reflect.DeepEqual(old.Job.Scope, i.Scope), "wrong_scope")
+	fail(i.Scope != nil && remote.ScopeID != "" && remote.ScopeID != id.Scope || commit && old.Job.Scope != nil && !reflect.DeepEqual(old.Job.Scope, i.Scope), "wrong_scope")
 	fail(i.UpdateSet == nil, "set_unknown")
-	fail(old.Job.UpdateSet != nil && !reflect.DeepEqual(old.Job.UpdateSet, i.UpdateSet), "set_changed")
+	// A review shows the current set, so it only has to be the same after the approval.
+	fail(commit && old.Job.UpdateSet != nil && !reflect.DeepEqual(old.Job.UpdateSet, i.UpdateSet), "set_changed")
 	if s := i.UpdateSet; s != nil {
 		fail(strings.ToLower(strings.ReplaceAll(s.State, "_", " ")) != "in progress", "set_closed")
-		fail(!status.DefaultSet && (strings.EqualFold(strings.TrimSpace(s.Name), "Default") || s.IsDefault != nil && *s.IsDefault), "default_set")
+		// The default set can have any name. Without an answer it could be this one.
+		isDefault := strings.EqualFold(strings.TrimSpace(s.Name), "Default") || s.IsDefault != nil && *s.IsDefault
+		fail(isDefault, "default_set")
+		fail(!isDefault && s.IsDefault == nil, "default_set_unknown")
 	}
 	fail(remote.Revision != u.Base || remote.Value != u.Before || f.Base != u.Before || f.Revision != u.Base, "stale_base")
 	fail(u.Value == remote.Value, "no_change")
+	u.Identity = id
+	fail(!browser.Fits(u), "too_large")
 	return r, id, nil
 }
 func stopEvent(problems []string) d.Event {
@@ -346,11 +353,14 @@ func (h *hub) commit(ctx context.Context, m *member, q p.EditCommitParams) (any,
 	}
 	send, stop := context.WithTimeout(ctx, h.wait.read)
 	defer stop()
+	var confirmed string
 	sent, e := h.store.DispatchEdit(j, raw, func(u d.Update) error {
 		if dispatched, err := h.store.Job(j.ID); err == nil {
 			h.changed(dispatched)
 		}
-		return b.GuardedUpdate(send, u)
+		revision, err := b.GuardedUpdate(send, u)
+		confirmed = revision
+		return err
 	})
 	if e == store.ErrBusy {
 		return h.finish(&j, a, d.Hold, "unresolved_push")
@@ -362,15 +372,21 @@ func (h *hub) commit(ctx context.Context, m *member, q p.EditCommitParams) (any,
 	if e == d.DeliveryUnknown {
 		return h.unknown(&j, a)
 	}
+	// It ends like a refusal and not as held: a dispatched job is never sent again.
+	var never d.NotSent
+	if errors.As(e, &never) {
+		return h.finish(&j, a, d.Refused, "not_sent", string(never.Reason))
+	}
 	if e != nil {
 		return h.finish(&j, a, d.Refused, "update_rejected")
 	}
 	// The instance has answered, so it has nothing left to do.
 	a.Settled = h.now()
+	a.Confirmed = confirmed
 	if e = h.move(&j, a, d.Acknowledged); e != nil {
 		return nil, e
 	}
-	return h.verify(ctx, b, &j, a)
+	return h.verify(ctx, []*browser.Provider{b}, &j, a)
 }
 func problem(e error) d.Outcome {
 	var o d.Outcome
@@ -385,12 +401,18 @@ func (h *hub) unknown(j *store.Job, a editData) (any, error) {
 	a.Job.Capture = &unknown
 	return h.finish(j, a, d.Uncertain, "delivery_unknown")
 }
-func (h *hub) verify(ctx context.Context, b *browser.Provider, j *store.Job, a editData) (any, error) {
-	read, cancel := context.WithTimeout(ctx, 2*h.wait.read)
-	defer cancel()
+func (h *hub) verify(ctx context.Context, from []*browser.Provider, j *store.Job, a editData) (any, error) {
 	u := j.Update
 	settled := !h.now().Before(a.Settled) // before the read, which can be slow
-	o, err := b.Reconcile(read, u)
+	o, _, err := readFrom(from, func(b *browser.Provider) (d.Observation, error) {
+		read, cancel := context.WithTimeout(ctx, 2*h.wait.read)
+		defer cancel()
+		return b.Reconcile(read, u)
+	})
+	// A replica or a cache can still have the record as it was before the confirmed update.
+	if d.Older(o.Field.Revision, a.Confirmed) {
+		return h.unknown(j, a)
+	}
 	evidence := o.Evidence(u)
 	if evidence.Value == d.NotChecked || evidence.Value == d.Unsaved && !settled {
 		return h.unknown(j, a)
@@ -425,7 +447,7 @@ func (h *hub) verify(ctx context.Context, b *browser.Provider, j *store.Job, a e
 			if e = h.store.Expect(f.ID, f.Name, f.Principal, o.Field.Revision, u.Value); e != nil {
 				return nil, e
 			}
-			if e = h.store.Settle(f.ID); e != nil {
+			if e = h.store.Settle(f.ID, o.Field.Revision, u.Value); e != nil {
 				return nil, e
 			}
 		}
@@ -446,7 +468,7 @@ func (h *hub) reconcile(ctx context.Context, m *member, key string) (any, error)
 		return nil, d.Outcome("wrong_state")
 	}
 	a := details(j)
-	b, e := h.provider(m, a.Job.Origin, j.Update.Identity.Principal)
+	from, e := h.providers(m, a.Job.Origin, j.Update.Identity.Principal)
 	if e != nil {
 		return nil, e
 	}
@@ -466,7 +488,38 @@ func (h *hub) reconcile(ctx context.Context, m *member, key string) (any, error)
 	if e = h.move(&j, a, d.Reconcile); e != nil {
 		return nil, e
 	}
-	return h.verify(ctx, b, &j, a)
+	return h.verify(ctx, from, &j, a)
+}
+
+// abandon ends an unknown job because the user says so. What happened to its text stays
+// unknown, and the next push of the record compares with the instance as always.
+func (h *hub) abandon(ctx context.Context, key string) (any, error) {
+	j, release, e := h.locked(ctx, key)
+	if e != nil {
+		return nil, e
+	}
+	defer release()
+	a := details(j)
+	switch j.State {
+	case d.Dispatching, d.Verifying: // without a running push, which holds the lock
+		if e = h.move(&j, a, d.Uncertain); e != nil {
+			return nil, e
+		}
+	case d.Unknown:
+	default:
+		return nil, d.Outcome("wrong_state")
+	}
+	unknown := "unknown"
+	if a.Job.Value == nil {
+		a.Job.Value = &unknown
+	}
+	if a.Job.Capture == nil {
+		a.Job.Capture = &unknown
+	}
+	if len(a.Job.Problems) == 0 {
+		a.Job.Problems = []string{"delivery_unknown"}
+	}
+	return h.finish(&j, a, d.Abandon, a.Job.Problems...)
 }
 
 // cancelEdit ends a job that was never sent. A job that holds the only copy of its

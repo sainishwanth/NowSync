@@ -70,11 +70,11 @@ func (h *hub) besideOrigin(ctx context.Context, m *member, r *p.FieldCompareResu
 	if origin == record.Origin {
 		principal = f.Principal
 	}
-	from, err := h.provider(m, origin, principal)
+	from, err := h.providers(m, origin, principal)
 	if err != nil {
 		return err
 	}
-	remote, err := h.fetch(ctx, from, t)
+	remote, _, err := h.fetchFrom(ctx, from, t)
 	if err != nil {
 		return err
 	}

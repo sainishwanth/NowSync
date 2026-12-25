@@ -133,7 +133,10 @@
         "unsaved_edits",
         "history_not_found",
         "scope_not_found",
-        "provider_outdated"
+        "provider_outdated",
+        "default_set_unknown",
+        "no_text",
+        "not_sent"
       ]
     },
     "State": {
@@ -151,7 +154,8 @@
         "unknown",
         "rejected",
         "discarded",
-        "saved"
+        "saved",
+        "abandoned"
       ]
     },
     "Time": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
@@ -2051,6 +2055,26 @@
       "additionalProperties": true,
       "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
     },
+    "JobAbandonMethod": {"type": "string", "enum": ["job.abandon"]},
+    "JobAbandonParams": {
+      "type": "object",
+      "properties": {"jobId": {"$ref": "#/$defs/Key"}},
+      "required": ["jobId"],
+      "additionalProperties": false
+    },
+    "JobAbandonRequest": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "method": {"$ref": "#/$defs/JobAbandonMethod"}, "params": {"$ref": "#/$defs/JobAbandonParams"}},
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+    "JobAbandonReply": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "result": {"$ref": "#/$defs/Job"}},
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": true,
+      "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
+    },
     "EditCancelMethod": {"type": "string", "enum": ["edit.cancel"]},
     "EditCancelParams": {
       "type": "object",
@@ -2335,6 +2359,8 @@
     {"$ref": "#/$defs/JobExportReply"},
     {"$ref": "#/$defs/JobDiscardRequest"},
     {"$ref": "#/$defs/JobDiscardReply"},
+    {"$ref": "#/$defs/JobAbandonRequest"},
+    {"$ref": "#/$defs/JobAbandonReply"},
     {"$ref": "#/$defs/EditCancelRequest"},
     {"$ref": "#/$defs/EditCancelReply"},
     {"$ref": "#/$defs/JobListRequest"},

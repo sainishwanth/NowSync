@@ -68,7 +68,7 @@ The review ends when the connection changes, and expires after five minutes. The
 - Save As drops the record identity, because the new path is not the projected file.
 - Line-ending settings are left as you set them. If a save changes the bytes because of those settings, the status bar still says the file differs.
 - The status bar knows a file once NowSync has opened it in this window. A file opened from the sidebar can be pushed, compared and resolved, but its status is not shown.
-- Held and conflict jobs are exported or discarded with the `nowsync job` command.
+- Use `nowsync job export` for any job that still holds text. `nowsync job discard` removes text from held, conflict, rejected or abandoned jobs. Abandoning an unknown job does not stop an update already in flight.
 - The file tree lists what was opened before. Records are opened from the browser extension; the client cannot browse a scope on the instance.
 
 ## Tests

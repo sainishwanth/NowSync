@@ -213,6 +213,74 @@ func TestCrash(t *testing.T) {
 	}
 }
 
+// Resolve completes an interrupted write without the lock of the field, so a refresh
+// can record a newer text while Resolve compares the file.
+func TestResolveConfirmsOnlyTheTextItRead(t *testing.T) {
+	f := setup(t)
+	p := f.write(t, remote(idA, "Greeting", "7", "one"), clean).Projection
+	file, next := File(p), domain.Freeze([]byte("three"))
+	edit(t, file, "two")
+	if err := f.store.Expect(p.ID, p.Name, p.Principal, "8", domain.Freeze([]byte("two"))); err != nil {
+		t.Fatal(err)
+	}
+	f.boundary = func(at string) {
+		if at == "compared" {
+			if err := f.store.Expect(p.ID, p.Name, p.Principal, "9", next); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	got, err := f.Resolve(file)
+	if err != nil || got.Revision != "7" || got.Base != p.Base || got.NextRevision != "9" || got.Next != next {
+		t.Fatal("confirmed a text that the file never had: ", got.Revision, err)
+	}
+}
+
+func TestLateAbandonedPushCannotOverwriteRestoredBase(t *testing.T) {
+	for _, discard := range []bool{false, true} {
+		f := setup(t)
+		before := remote(idA, "Greeting", "7", "before")
+		after := remote(idA, "Greeting", "8", "after")
+		p := f.write(t, before, clean).Projection
+		edit(t, File(p), "after")
+		u := domain.Update{Target: p.Target, Operation: "op", Base: p.Revision, Before: p.Base, Value: after.Text,
+			Identity: domain.Identity{Principal: p.Principal, Generation: "1", Scope: "app", UpdateSet: "set"}}
+		id, _, err := f.store.StageEdit("a", u, p.ID, []byte("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		j, err := f.store.Job(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, event := range []domain.Event{domain.Check, domain.ChecksPassed, domain.Approve, domain.Dispatch, domain.Uncertain, domain.Abandon} {
+			if event == domain.Dispatch {
+				j.Update.Entries = "{}"
+				j, err = f.store.DispatchEdit(j, []byte("{}"), func(domain.Update) error { return nil })
+			} else {
+				j, err = f.store.Advance(j.ID, j.State, j.Version, event)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if discard {
+			if err = f.store.Discard(id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		edit(t, File(p), "before")
+		f.reopen(t)
+		if got := f.write(t, before, clean); got.State != Unchanged {
+			t.Fatal(got.State)
+		}
+		f.reopen(t)
+		if got := f.write(t, after, clean); got.State != LocalChanges || got.Cause != CauseDisk || content(t, File(p)) != "before" {
+			t.Errorf("late delivery overwrote restored base (discard=%t): %s", discard, got.State)
+		}
+	}
+}
+
 func TestCollisions(t *testing.T) {
 	f := setup(t)
 	a := f.write(t, remote(idA, "Greeting", "7", "a"), clean)

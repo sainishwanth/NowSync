@@ -36,20 +36,22 @@ func TestLimitIgnoresSaved(t *testing.T) {
 	}
 }
 
-// Conflicts are kept until the user decides, so they have to count.
-func TestLimitCountsConflicts(t *testing.T) {
-	s := openTest(t, pathFor(t))
-	s.limit = 4
-	id := finish(t, s, "conflict", domain.Mismatch)
-	var full *LimitError
-	if _, e := s.Stage("a", fixture(t, "next")); !errors.As(e, &full) {
-		t.Fatal("conflicts grow without a limit: ", e)
-	}
-	if e := s.Discard(id); e != nil {
-		t.Fatal(e)
-	}
-	if _, e := s.Stage("a", fixture(t, "next")); e != nil {
-		t.Fatal("no way out of a full queue: ", e)
+// Conflicts and rejected texts are kept until the user decides, so they have to count.
+func TestLimitCountsWhatOnlyTheUserRemoves(t *testing.T) {
+	for name, last := range map[string]domain.Event{"conflict": domain.Mismatch, "rejected": domain.Refused} {
+		s := openTest(t, pathFor(t))
+		s.limit = 4
+		id := finish(t, s, name, last)
+		var full *LimitError
+		if _, e := s.Stage("a", fixture(t, "next")); !errors.As(e, &full) {
+			t.Fatal(name, " jobs grow without a limit: ", e)
+		}
+		if e := s.Discard(id); e != nil {
+			t.Fatal(e)
+		}
+		if _, e := s.Stage("a", fixture(t, "next")); e != nil {
+			t.Fatal("no way out of a full queue: ", e)
+		}
 	}
 }
 

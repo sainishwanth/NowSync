@@ -72,7 +72,7 @@ func (s *Store) StageEdit(client string, u domain.Update, projection int64, meta
 		var pending int64
 		// Everything counts that Clean will never remove by itself.
 		err = tx.QueryRow(`SELECT coalesce(sum(length(snapshot)+coalesce(length(previous),0)),0) FROM jobs LEFT JOIN edits ON job=id
- WHERE state NOT IN (?,?,?,?)`, domain.Verified, domain.Rejected, domain.Saved, domain.Discarded).Scan(&pending)
+ WHERE state NOT IN (?,?,?)`, domain.Verified, domain.Saved, domain.Discarded).Scan(&pending)
 		if err != nil {
 			return err
 		}
@@ -138,6 +138,10 @@ func (s *Store) dispatch(id, version int64, data []byte, u *domain.Update, send 
 	if err == nil {
 		return j, nil
 	}
+	var never domain.NotSent
+	if errors.As(err, &never) {
+		return j, never
+	}
 	var outcome domain.Outcome
 	if errors.As(err, &outcome) {
 		switch outcome {
@@ -186,6 +190,13 @@ func (s *Store) advance(id int64, state domain.State, version int64, event domai
 			}
 			if busy {
 				return ErrBusy
+			}
+		}
+		// From here on the instance may have the new text, and not the base of the file.
+		// Rejected is the only result that proves the opposite.
+		if next == domain.Dispatching || next == domain.Rejected {
+			if _, err = tx.Exec("UPDATE projections SET replaced=? AND base IS NOT NULL AND base<>? WHERE id=?", next == domain.Dispatching, j.Update.Value.Bytes(), j.Projection); err != nil {
+				return err
 			}
 		}
 		if u != nil {

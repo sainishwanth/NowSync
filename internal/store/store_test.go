@@ -89,6 +89,7 @@ func TestStoredStates(t *testing.T) {
 	for i, state := range []domain.State{
 		domain.Staged, domain.Checking, domain.AwaitingApproval, domain.Ready, domain.Dispatching, domain.Verifying,
 		domain.Verified, domain.Held, domain.Conflict, domain.Unknown, domain.Rejected, domain.Discarded,
+		domain.Saved, domain.Abandoned,
 	} {
 		if int(state) != i+1 {
 			t.Errorf("state %d is stored as %d", i+1, state)
@@ -306,6 +307,9 @@ func TestLimit(t *testing.T) {
 		t.Fatal(e)
 	}
 	if _, e = s.Advance(j.ID, j.State, j.Version, domain.Refused); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Discard(j.ID); e != nil {
 		t.Fatal(e)
 	}
 	if _, e = s.Stage("a", u); e != nil {

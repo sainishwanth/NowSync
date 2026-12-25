@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"math"
 	"strconv"
 	"sync"
 
@@ -34,6 +35,21 @@ func (b *Provider) Instance() p.Instance {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.instance
+}
+
+// Connection is the name that this session has in the service.
+func (b *Provider) Connection() string { return b.connection }
+
+// Choose takes over another update set or scope of the same session. It reports
+// false, and changes nothing, when i differs in anything else.
+func (b *Provider) Choose(i p.Instance) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.instance.Origin != i.Origin || b.instance.User != i.User || b.instance.Production != i.Production {
+		return false
+	}
+	b.instance = i
+	return true
 }
 
 func (b *Provider) identity(i p.Instance) domain.Identity {
@@ -206,27 +222,63 @@ func (b *Provider) call(ctx context.Context, method string, params any) (any, er
 	return nil, domain.InstanceUnavailable
 }
 
-func (b *Provider) GuardedUpdate(ctx context.Context, u domain.Update) error {
+const updateMethod = "provider.update"
+
+func params(u domain.Update) p.ProviderUpdateParams {
+	r := u.Target.QueueKey()
+	return p.ProviderUpdateParams{Origin: r.Origin, Table: r.Table, RecordID: r.SysID, Field: u.Target.Field(), Text: string(u.Value.Bytes()), Revision: u.Base, OperationID: u.Operation, ScopeID: u.Identity.Scope, UserID: u.Identity.Principal, UpdateSetID: u.Identity.UpdateSet}
+}
+
+// Fits tells whether Chrome accepts the update from the native host. The longest
+// possible request ID stands for the one that the update will get.
+func Fits(u domain.Update) bool {
+	wire, err := p.EncodeCall("s"+strconv.Itoa(math.MaxInt), updateMethod, params(u))
+	return err == nil && len(wire) <= p.MaxNative
+}
+
+// undelivered tells an update that never left from one that may have arrived. The
+// extension answers with these outcomes only before its PATCH: afterwards every
+// failure is instance_unavailable (provider.ts, inTab). Everything else is unknown.
+// This does not hold for extensions that could repeat a PATCH, but those do not
+// report isDefault either, so nothing is ever sent to them.
+func undelivered(err error) error {
+	// Without a refusal from the other side these are limits of this process.
+	if err == domain.Busy || err == domain.TooLarge {
+		return domain.NotSent{Reason: err.(domain.Outcome)}
+	}
+	var f *p.Refusal
+	if !errors.As(err, &f) {
+		return domain.DeliveryUnknown
+	}
+	switch outcome := domain.Outcome(f.Data.Outcome); outcome {
+	case "update_rejected":
+		return domain.InvalidUpdate
+	case domain.NotSignedIn, domain.TabUnavailable, domain.ProviderUnavailable, domain.UnsupportedField:
+		return domain.NotSent{Reason: outcome}
+	case domain.TooLarge: // the native host, or a read before the PATCH
+		return domain.NotSent{Reason: outcome}
+	case "method_not_found", "invalid_params", "invalid_request":
+		return domain.NotSent{Reason: domain.ProviderOutdated}
+	}
+	return domain.DeliveryUnknown
+}
+
+func (b *Provider) GuardedUpdate(ctx context.Context, u domain.Update) (string, error) {
 	i := b.Instance()
 	r := u.Target.QueueKey()
 	desc, ok := domain.Describe(r.Table, u.Target.Field())
 	if !ok || !desc.Writable || !u.Valid() || u.Entries == "" || i.Production || i.Origin != r.Origin || b.identity(i) != u.Identity {
-		return domain.UnsupportedGuard
+		return "", domain.UnsupportedGuard
 	}
-	q := p.ProviderUpdateParams{Origin: r.Origin, Table: r.Table, RecordID: r.SysID, Field: u.Target.Field(), Text: string(u.Value.Bytes()), Revision: u.Base, OperationID: u.Operation, ScopeID: u.Identity.Scope, UserID: u.Identity.Principal, UpdateSetID: u.Identity.UpdateSet}
-	reply, err := b.peer.Call(ctx, "provider.update", q)
+	reply, err := b.peer.Call(ctx, updateMethod, params(u))
 	if err != nil {
-		var f *p.Refusal
-		if errors.As(err, &f) && f.Data.Outcome == "update_rejected" {
-			return domain.InvalidUpdate
-		}
-		return domain.DeliveryUnknown
+		return "", undelivered(err)
 	}
 	got := reply.(*p.ProviderUpdateReply).Result
 	if got.Origin != r.Origin || got.Table != r.Table || got.RecordID != r.SysID {
-		return domain.DeliveryUnknown
+		return "", domain.DeliveryUnknown
 	}
-	return nil
+	return got.Revision, nil
 }
 func (b *Provider) entries(ctx context.Context, u domain.Update) (map[string]uint64, error) {
 	r := u.Target.QueueKey()

@@ -17,7 +17,7 @@ const (
 	user   = "22222222222222222222222222222222"
 	set    = "33333333333333333333333333333333"
 	good   = `{"origin":"` + origin + `","table":"sys_script_include","recordId":"` + record + `","userId":"` + user + `","name":"Greeting","revision":"7","updatedOn":"2026-01-02 03:04:05","updatedBy":"dev.example","scope":{"id":"global","name":"global"},"fields":[{"field":"script","access":"present","text":"// λ\r\n"}]}`
-	signed = `{"origin":"` + origin + `","user":{"id":"` + user + `","name":"Dev Example"},"scope":{"id":"global","name":"Global"},"updateSet":{"id":"` + set + `","name":"Work","state":"in progress"},"production":false}`
+	signed = `{"origin":"` + origin + `","user":{"id":"` + user + `","name":"Dev Example"},"scope":{"id":"global","name":"Global"},"updateSet":{"id":"` + set + `","name":"Work","state":"in progress","isDefault":false},"production":false}`
 )
 
 type fake struct {
@@ -193,11 +193,39 @@ func TestDescribe(t *testing.T) {
 	}
 }
 
-// Writing arrives with the next release. Until then nothing may reach the browser.
+// A limit of this process stops the update before it leaves. The same word from the
+// other side, or a connection that ends, says nothing about the PATCH.
+func TestUpdateThatNeverLeft(t *testing.T) {
+	refusal := func(outcome string) error { return &p.Refusal{Data: p.ErrorData{Outcome: outcome}} }
+	for _, tc := range []struct{ err, want error }{
+		{domain.Busy, domain.NotSent{Reason: domain.Busy}},
+		{domain.TooLarge, domain.NotSent{Reason: domain.TooLarge}},
+		{refusal("too_large"), domain.NotSent{Reason: domain.TooLarge}},
+		{refusal("not_signed_in"), domain.NotSent{Reason: domain.NotSignedIn}},
+		{refusal("update_rejected"), domain.InvalidUpdate},
+		{refusal("busy"), domain.DeliveryUnknown},
+		{refusal("timeout"), domain.DeliveryUnknown},
+		{refusal("instance_unavailable"), domain.DeliveryUnknown},
+		{domain.Timeout, domain.DeliveryUnknown},
+		{domain.ProviderDisconnected, domain.DeliveryUnknown},
+		{domain.InvalidReply, domain.DeliveryUnknown},
+		{context.Canceled, domain.DeliveryUnknown},
+	} {
+		b, f := setup(t, good)
+		f.err = tc.err
+		id := b.identity(b.Instance())
+		u := domain.Update{Target: target(t), Identity: id, Base: "7", Operation: "op", Entries: "{}", Value: domain.Freeze([]byte("after"))}
+		if _, err := b.GuardedUpdate(t.Context(), u); err != tc.want {
+			t.Error(tc.err, "became", err)
+		}
+	}
+}
+
+// Writing arrives with the next release.Until then nothing may reach the browser.
 func TestReadOnly(t *testing.T) {
 	b, f := setup(t, good)
 	var provider domain.Provider = b
-	if err := provider.GuardedUpdate(t.Context(), domain.Update{}); err != domain.UnsupportedGuard {
+	if _, err := provider.GuardedUpdate(t.Context(), domain.Update{}); err != domain.UnsupportedGuard {
 		t.Error(err)
 	}
 	if _, err := provider.Capture(t.Context(), domain.Update{}); err != domain.CaptureUnknown {

@@ -25,7 +25,7 @@ var offers = map[p.Kind][]string{
 	"browser": {"provider.register", "provider.read", "provider.identity", "provider.update", "provider.capture", "provider.scope", "provider.list", "provider.updates", "field.open"},
 	"neovim":  {"editor.register", "editor.open", "editor.state", "field.open", "field.refresh", "field.diff", "workspace.resolve"},
 	"vscode":  {"editor.register", "editor.open", "editor.state", "field.open", "field.refresh", "field.diff", "workspace.resolve"},
-	"cli":     {"field.open", "field.refresh", "field.diff", "field.compare", "scope.list", "workspace.resolve", "service.inspect", "service.stop", "job.export", "job.discard"},
+	"cli":     {"field.open", "field.refresh", "field.diff", "field.compare", "scope.list", "workspace.resolve", "service.inspect", "service.stop", "job.export", "job.discard", "job.abandon"},
 }
 
 func available(kind p.Kind) []p.Capability {
@@ -208,6 +208,8 @@ func (m *member) answer(id p.ID, result any, err error) error {
 		return m.send(id, failure(id, -32002, "job_not_found"))
 	case errors.Is(err, store.ErrActive):
 		return m.send(id, failure(id, -32000, "job_active"))
+	case errors.Is(err, store.ErrNoText):
+		return m.send(id, failure(id, -32000, "no_text"))
 	}
 	return m.send(id, failure(id, -32603, "internal_error"))
 }
@@ -262,6 +264,8 @@ func (m *member) dispatch(ctx context.Context, id p.ID, method string, req any) 
 		return m.slow(id, func(ctx context.Context) (any, error) { return h.review(ctx, m, q.Params.JobID) })
 	case *p.JobReconcileRequest:
 		return m.slow(id, func(ctx context.Context) (any, error) { return h.reconcile(ctx, m, q.Params.JobID) })
+	case *p.JobAbandonRequest:
+		return m.slow(id, func(ctx context.Context) (any, error) { return h.abandon(ctx, q.Params.JobID) })
 	case *p.EditCancelRequest:
 		return m.slow(id, func(ctx context.Context) (any, error) { return h.cancelEdit(ctx, q.Params.JobID) })
 	case *p.JobListRequest:

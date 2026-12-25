@@ -241,7 +241,7 @@ func TestChangedSinceReview(t *testing.T) {
 	}{
 		"update set":        {replace("provider.identity", `"updateSet":{"id":"`+userB, `"updateSet":{"id":"`+setC), "held", "set_changed"},
 		"update set closed": {replace("provider.identity", "in progress", "complete"), "held", "set_closed"},
-		"no update set":     {replace("provider.identity", `,"updateSet":{"id":"`+userB+`","name":"Work","state":"in progress"}`, ""), "held", "set_unknown"},
+		"no update set":     {replace("provider.identity", `,"updateSet":{"id":"`+userB+`","name":"Work","state":"in progress","isDefault":false}`, ""), "held", "set_unknown"},
 		"session scope":     {replace("provider.identity", `"scope":{"id":"`+userB, `"scope":{"id":"`+setC), "held", "wrong_scope"},
 		"user":              {replace("provider.identity", userA, setC), "held", "identity_changed"},
 		"production":        {replace("provider.identity", `"production":false`, `"production":true`), "held", "production"},
@@ -294,7 +294,7 @@ func TestReadBack(t *testing.T) {
 				defer s.mu.Unlock()
 				s.updates = append(s.updates, p.ProviderUpdateParams{})
 				tc.store(s)
-				return `"result":{` + target + `,"revision":"8","updatedOn":"2026-01-01 00:00:00","updatedBy":"Dev"}`
+				return `"result":{` + target + `,"revision":"` + strconv.Itoa(min(s.revision, 8)) + `","updatedOn":"2026-01-01 00:00:00","updatedBy":"Dev"}`
 			})
 			j := commit(c, r)
 			if j.State != tc.state || *j.Value != tc.value || !slices.Equal(j.Problems, tc.problems) || s.sent() != 1 {
@@ -363,7 +363,7 @@ func TestLostAfterSave(t *testing.T) {
 			if lost != "answer" && lost != "caller" {
 				b.conn.Close()
 				<-b.gone
-				b = s.browser(t, h, false)
+				s.browser(t, h, false)
 			}
 			user := cliFor(t, h)
 			user.refused("edit.commit", commitParams(r), "wrong_state")
@@ -377,6 +377,78 @@ func TestLostAfterSave(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The extension gives these answers to an update only before its PATCH.
+func TestNeverSentPushLeavesTheRecordFree(t *testing.T) {
+	for outcome, reason := range map[string]string{
+		"not_signed_in": "not_signed_in", "tab_unavailable": "tab_unavailable", "provider_unavailable": "provider_unavailable",
+		"unsupported_field": "unsupported_field", "too_large": "too_large", "method_not_found": "provider_outdated",
+		"invalid_params": "provider_outdated", "invalid_request": "provider_outdated",
+	} {
+		t.Run(outcome, func(t *testing.T) {
+			h, s := hubFor(t), greeting("before")
+			b, c, r := push(t, h, s, "after")
+			save := b.answer("provider.update")
+			b.on("provider.update", refuse(outcome))
+			j := commit(c, r)
+			if j.State != "rejected" || !slices.Equal(j.Problems, []string{"not_sent", reason}) || j.Value != nil {
+				t.Fatal(j.State, j.Problems)
+			}
+			c.refused("edit.commit", commitParams(r), "wrong_state")
+			c.refused("edit.review", `{"jobId":"1"}`, "wrong_state")
+			b.on("provider.update", save)
+			if j = commit(c, review(c, stage(c, handleOf(t, h, *r.Job.Path), "again").JobID)); j.State != "verified" || s.sent() != 1 {
+				t.Fatal("the next push: ", j.State, j.Problems, s.sent())
+			}
+		})
+	}
+}
+
+// These can also follow the PATCH, or say nothing about it.
+func TestUncertainRefusalStaysUnknown(t *testing.T) {
+	for _, outcome := range []string{"timeout", "instance_unavailable", "internal_error", "identity_changed", "busy", "provider_disconnected", "invalid_reply"} {
+		h, s := hubFor(t), greeting("before")
+		b, c, r := push(t, h, s, "after")
+		b.on("provider.update", refuse(outcome))
+		if j := commit(c, r); j.State != "unknown" || !slices.Equal(j.Problems, []string{"delivery_unknown"}) {
+			t.Error(outcome, j.State, j.Problems)
+		}
+	}
+}
+
+// Chrome accepts 1 MiB from the native host. What counts is the whole encoded request.
+func TestOversizedTextIsHeldBeforeApproval(t *testing.T) {
+	for name, tc := range map[string]struct {
+		text string
+		fits bool
+	}{
+		"well below": {strings.Repeat("x", p.MaxNative-2000), true},
+		"envelope":   {strings.Repeat("x", p.MaxNative-100), false},
+		"escaped":    {strings.Repeat("\n", p.MaxNative/2), false},
+		"above":      {strings.Repeat("x", p.MaxNative+1), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, s := hubFor(t), greeting("before")
+			allowPush(t, h)
+			f := s.browser(t, h, false).openField(s.table, "script")
+			edit(t, f.Path, tc.text)
+			c := cliFor(t, h)
+			r := review(c, stage(c, f.Handle, "op").JobID)
+			if tc.fits != (r.ReviewID != nil) || !tc.fits && (r.Job.State != "held" || !slices.Equal(r.Preconditions, []string{"too_large"})) {
+				t.Fatal(r.Job.State, r.Preconditions)
+			}
+		})
+	}
+}
+
+func handleOf(t *testing.T, h *hub, path string) string {
+	t.Helper()
+	f, err := h.files.Resolve(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strconv.FormatInt(f.ID, 10)
 }
 
 // clock lets a test move the time of a hub.
@@ -498,7 +570,7 @@ func TestAcknowledgedPushNeedsNoSettling(t *testing.T) {
 	read := b.answer("provider.read")
 	b.on("provider.update", func(string) string {
 		b.on("provider.read", refuse("timeout"))
-		return `"result":{` + target + `,"revision":"8","updatedOn":"2026-01-01 00:00:00","updatedBy":"Dev"}`
+		return `"result":{` + target + `,"revision":"7","updatedOn":"2026-01-01 00:00:00","updatedBy":"Dev"}`
 	})
 	if j := commit(c, r); j.State != "unknown" {
 		t.Fatal(j.State)
@@ -506,6 +578,143 @@ func TestAcknowledgedPushNeedsNoSettling(t *testing.T) {
 	b.on("provider.read", read)
 	if j := reconciled(c, "1"); j.State != "rejected" || *j.Value != "not_saved" {
 		t.Fatal(j.State, j.Problems)
+	}
+}
+
+// The instance confirmed revision 8. A replica or a cache can still answer with the
+// record as it was, also after a restart, and that does not undo the confirmation.
+func TestConfirmedPushIsNotRejectedByAnOlderRead(t *testing.T) {
+	var at clock
+	h, s := at.set(hubFor(t)), greeting("before")
+	b, c, r := push(t, h, s, "after")
+	read, save := b.answer("provider.read"), b.answer("provider.update")
+	old := read(`{` + target + `,"fields":["script"]}`)
+	if !strings.Contains(old, `"text":"before"`) {
+		t.Fatal(old)
+	}
+	b.on("provider.update", func(q string) string {
+		b.on("provider.read", func(string) string { return old })
+		return save(q)
+	})
+	if j := commit(c, r); j.State != "unknown" || *j.Value != "unknown" || !slices.Equal(j.Problems, []string{"delivery_unknown"}) {
+		t.Fatal(j.State, *j.Value, j.Problems)
+	}
+	at.pass(10 * settling)
+	h = at.set(restart(t, h))
+	b = s.browser(t, h, false)
+	b.on("provider.read", func(string) string { return old })
+	c = cliFor(t, h)
+	if j := reconciled(c, "1"); j.State != "unknown" {
+		t.Fatal("forgot the confirmation: ", j.State, j.Problems)
+	}
+	// An older text of somebody else is not their later edit either.
+	b.on("provider.read", func(string) string { return strings.Replace(old, "before", "theirs", 1) })
+	if j := reconciled(c, "1"); j.State != "unknown" {
+		t.Fatal("took an older text for a conflict: ", j.State, j.Problems)
+	}
+	b.on("provider.read", read)
+	if j := reconciled(c, "1"); j.State != "verified" || s.sent() != 1 {
+		t.Fatal(j.State, j.Problems, s.sent())
+	}
+}
+
+// Going back to the text from before a push is an edit, although the file then
+// equals its base. Only a proven capture moves the base.
+func TestRestoredOldTextIsPending(t *testing.T) {
+	for name, tc := range map[string]struct {
+		state  string
+		update func(b *party, s *saved, path string)
+	}{
+		"not captured": {"saved", func(b *party, s *saved, path string) {
+			save := b.answer("provider.update")
+			b.on("provider.update", func(q string) string {
+				defer func() { s.mu.Lock(); s.entry = 0; s.mu.Unlock() }()
+				return save(q)
+			})
+		}},
+		"restored during the push": {"verified", func(b *party, s *saved, path string) {
+			save := b.answer("provider.update")
+			b.on("provider.update", func(q string) string { edit(t, path, "before"); return save(q) })
+		}},
+		"normalized": {"conflict", func(b *party, s *saved, path string) {
+			save := b.answer("provider.update")
+			b.on("provider.update", func(q string) string {
+				defer func() { s.mu.Lock(); s.fields["script"] = "after\n"; s.mu.Unlock() }()
+				return save(q)
+			})
+		}},
+		"lost reply": {"unknown", func(b *party, s *saved, path string) {
+			save := b.answer("provider.update")
+			b.on("provider.update", func(q string) string { save(q); return refuse("timeout")("") })
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, s := hubFor(t), greeting("before")
+			b, c, r := push(t, h, s, "after")
+			path, save := *r.Job.Path, b.answer("provider.update")
+			tc.update(b, s, path)
+			if j := commit(c, r); j.State != tc.state {
+				t.Fatal(j.State, j.Problems)
+			}
+			b.on("provider.update", save)
+			edit(t, path, "before")
+			h = restart(t, h) // it is not only remembered in memory
+			s.browser(t, h, false)
+			c = cliFor(t, h)
+			if got := c.ask("workspace.resolve", pathParams(path)).(*p.WorkspaceResolveReply).Result; got.State != "modified" {
+				t.Error("the file is ", got.State)
+			}
+			for range 2 {
+				if f := c.refresh(path); f.State != "local_changes" || text(t, path) != "before" {
+					t.Fatal("refresh lost the restored text: ", f.State)
+				}
+			}
+			if tc.state == "unknown" {
+				return
+			}
+			// It is pushed like any other edit.
+			q := pathParams(path)
+			d := c.ask("field.diff", q).(*p.FieldDiffReply).Result
+			if _, ok := c.ask("conflict.resolve", q[:len(q)-1]+`,"keep":"local","remoteRevision":"`+d.RemoteRevision+`"}`).(*p.ConflictResolveReply); !ok {
+				t.Fatal("not resolved")
+			}
+			if j := commit(c, review(c, stage(c, handleOf(t, h, path), "back").JobID)); j.State != "verified" && j.State != "saved" || s.fields["script"] != "before" {
+				t.Fatal(j.State, j.Problems)
+			}
+		})
+	}
+}
+
+// Nothing is pending when the instance certainly still has the old text.
+func TestOldTextAfterAPushThatDidNotArrive(t *testing.T) {
+	var at clock
+	for _, sent := range []bool{false, true} {
+		h, s := at.set(hubFor(t)), greeting("before")
+		b, c, r := push(t, h, s, "after")
+		b.on("provider.update", refuse(map[bool]string{false: "tab_unavailable", true: "timeout"}[sent]))
+		commit(c, r)
+		path := *r.Job.Path
+		edit(t, path, "before")
+		if sent {
+			// The update may still arrive. Until that is settled the text is pending.
+			if f := c.refresh(path); f.State != "unchanged" {
+				t.Fatal(f.State)
+			}
+			if got := c.ask("workspace.resolve", pathParams(path)).(*p.WorkspaceResolveReply).Result; got.State != "modified" {
+				t.Fatal("the file is ", got.State)
+			}
+			at.pass(settling)
+			if j := reconciled(c, "1"); j.State != "rejected" {
+				t.Fatal(j.State)
+			}
+		}
+		if got := c.ask("workspace.resolve", pathParams(path)).(*p.WorkspaceResolveReply).Result; got.State != "synced" {
+			t.Fatal("the file is ", got.State)
+		}
+		s.set("script", "theirs")
+		if f := c.refresh(path); f.State != "updated" || text(t, path) != "theirs" {
+			t.Fatal(f.State)
+		}
 	}
 }
 

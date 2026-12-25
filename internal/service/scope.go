@@ -18,13 +18,15 @@ const (
 // listScope names every supported field of one scope. It reads no script and writes
 // nothing. A table that cannot be listed becomes a problem beside the others.
 func (h *hub) listScope(ctx context.Context, m *member, q p.ScopeListParams) (any, error) {
-	from, err := h.provider(m, q.Origin, "")
+	browsers, err := h.providers(m, q.Origin, "")
 	if err != nil {
 		return nil, err
 	}
-	reading, cancel := context.WithTimeout(ctx, h.wait.read)
-	defer cancel()
-	scope, err := from.Scope(reading, q.Scope)
+	scope, from, err := readFrom(browsers, func(b *browser.Provider) (p.ProviderScopeResult, error) {
+		reading, cancel := context.WithTimeout(ctx, h.wait.read)
+		defer cancel()
+		return b.Scope(reading, q.Scope)
+	})
 	if err != nil {
 		return nil, err
 	}

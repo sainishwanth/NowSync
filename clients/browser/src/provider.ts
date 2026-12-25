@@ -126,8 +126,11 @@ const optional = <T>(work:Promise<T>) => work.catch(() => undefined);
 
 async function updateSet(fetch:Fetch, id:unknown): Promise<UpdateSet|undefined> {
   if (!isRecordId(id)) return;
-  const got = await record(fetch, 'sys_update_set', id, 'sys_id,name,state');
-  if ('row' in got && isLabel(got.row.name) && isLabel(got.row.state)) return {id, name:got.row.name, state:got.row.state};
+  const got = await record(fetch, 'sys_update_set', id, 'sys_id,name,state,is_default');
+  if (!('row' in got) || !isLabel(got.row.name) || !isLabel(got.row.state)) return;
+  // Left out when it cannot be read. The service then holds the push.
+  const isDefault = got.row.is_default === 'true' ? true : got.row.is_default === 'false' ? false : undefined;
+  return {id, name:got.row.name, state:got.row.state, ...(isDefault !== undefined && {isDefault})};
 }
 
 async function sessionScope(fetch:Fetch, id:unknown): Promise<Scope|undefined> {
@@ -289,6 +292,9 @@ export async function update(p:ProviderUpdateParams): Promise<ProviderUpdateResu
   const begun = {sent:false};
   return inTab(p.origin, readTime, async fetch => {
     const user = await signedIn(fetch);
+    const set = await updateSet(fetch, p.updateSetId);
+    // The same rule as in the service, applied again right before the request.
+    if (!set || set.isDefault !== false || set.name.trim().toLowerCase() === 'default') throw new Refusal('update_rejected');
     const got = await record(fetch, p.table, p.recordId, 'sys_id,sys_mod_count,sys_scope');
     const prefs = await result(fetch, table('sys_user_preference', 'name,value', `user=${user.id}^name=sys_update_set`, 10));
     const values = !('access' in prefs) && Array.isArray(prefs.value) ? prefs.value.filter(row => row?.name === 'sys_update_set').map(row => row.value) : undefined;

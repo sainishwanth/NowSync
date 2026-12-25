@@ -36,7 +36,7 @@ func (s *saved) set(field, text string) {
 func (s *saved) browser(t *testing.T, h *hub, production bool) *party {
 	b := connect(t, h, "browser", "provider.read", "provider.identity", "provider.register", "provider.update", "provider.capture", "field.open")
 	i := `{"origin":"` + origin + `","user":{"id":"` + userA + `","name":"Dev"},"production":` + strconv.FormatBool(production) +
-		`,"scope":{"id":"` + userB + `","name":"Acme App"},"updateSet":{"id":"` + userB + `","name":"Work","state":"in progress"}}`
+		`,"scope":{"id":"` + userB + `","name":"Acme App"},"updateSet":{"id":"` + userB + `","name":"Work","state":"in progress","isDefault":false}}`
 	head := `"result":{"origin":"` + origin + `","table":"` + s.table + `","recordId":"` + recID + `"`
 	b.on("provider.identity", result(i))
 	b.on("provider.read", func(params string) string {

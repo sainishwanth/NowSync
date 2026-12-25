@@ -78,6 +78,11 @@ func receipt(j p.Job) string {
 }
 func (a app) report(j p.Job) int {
 	code := a.print(j, receipt(j))
+	for _, outcome := range j.Problems {
+		if text, ok := advice[outcome]; ok && !a.json {
+			fmt.Fprintf(a.stderr, "%s: %s; %s\n", outcome, text[0], text[1])
+		}
+	}
 	if j.State != "verified" {
 		return 9
 	}

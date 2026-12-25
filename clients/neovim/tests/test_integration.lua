@@ -33,7 +33,7 @@ test('real binary with a fake browser', function(t)
   local identity = {
     origin = 'https://acmedev.service-now.com', production = false,
     user = { id = string.rep('2', 32), name = 'Dev Example' }, scope = { id = 'global', name = 'global' },
-    updateSet = { id = string.rep('3', 32), name = 'Greeting work', state = 'in progress' },
+    updateSet = { id = string.rep('3', 32), name = 'Greeting work', state = 'in progress', isDefault = false },
   }
   local revision, content = '7', '字\r\ntwo'
   local updates, entries, lose = 0, {}, false

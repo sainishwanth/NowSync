@@ -70,10 +70,11 @@ For Australia, evaluate an approved desktop OAuth authorization-code flow with P
 ```text
 staged → checking → awaiting approval → ready → dispatching → verifying → verified
               ↘ held / conflict                 ↘ unknown → reconcile
-                                                  ↘ rejected (definite refusal)
+                                                  ↘   ↘ abandoned (user decision only)
+                                                  ↘ rejected (definite refusal, or proof that nothing was sent)
 ```
 
-Persist `dispatching` before network I/O. Anything interrupted after that boundary is uncertain, even if it might never have left the machine. No automatic replay. Read back first. Equal value and proven capture can close the job; equal value alone means “value present, capture unknown.” A different value needs comparison; a matching old base is still not permission to retry. Cancel after dispatch cancels waiting, not the server action. A no-op never claims a new capture. A batch is a list of jobs, not one transaction. No silent rollback.
+Persist `dispatching` before network I/O. Anything interrupted after that boundary is uncertain, even if it might never have left the machine. Only an answer that cannot follow the PATCH, or a local limit that stopped the message, proves that nothing was sent. Such a job ends as rejected and is never dispatched again. An acknowledged revision is kept, and a read with an older one proves nothing. The user can give up an unknown job; it is recorded as abandoned, not as rejected, and the next push reads the instance first. No automatic replay. Read back first. Equal value and proven capture can close the job; equal value alone means “value present, capture unknown.” A different value needs comparison; a matching old base is still not permission to retry. Cancel after dispatch cancels waiting, not the server action. A no-op never claims a new capture. A batch is a list of jobs, not one transaction. No silent rollback.
 
 ### Minimal protocol and data model
 
@@ -98,12 +99,12 @@ Illustrative request after pairing, not a live API response:
 
 Operation IDs deduplicate local submissions. Reusing an ID with other content is an error. Bind reviews to principal, connection generation, target, scope, set, base and candidate. Do not assume a local identifier gives exactly-once delivery on a remote server. Return structured outcomes such as `stale_base`, `wrong_scope`, `unsupported_guard`, `identity_changed`, `approval_expired`, `capture_unknown` and `delivery_unknown`.
 
-SQLite on **local disk**, one daemon writer, WAL and durable commits. Use transactions for job metadata, content blobs and the event outbox. Encrypt retained sensitive snapshots with OS-protected keys via established libraries. Ordinary working files remain readable by the owner; disclose that. Do not sync secrets or cache raw records in team storage. Keep pending bytes until resolved or explicitly exported and discarded. Purge resolved backups on configurable retention. Never log script text, auth headers or query bodies.
+SQLite on **local disk**, one daemon writer, WAL and durable commits. Use transactions for job metadata, content blobs and the event outbox. Encrypt retained sensitive snapshots with OS-protected keys via established libraries. Ordinary working files remain readable by the owner; disclose that. Do not sync secrets or cache raw records in team storage. Keep pending bytes until resolved or explicitly exported and discarded. Rejected and abandoned texts have no expiry either, and a history entry, which has one, is not a safe copy. Purge resolved backups on configurable retention. Never log script text, auth headers or query bodies.
 
 | Entity | Keys / invariant |
 |---|---|
 | Connection | Approved origin + principal + domain + generation; invalidation removes grants and quarantines old jobs |
-| Projection | Workspace + connection + table + record + field → unique normalized relative path, base revision, exact byte fingerprint |
+| Projection | Workspace + connection + table + record + field → unique normalized relative path, base revision, exact byte fingerprint. The last text sent is stored apart from the base until the base moves, so going back to the base text is an edit |
 | Snapshot | Immutable bytes, encoding, line ending, trailing newline, base and creation time |
 | Lease | Field handle, editor session, monotonic epoch and expiry. A stale owner may stage a draft but cannot publish. |
 | Job and receipt | Unique client operation, snapshot, review, policy version, attempt state, expected and observed capture |

@@ -13,15 +13,28 @@ const html={status:200,type:'text/html;charset=UTF-8',body:'<html>secret login'}
 
 test('identity: user, session scope, update set and production hint',async()=>{
   assert.deepEqual(await identity(origin),{origin,user:{id:ids.user,name:'Dev Example'},scope:{id:ids.scope,name:'Acme App'},
-    updateSet:{id:ids.set,name:'Greeting work',state:'in progress'},production:false});
+    updateSet:{id:ids.set,name:'Greeting work',state:'in progress',isDefault:false},production:false});
   const api='/api/now/table/', raw='&sysparm_display_value=false&sysparm_exclude_reference_link=true';
   assert.deepEqual(remote.calls.map(decodeURIComponent).toSorted(),[
     api+'sys_properties?sysparm_query=name=glide.installation.production&sysparm_limit=2&sysparm_fields=value'+raw,
     api+'sys_scope/'+ids.scope+'?sysparm_fields=sys_id,name'+raw,
-    api+'sys_update_set/'+ids.set+'?sysparm_fields=sys_id,name,state'+raw,
+    api+'sys_update_set/'+ids.set+'?sysparm_fields=sys_id,name,state,is_default'+raw,
     api+'sys_user?sysparm_query=sys_id=javascript:gs.getUserID()&sysparm_limit=2&sysparm_fields=sys_id,name,user_name'+raw,
     api+`sys_user_preference?sysparm_query=user=${ids.user}^nameINsys_update_set,apps.current_app&sysparm_limit=10&sysparm_fields=name,value`+raw,
   ]);
+});
+test('identity: a renamed default update set is still the default one',async()=>{
+  Object.assign(remote.tables.sys_update_set[0],{name:'Default (Acme)',is_default:'true'});
+  assert.deepEqual((await identity(origin)).updateSet,{id:ids.set,name:'Default (Acme)',state:'in progress',isDefault:true});
+});
+test('identity: an unreadable default flag is left out, not guessed',async()=>{
+  const known={id:ids.set,name:'Greeting work',state:'in progress'};
+  for (const value of ['','1',null]) {
+    remote.tables.sys_update_set[0].is_default=value;
+    assert.deepEqual((await identity(origin)).updateSet,known);
+  }
+  remote.hidden.add('sys_update_set.is_default');
+  assert.deepEqual((await identity(origin)).updateSet,known);
 });
 test('identity: the global scope needs no lookup',async()=>{
   remote.tables.sys_user_preference[1].value='global';
@@ -204,6 +217,16 @@ test('update: a page change after the PATCH is not sent again',async()=>{
 });
 test('update: another update set is refused before anything is sent',async()=>{
   remote.tables.sys_user_preference.find(p=>p.name==='sys_update_set' && p.user===ids.user).value=ids.other;
+  await refused(update(change),'update_rejected');
+  assert.equal(remote.calls.some(c=>String(c).startsWith('PATCH')),false);
+});
+for (const [name,alter] of [
+  ['the default set under another name',()=>Object.assign(remote.tables.sys_update_set[0],{name:'Default (Acme)',is_default:'true'})],
+  ['a set named Default',()=>{remote.tables.sys_update_set[0].name=' default ';}],
+  ['a set without a readable flag',()=>remote.hidden.add('sys_update_set.is_default')],
+  ['a set that cannot be read',()=>remote.denied.add('sys_update_set')],
+]) test('update: '+name+' is refused before anything is sent',async()=>{
+  alter();
   await refused(update(change),'update_rejected');
   assert.equal(remote.calls.some(c=>String(c).startsWith('PATCH')),false);
 });

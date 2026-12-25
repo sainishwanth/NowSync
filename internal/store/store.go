@@ -44,11 +44,12 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if err = initialize(db, path); err != nil {
+	s := &Store{db: db, limit: 64 << 20, path: path}
+	if err = s.initialize(); err != nil {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db, limit: 64 << 20, path: path}, nil
+	return s, nil
 }
 
 func preparePath(path string) error {
@@ -81,7 +82,8 @@ func preparePath(path string) error {
 	return f.Close()
 }
 
-func initialize(db *sql.DB, path string) error {
+func (s *Store) initialize() error {
+	db, path := s.db, s.path
 	var version int
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
@@ -110,6 +112,11 @@ func initialize(db *sql.DB, path string) error {
 		return err
 	}
 	if upgrade {
+		// Migrations can remove script text. Flush the old pages as for Discard;
+		// if a reader prevents that, the next write retries.
+		if _, err = s.emptyLog(); err != nil {
+			return err
+		}
 		if err = pruneBackups(db, path); err != nil {
 			return err
 		}

@@ -198,10 +198,29 @@ all that changed does not look the same twice.
 So `nowsync diff <file> | less -R` can still show control characters as they are. `--json` output, files, exports and pushed
 texts always hold the exact text.
 
+## Jobs
+
+Every push is a job. `nowsync jobs` lists them.
+
+| Command | What it does |
+| --- | --- |
+| `nowsync job export <id> <FILE>` | Saves the text to a new file, in every state that still holds it |
+| `nowsync job cancel <id>` | Ends a job that was not sent. If the file no longer has the same text, the job is kept as held. A saved version in the history does not count, because it expires |
+| `nowsync job reconcile <id>` | Checks an unknown job on the instance. This only reads |
+| `nowsync job abandon <id>` | Gives up a job that stays unknown. Its text may already be on the instance, or still arrive, so this asks first; `--yes` answers for scripts. The job keeps its text, and the record can be pushed again after a new review |
+| `nowsync job discard <id>` | Removes a held, conflict, rejected or abandoned job and its text. `--export FILE` saves the text first |
+
+A `rejected` job with the problem `not_sent` never left the browser, so the record can be pushed again at once. `nowsync push`
+names the reason. A timeout or a lost answer is always `unknown`.
+
+If you put a file back to the text from before a push, it counts as a local change until the push has become the base of the
+file. `refresh` keeps it.
+
 ## Clean-up
 
-At startup the service deletes finished jobs older than 30 days and all but the three newest database backups.
-Held and conflict jobs stay until `nowsync job discard <id>`. Add `--export FILE` to save the text to a new file first.
+At startup the service deletes verified, saved and discarded jobs older than 30 days and all but the two newest database backups.
+Held, conflict, rejected and abandoned jobs stay until `nowsync job discard <id>`, whatever their age. They count toward the 64 MiB
+that the queue holds. When it is full, export and discard some.
 
 A discarded or cleaned text is also overwritten in `queue.db`, and the log beside it (`queue.db-wal`) is emptied. If another
 program is reading the database at that moment, the job is discarded all the same and the log is emptied at the next change

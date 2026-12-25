@@ -75,8 +75,13 @@ const usage = `Usage: nowsync <command> [--json]
   status [--start]   Show local service and queue locations
   stop               Stop the service, for example before an upgrade
   job <id>           Inspect a numeric job
+  job export <id> <FILE>
+                     Save the text of a job to a new file
+  job cancel <id>    End a job that was not sent; it is kept as held if only the job has its text
+  job abandon <id> [--yes]
+                     Give up a job whose result stays unknown, so that its record can be pushed again
   job discard <id> [--export FILE]
-                     Delete a held, conflict or rejected job, saving its text first
+                     Delete a held, conflict, rejected or abandoned job, saving its text first
   events [--cursor N] Resume events
   config list | get <key> | set <key> [value...]
                      Settings: default-editor, editor.neovim, editor.vscode, workspace
@@ -193,13 +198,22 @@ func parse(args []string) (options, bool) {
 		o.args, ok = flags(words, map[string]*string{"--keep": &o.action})
 		return o, ok && len(o.args) == 1 && !o.json && (o.action == "local" || o.action == "remote")
 	case "job":
-		if len(words) == 2 && words[0] == "reconcile" {
-			o.action = "reconcile"
-			return o, number(words[1])
+		if len(words) > 0 && slices.Contains([]string{"reconcile", "cancel", "abandon", "export", "discard"}, words[0]) {
+			o.action, words = words[0], words[1:]
 		}
-		if len(words) > 0 && words[0] == "discard" {
-			o.action = "discard"
-			words, ok = flags(words[1:], map[string]*string{"--export": &o.export})
+		switch o.action {
+		case "discard":
+			words, ok = flags(words, map[string]*string{"--export": &o.export})
+		case "abandon":
+			if i := slices.Index(words, "--yes"); i >= 0 {
+				o.yes = true
+				words = slices.Delete(words, i, i+1)
+			}
+		case "export":
+			if len(words) != 2 || words[1] == "" || strings.HasPrefix(words[1], "--") {
+				return o, false
+			}
+			o.export, words = words[1], words[:1]
 		}
 		return o, ok && len(words) == 1 && number(words[0])
 	case "events":
@@ -397,8 +411,15 @@ func run(args []string, out, stderr io.Writer) int {
 	if o.name == "push" || o.name == "history" || o.name == "conflict" || o.name == "jobs" || o.action == "reconcile" {
 		return a.pushCommand(ctx, c)
 	}
-	if o.action == "discard" {
+	switch o.action {
+	case "discard":
 		return a.discard(ctx, c)
+	case "export":
+		return a.exportJob(ctx, c)
+	case "cancel":
+		return a.cancel(ctx, c)
+	case "abandon":
+		return a.abandon(ctx, c)
 	}
 	state, e := c.Job(ctx, o.id)
 	if e != nil {

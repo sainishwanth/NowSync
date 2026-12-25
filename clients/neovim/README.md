@@ -133,7 +133,7 @@ The text is sent once and never again by itself. The result is one of
 | --- | --- |
 | verified | The instance has the text and the update set has captured it |
 | saved, capture not proven | The instance has the text. Check the update set |
-| rejected | The instance did not save the text |
+| rejected | The instance did not save the text, or the update never left the browser. The reason follows |
 | held | Nothing was sent. The reason follows |
 | conflict | The text on the instance is another one. Run `conflict` |
 | unknown | The update may or may not have arrived. Run `queue` before you push again |
@@ -141,7 +141,10 @@ The text is sent once and never again by itself. The result is one of
 In the queue press Enter on an unknown job to check it. This only reads.
 While the old text is still there, the job stays unknown for two minutes after
 the push, because the instance may still be saving. Check it again after that.
-Held and conflict jobs stay until `nowsync job discard <id>`.
+If it can never be settled, `nowsync job abandon <id>` gives it up; the queue
+then shows it as abandoned, and the record can be pushed again.
+Held, conflict, rejected and abandoned jobs stay until
+`nowsync job discard <id>`. `nowsync job export <id> <FILE>` saves their text.
 
 ### Conflict
 

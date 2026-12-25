@@ -487,6 +487,24 @@ export type Job = {
   user?: User;
   value?: ValueEvidence;
 };
+export type JobAbandonMethod = "job.abandon";
+export type JobAbandonParams = {
+  jobId: Key;
+};
+export type JobAbandonReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: Job;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type JobAbandonRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: JobAbandonMethod;
+  params: JobAbandonParams;
+};
 export type JobChangedMethod = "job.changed";
 export type JobChangedParams = {
   cursor: Count;
@@ -617,7 +635,7 @@ export type Label = string;
 export type LocalState = "synced" | "modified" | "missing";
 export type Null = null;
 export type Origin = string;
-export type Outcome = "stale_base" | "wrong_scope" | "unsupported_guard" | "identity_changed" | "approval_expired" | "capture_unknown" | "delivery_unknown" | "set_changed" | "field_unavailable" | "invalid_update" | "no_change" | "incompatible_major" | "parse_error" | "invalid_request" | "method_not_found" | "invalid_params" | "unsupported" | "job_not_found" | "internal_error" | "provider_unavailable" | "provider_disconnected" | "account_ambiguous" | "not_signed_in" | "tab_unavailable" | "instance_unavailable" | "timeout" | "too_large" | "invalid_reply" | "busy" | "unsupported_field" | "not_in_workspace" | "file_unavailable" | "invalid_config" | "job_active" | "push_disabled" | "production" | "field_read_only" | "scope_unknown" | "set_unknown" | "set_closed" | "default_set" | "unresolved_push" | "overlap_possible" | "update_rejected" | "provider_read_only" | "wrong_state" | "operation_reused" | "queue_full" | "no_conflict" | "unsaved_edits" | "history_not_found" | "scope_not_found" | "provider_outdated";
+export type Outcome = "stale_base" | "wrong_scope" | "unsupported_guard" | "identity_changed" | "approval_expired" | "capture_unknown" | "delivery_unknown" | "set_changed" | "field_unavailable" | "invalid_update" | "no_change" | "incompatible_major" | "parse_error" | "invalid_request" | "method_not_found" | "invalid_params" | "unsupported" | "job_not_found" | "internal_error" | "provider_unavailable" | "provider_disconnected" | "account_ambiguous" | "not_signed_in" | "tab_unavailable" | "instance_unavailable" | "timeout" | "too_large" | "invalid_reply" | "busy" | "unsupported_field" | "not_in_workspace" | "file_unavailable" | "invalid_config" | "job_active" | "push_disabled" | "production" | "field_read_only" | "scope_unknown" | "set_unknown" | "set_closed" | "default_set" | "unresolved_push" | "overlap_possible" | "update_rejected" | "provider_read_only" | "wrong_state" | "operation_reused" | "queue_full" | "no_conflict" | "unsaved_edits" | "history_not_found" | "scope_not_found" | "provider_outdated" | "default_set_unknown" | "no_text" | "not_sent";
 export type Path = string;
 export type ProviderCaptureMethod = "provider.capture";
 export type ProviderCaptureParams = {
@@ -1037,7 +1055,7 @@ export type SessionHelloResult = {
   minor: Count;
 };
 export type Stamp = string;
-export type State = "staged" | "checking" | "awaiting_approval" | "ready" | "dispatching" | "verifying" | "verified" | "held" | "conflict" | "unknown" | "rejected" | "discarded" | "saved";
+export type State = "staged" | "checking" | "awaiting_approval" | "ready" | "dispatching" | "verifying" | "verified" | "held" | "conflict" | "unknown" | "rejected" | "discarded" | "saved" | "abandoned";
 export type Table = string;
 export type TableCount = {
   count: Count;
@@ -1097,4 +1115,4 @@ export type WorkspaceResolveResult = {
   state: LocalState;
   table: Table;
 };
-export type Message = Failure | SessionHelloRequest | SessionHelloReply | SessionDescribeRequest | SessionDescribeReply | EditorRegisterRequest | EditorRegisterReply | FieldOpenRequest | FieldOpenReply | EditStageRequest | EditStageReply | EditReviewRequest | EditReviewReply | EditCommitRequest | EditCommitReply | JobInspectRequest | JobInspectReply | JobReconcileRequest | JobReconcileReply | EventsResumeRequest | EventsResumeReply | ProviderRegisterRequest | ProviderRegisterReply | ProviderIdentityRequest | ProviderIdentityReply | ProviderReadRequest | ProviderReadReply | ProviderUpdateRequest | ProviderUpdateReply | ProviderCaptureRequest | ProviderCaptureReply | ProviderScopeRequest | ProviderScopeReply | ProviderListRequest | ProviderListReply | ScopeListRequest | ScopeListReply | ProviderUpdatesRequest | ProviderUpdatesReply | ReportUpdatesRequest | ReportUpdatesReply | EditorOpenRequest | EditorOpenReply | EditorStateRequest | EditorStateReply | FieldRefreshRequest | FieldRefreshReply | FieldDiffRequest | FieldDiffReply | FieldCompareRequest | FieldCompareReply | WorkspaceResolveRequest | WorkspaceResolveReply | ServiceInspectRequest | ServiceInspectReply | ServiceStopRequest | ServiceStopReply | JobExportRequest | JobExportReply | JobDiscardRequest | JobDiscardReply | EditCancelRequest | EditCancelReply | JobListRequest | JobListReply | JobChangedRequest | JobChangedReply | PushStatusRequest | PushStatusReply | ConflictResolveRequest | ConflictResolveReply | HistoryListRequest | HistoryListReply | HistoryReadRequest | HistoryReadReply;
+export type Message = Failure | SessionHelloRequest | SessionHelloReply | SessionDescribeRequest | SessionDescribeReply | EditorRegisterRequest | EditorRegisterReply | FieldOpenRequest | FieldOpenReply | EditStageRequest | EditStageReply | EditReviewRequest | EditReviewReply | EditCommitRequest | EditCommitReply | JobInspectRequest | JobInspectReply | JobReconcileRequest | JobReconcileReply | EventsResumeRequest | EventsResumeReply | ProviderRegisterRequest | ProviderRegisterReply | ProviderIdentityRequest | ProviderIdentityReply | ProviderReadRequest | ProviderReadReply | ProviderUpdateRequest | ProviderUpdateReply | ProviderCaptureRequest | ProviderCaptureReply | ProviderScopeRequest | ProviderScopeReply | ProviderListRequest | ProviderListReply | ScopeListRequest | ScopeListReply | ProviderUpdatesRequest | ProviderUpdatesReply | ReportUpdatesRequest | ReportUpdatesReply | EditorOpenRequest | EditorOpenReply | EditorStateRequest | EditorStateReply | FieldRefreshRequest | FieldRefreshReply | FieldDiffRequest | FieldDiffReply | FieldCompareRequest | FieldCompareReply | WorkspaceResolveRequest | WorkspaceResolveReply | ServiceInspectRequest | ServiceInspectReply | ServiceStopRequest | ServiceStopReply | JobExportRequest | JobExportReply | JobDiscardRequest | JobDiscardReply | JobAbandonRequest | JobAbandonReply | EditCancelRequest | EditCancelReply | JobListRequest | JobListReply | JobChangedRequest | JobChangedReply | PushStatusRequest | PushStatusReply | ConflictResolveRequest | ConflictResolveReply | HistoryListRequest | HistoryListReply | HistoryReadRequest | HistoryReadReply;

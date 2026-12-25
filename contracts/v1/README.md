@@ -40,7 +40,7 @@ A client may use only enabled operations. Capability versions are all `1`.
 |---|---|
 | `browser` | `provider.register`, `provider.read`, `provider.identity`, `provider.update`, `provider.capture`, `provider.scope`, `provider.list`, `provider.updates`, `field.open` |
 | `neovim`, `vscode` | `editor.register`, `editor.open`, `editor.state`, `field.open`, `field.refresh`, `field.diff`, `workspace.resolve` |
-| `cli` | `field.open`, `field.refresh`, `field.diff`, `field.compare`, `scope.list`, `workspace.resolve`, `service.inspect`, `service.stop`, `job.export`, `job.discard` |
+| `cli` | `field.open`, `field.refresh`, `field.diff`, `field.compare`, `scope.list`, `workspace.resolve`, `service.inspect`, `service.stop`, `job.export`, `job.discard`, `job.abandon` |
 
 `session.hello`, `job.inspect` and `events.resume` are available to every kind. Every kind but `browser` can also use `report.updates`, `push.status`, `edit.stage`,
 `edit.review`, `edit.commit`, `edit.cancel`, `job.list`, `job.reconcile`, `history.list`, `history.read` and `conflict.resolve`. Editors can receive `job.changed`. An operation that belongs to another kind is answered with
@@ -52,20 +52,25 @@ A client may use only enabled operations. Capability versions are all `1`.
 
 | Operation | From | Input → output |
 |---|---|---|
-| `provider.register` | browser | Origin, user, session scope, update set, production flag → `connection`. Send it once per connected instance, and again whenever user, scope or update set changes: the newest registration replaces the previous one for that origin. Leave `scope` or `updateSet` out when unknown; never guess. |
+| `provider.register` | browser | Origin, user, session scope, update set, production flag → `connection`. Send it once per connected instance, and again whenever user, scope or update set changes: the newest registration replaces the previous one for that origin. If only scope or update set changed, the connection stays the same, but an approved push needs a new review. Leave `scope` or `updateSet` out when unknown; never guess. `updateSet.isDefault` is `is_default` of that set. Leave it out when it cannot be read: the push is then held with `default_set_unknown`. |
 | `field.open` | any | Origin, table, record, field, `preferredEditor` → file and route. Reads the record, writes the file, opens the editor. |
 | `field.refresh` | editor, cli | Path → file state. Reads the record again and updates the file if nothing local would be lost. |
 | `field.diff` | editor, cli | Path → `base`, `local` and `remote` text. Reads the record; writes nothing. |
 | `field.compare` | cli | Path and exactly one of `historyId` and `origin` → `local` and `other` text with the origin and revision of both. `historyId` reads a saved version without a browser and returns its `history` entry. `origin` reads the same table, record and field there; it never looks for another record. Writes nothing, and does not count as the review for `conflict.resolve`. |
 | `scope.list` | cli | Origin and scope name → `fields` that can be opened, `skipped` tables that are not supported, and `problems`: supported tables whose records could not all be listed. Reads names only; writes nothing. It can take several reads, so allow minutes for a large scope. |
 | `report.updates` | editor, cli | Origin → `user`, `updateSet` and `records` of the current update set, read again now. `hidden` counts the entries that the instance does not show to this user; `unnamed` counts entries that name no single record by sys_id, such as dictionary entries. `set_unknown` when no current update set can be seen. Reads only; a page that fails fails the whole report. Allow minutes for a large set. |
-| `workspace.resolve` | editor, cli | Path → origin, table, record, field and whether the file differs from its base. No network. |
+| `workspace.resolve` | editor, cli | Path → origin, table, record, field and whether the file differs from its base. After a push whose text did not become the base, a file with the old text is `modified` too, because the instance may have the pushed one. No network. |
 | `editor.register` | editor | Surface, actions, optional folder open in this editor → `sessionId`, `workspaceRoot`. Lasts as long as the connection. |
 | `service.inspect` | cli | → version, browsers with their instances, editors. |
 | `service.stop` | cli | → `stopping`. The service answers, then exits. |
 | `job.inspect`, `events.resume` | any | Job state and changes since a cursor. |
-| `job.export` | cli | Job → its text. Held and conflict jobs only. |
-| `job.discard` | cli | Job → `discarded`. Held and conflict jobs only. The text is removed from the job and overwritten in the database; older database backups may still hold it. |
+| `job.export` | cli | Job → its text, in every state that still holds it. `no_text` after the text was discarded or cleaned up. |
+| `job.abandon` | cli | Unknown job → `abandoned`. Only on the user's explicit decision, because the text may be on the instance or still arrive there. `value` stays what was last known, never `not_saved`. The job keeps its text, and the record accepts a new push, which reads the instance first. |
+| `job.discard` | cli | Job → `discarded`. Held, conflict, rejected and abandoned jobs only. The text is removed from the job and overwritten in the database; older database backups may still hold it. |
+
+When a user has several browsers on one instance, reads use the one that registered last. If it answers `not_signed_in`,
+`tab_unavailable` or `method_not_found`, or disconnects, the service reads through another one of the same user. `edit.review` and
+`edit.commit` never change the browser.
 
 ### Service to client
 
@@ -84,10 +89,19 @@ A client may use only enabled operations. Capability versions are all `1`.
 Negotiate version 1 of provider.identity, provider.read, provider.update and provider.capture for checked push.
 For provider.capture return all sys_update_xml entries for exactly the requested record and set. Each revision is
 the entry’s own sys_mod_count. Return [] only for known absence. Report inaccessible evidence as capture_unknown.
-For provider.update check the supplied account, scope, set and record revision, then PATCH the single allowlisted
-field once. Never retry. Return the updated record metadata. Use update_rejected only for a definite refusal.
-A missing or ambiguous reply means delivery_unknown. Both operations have a 20 second deadline.
-After such a reply `job.reconcile` answers `unknown` for an unchanged record until two minutes after the
+For provider.update check the supplied account, scope, set and record revision, and again that the set is not a default
+one (`is_default`, or the name "Default"), then PATCH the single allowlisted field once. Never retry. Return the updated
+record metadata. Use update_rejected only for a definite refusal.
+
+Once the PATCH was handed to the instance, answer every failure with `instance_unavailable`. The service relies on it:
+`not_signed_in`, `tab_unavailable`, `provider_unavailable`, `unsupported_field`, `too_large`, `method_not_found`,
+`invalid_params` and `invalid_request` prove that nothing was sent. The job is then `rejected` with the problems `not_sent` and the
+reason, and the record is free. Any other outcome, a timeout and a missing reply mean delivery_unknown.
+A request that would exceed the 1 MiB to the browser is already held at the review with `too_large`.
+Both operations have a 20 second deadline.
+
+The revision in the reply to provider.update is kept. A later read with an older revision comes from a cache or replica: it
+leaves the job unknown. When no reply came, `job.reconcile` answers `unknown` for an unchanged record until two minutes after the
 dispatch, and `rejected` with the value `not_saved` only later. Until then the record accepts no other push.
 See fixtures/messages.json for complete request and reply examples. session.describe remains unsupported.
 
@@ -175,7 +189,17 @@ Every error has `error.data.outcome`. `message` repeats it and is not meant for 
 | -32000 | `scope_not_found` | The instance has no scope with this name, or does not show it: check the name |
 | -32000 | `provider_outdated` | The browser extension does not know this operation: update it |
 | -32000 | `set_unknown` | No current update set can be seen for this user: choose one in ServiceNow |
-| -32000 | `job_active` | Only held and conflict jobs can be exported or discarded |
+| -32000 | `job_active` | Only held, conflict, rejected and abandoned jobs can be discarded: cancel a job that was not sent, check an unknown one |
+| -32000 | `no_text` | The job no longer holds its text |
+| -32000 | `queue_full` | Unfinished, rejected and abandoned jobs fill the queue: export and discard some |
+
+Reasons in `preconditions` and `problems` that need an explanation:
+
+| Outcome | Meaning |
+|---|---|
+| `default_set` | The current update set is a default one, whatever its name. No setting allows this |
+| `default_set_unknown` | The browser did not say whether it is, as with an older extension or an unreadable set |
+| `not_sent` | The update never left the browser. The next problem is the reason |
 
 ## Worked example: open
 

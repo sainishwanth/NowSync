@@ -112,7 +112,7 @@ func TestHiddenCharacters(t *testing.T) {
 	rootFor(t)
 	tool(t, bin, 0, "host", "install", "--browser", "chrome", "--extension-id", extension)
 	b := talk(t, true, bin, "chrome-extension://"+extension+"/", "--parent-window=0")
-	const inSet = `{"origin":"` + origin + `","user":{"id":"` + devUser + `","name":"Dev Example"},"production":false,"scope":{"id":"global","name":"Global"},"updateSet":{"id":"33333333333333333333333333333333","name":"Work","state":"in progress"}}`
+	const inSet = `{"origin":"` + origin + `","user":{"id":"` + devUser + `","name":"Dev Example"},"production":false,"scope":{"id":"global","name":"Global"},"updateSet":{"id":"33333333333333333333333333333333","name":"Work","state":"in progress","isDefault":false}}`
 	b.answer("provider.read", stored("7", "// one\r\n"))
 	b.answer("provider.identity", inSet)
 	b.ask("session.hello", hello("browser", "provider.register", "provider.read", "provider.identity", "provider.update", "provider.capture", "field.open"))

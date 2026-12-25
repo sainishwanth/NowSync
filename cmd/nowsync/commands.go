@@ -167,6 +167,11 @@ func (a app) discard(ctx context.Context, c *client.Client) int {
 		}
 	}
 	if e := c.Discard(ctx, a.id); e != nil {
+		// Only this answer proves that the job still has its text.
+		var refusal *p.Refusal
+		if a.export != "" && errors.As(e, &refusal) && refusal.Data.Outcome == "job_active" {
+			os.Remove(a.export)
+		}
 		return a.failed(e)
 	}
 	human := "Job " + a.id + ": discarded"
@@ -174,6 +179,54 @@ func (a app) discard(ctx context.Context, c *client.Client) int {
 		human += ", text saved to " + a.export
 	}
 	return a.print(map[string]string{"jobId": a.id, "state": "discarded"}, human)
+}
+
+func (a app) exportJob(ctx context.Context, c *client.Client) int {
+	text, e := c.Export(ctx, a.id)
+	if e != nil {
+		return a.failed(e)
+	}
+	if e = export(a.export, text); e != nil {
+		return a.fail(errors.New("cannot create "+a.export+"; choose a new file"), 1)
+	}
+	return a.print(map[string]string{"jobId": a.id, "file": a.export}, "Job "+a.id+": text saved to "+a.export)
+}
+
+func (a app) cancel(ctx context.Context, c *client.Client) int {
+	v, e := c.PushCall(ctx, "edit.cancel", p.EditCancelParams{JobID: a.id})
+	if e != nil {
+		return a.failed(e)
+	}
+	j := v.(*p.EditCancelReply).Result
+	human := "Job " + a.id + ": cancelled, nothing was sent. The file has the same text."
+	if j.State != "discarded" {
+		human = "Job " + a.id + ": " + j.State + ", nothing was sent. Only this job has its text: save it with nowsync job export " + a.id +
+			" <FILE>, or delete it with nowsync job discard " + a.id
+	}
+	return a.print(j, human)
+}
+
+// abandon asks first, because nobody can tell what the instance did with the text.
+func (a app) abandon(ctx context.Context, c *client.Client) int {
+	state, e := c.Job(ctx, a.id)
+	if e == nil && state != "unknown" && state != "dispatching" && state != "verifying" {
+		e = &p.Refusal{Data: p.ErrorData{Outcome: "wrong_state"}}
+	}
+	if e != nil {
+		return a.failed(e)
+	}
+	fmt.Fprintf(a.stderr, `The instance never confirmed the push of job %s. Its text may already be on the instance, or may still arrive.
+Giving up sends nothing and undoes nothing. To find out more instead, run nowsync job reconcile %[1]s.
+The record can be pushed again then; that push compares with the text on the instance first. The job keeps its text until you discard it.
+`, a.id)
+	if !a.confirm() {
+		return 9
+	}
+	v, e := c.PushCall(ctx, "job.abandon", p.JobAbandonParams{JobID: a.id})
+	if e != nil {
+		return a.failed(e)
+	}
+	return a.print(v.(*p.JobAbandonReply).Result, "Job "+a.id+": abandoned, its result stays unknown")
 }
 
 // export never replaces a file, and the text is on disk before the job is deleted.

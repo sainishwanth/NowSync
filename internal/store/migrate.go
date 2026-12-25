@@ -58,6 +58,15 @@ var migrations = []string{
  projection INTEGER NOT NULL, previous BLOB NOT NULL, metadata BLOB NOT NULL,
  entries TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL DEFAULT (unixepoch())
  ) STRICT;`,
+	// Keep the v5 schema step, but never populate its redundant copy of the script.
+	`ALTER TABLE projections ADD COLUMN sent BLOB`,
+	// Existing v5 queues can still have sent text after the job is gone. For earlier
+	// queues compare in place. Rejected (11) and discarded (12) jobs lack evidence.
+	`ALTER TABLE projections ADD COLUMN replaced INTEGER NOT NULL DEFAULT 0 CHECK(replaced IN (0,1));
+ UPDATE projections SET replaced=coalesce(sent<>base, (SELECT snapshot<>projections.base FROM jobs JOIN edits ON job=id
+ WHERE projection=projections.id AND jobs.base=projections.revision AND previous=projections.base
+ AND entries<>'' AND state NOT IN (11,12) ORDER BY id DESC LIMIT 1), 0);
+ ALTER TABLE projections DROP COLUMN sent`,
 }
 
 func migrate(db *sql.DB, version int, steps []string) error {

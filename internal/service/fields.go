@@ -45,15 +45,20 @@ func (h *hub) fetch(ctx context.Context, from *browser.Provider, t domain.Target
 	return r, err
 }
 
-func (h *hub) project(ctx context.Context, from *browser.Provider, root string, t domain.Target) (workspace.Result, error) {
+func (h *hub) fetchFrom(ctx context.Context, from []*browser.Provider, t domain.Target) (browser.Record, *browser.Provider, error) {
+	return readFrom(from, func(b *browser.Provider) (browser.Record, error) { return h.fetch(ctx, b, t) })
+}
+
+// project also returns the browser session that had the answer.
+func (h *hub) project(ctx context.Context, from []*browser.Provider, root string, t domain.Target) (workspace.Result, *browser.Provider, error) {
 	release, err := h.exclusive(ctx, t)
 	if err != nil {
-		return workspace.Result{}, err
+		return workspace.Result{}, nil, err
 	}
 	defer release()
-	r, err := h.fetch(ctx, from, t)
+	r, used, err := h.fetchFrom(ctx, from, t)
 	if err != nil {
-		return workspace.Result{}, err
+		return workspace.Result{}, nil, err
 	}
 	version := workspace.Remote{Target: t, Name: r.Name, Scope: r.Scope, Principal: r.Identity.Principal, Revision: r.Revision, Text: r.Value}
 	if version.Name == "" {
@@ -62,7 +67,8 @@ func (h *hub) project(ctx context.Context, from *browser.Provider, root string, 
 	if version.Scope == "" {
 		version.Scope = "unknown_scope"
 	}
-	return h.files.Write(root, version, func(path string) string { return h.unsaved(ctx, path) })
+	written, err := h.files.Write(root, version, func(path string) string { return h.unsaved(ctx, path) })
+	return written, used, err
 }
 
 // unsaved asks every editor, because a file can be open in more than one.
@@ -126,11 +132,11 @@ func (h *hub) open(ctx context.Context, m *member, q p.FieldOpenParams) (any, er
 		}
 		principal = known.Principal
 	}
-	from, err := h.provider(m, q.Origin, principal)
+	from, err := h.providers(m, q.Origin, principal)
 	if err != nil {
 		return nil, err
 	}
-	written, err := h.project(ctx, from, root, t)
+	written, used, err := h.project(ctx, from, root, t)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +149,7 @@ func (h *hub) open(ctx context.Context, m *member, q p.FieldOpenParams) (any, er
 	}
 	r := refreshed(written)
 	result := p.FieldOpenResult{Handle: r.Handle, Path: r.Path, Revision: r.Revision, RemoteRevision: r.RemoteRevision, State: r.State, Cause: r.Cause, RemoteChanged: r.RemoteChanged,
-		Choices: []string{}, Production: from.Instance().Production}
+		Choices: []string{}, Production: used.Instance().Production}
 	switch choice {
 	case config.None:
 		result.Route = "none"
@@ -166,11 +172,11 @@ func (h *hub) refresh(ctx context.Context, m *member, path string) (any, error) 
 	if err != nil {
 		return nil, err
 	}
-	from, err := h.provider(m, f.Target.QueueKey().Origin, f.Principal)
+	from, err := h.providers(m, f.Target.QueueKey().Origin, f.Principal)
 	if err != nil {
 		return nil, err
 	}
-	r, err := h.project(ctx, from, f.Root, f.Target)
+	r, _, err := h.project(ctx, from, f.Root, f.Target)
 	if err != nil {
 		return nil, err
 	}
@@ -182,11 +188,11 @@ func (h *hub) diff(ctx context.Context, m *member, path string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	from, err := h.provider(m, f.Target.QueueKey().Origin, f.Principal)
+	from, err := h.providers(m, f.Target.QueueKey().Origin, f.Principal)
 	if err != nil {
 		return nil, err
 	}
-	remote, err := h.fetch(ctx, from, f.Target)
+	remote, _, err := h.fetchFrom(ctx, from, f.Target)
 	if err != nil {
 		return nil, err
 	}
@@ -242,11 +248,11 @@ func (h *hub) resolveConflict(ctx context.Context, m *member, q p.ConflictResolv
 	if q.Keep == "remote" && h.unsaved(ctx, workspace.File(f)) != "" {
 		return nil, domain.Outcome("unsaved_edits")
 	}
-	b, e := h.provider(m, f.Target.QueueKey().Origin, f.Principal)
+	from, e := h.providers(m, f.Target.QueueKey().Origin, f.Principal)
 	if e != nil {
 		return nil, e
 	}
-	remote, e := h.fetch(ctx, b, f.Target)
+	remote, _, e := h.fetchFrom(ctx, from, f.Target)
 	if e != nil {
 		return nil, e
 	}

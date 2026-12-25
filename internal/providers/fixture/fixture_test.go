@@ -84,7 +84,7 @@ func TestGuards(t *testing.T) {
 		p := setup(initial, Step{Update, None}, Step{Read, None}, Step{Capture, None})
 		u := edit
 		tc.modify(&u)
-		if err := p.GuardedUpdate(t.Context(), u); err != tc.want {
+		if _, err := p.GuardedUpdate(t.Context(), u); err != tc.want {
 			t.Error("expected", tc.want, "got", err)
 		}
 		if got, e := p.Read(t.Context(), target); e != nil || got != initial {
@@ -110,7 +110,7 @@ func TestDelivery(t *testing.T) {
 		{Unproven, nil, domain.ValuePresentCaptureUnknown, edit.Value},
 	} {
 		p := setup(initial, Step{Update, tc.fault}, Step{Reconcile, None}, Step{Read, None})
-		if e := p.GuardedUpdate(t.Context(), edit); e != tc.err {
+		if _, e := p.GuardedUpdate(t.Context(), edit); e != tc.err {
 			t.Error("delivery", tc.fault)
 		}
 		o, e := p.Reconcile(t.Context(), edit)
@@ -126,7 +126,7 @@ func TestDelivery(t *testing.T) {
 func TestInterveningChange(t *testing.T) {
 	for fault, want := range map[Fault]domain.Outcome{SwitchSet: domain.SetChanged, SwitchIdentity: domain.IdentityChanged, ConcurrentEdit: domain.StaleBase, Unsupported: domain.UnsupportedGuard} {
 		p := setup(initial, Step{Update, fault}, Step{Read, None})
-		if err := p.GuardedUpdate(t.Context(), edit); err != want {
+		if _, err := p.GuardedUpdate(t.Context(), edit); err != want {
 			t.Error("expected", want, "got", err)
 		}
 		got, e := p.Read(t.Context(), target)
@@ -144,7 +144,7 @@ func TestUnavailable(t *testing.T) {
 	field.Access = domain.Hidden
 	field.Value = edit.Value
 	p := setup(field, Step{Update, None}, Step{Reconcile, None}, Step{Capture, None})
-	if p.GuardedUpdate(t.Context(), edit) != domain.FieldUnavailable {
+	if _, e := p.GuardedUpdate(t.Context(), edit); e != domain.FieldUnavailable {
 		t.Error("hidden write")
 	}
 	if o, e := p.Reconcile(t.Context(), edit); e != domain.FieldUnavailable || o != (domain.Observation{}) {
@@ -162,7 +162,8 @@ func TestConcurrentGuard(t *testing.T) {
 		go func() {
 			u := edit
 			u.Operation = op
-			results <- p.GuardedUpdate(t.Context(), u)
+			_, err := p.GuardedUpdate(t.Context(), u)
+			results <- err
 			p.Trace()
 		}()
 	}
@@ -178,7 +179,7 @@ func TestConcurrentGuard(t *testing.T) {
 
 func TestReconcileTrace(t *testing.T) {
 	p := setup(initial, Step{Update, Unproven}, Step{Reconcile, None})
-	if p.GuardedUpdate(t.Context(), edit) != nil {
+	if _, e := p.GuardedUpdate(t.Context(), edit); e != nil {
 		t.Fatal("update")
 	}
 	if _, e := p.Reconcile(t.Context(), edit); e != nil {
@@ -192,8 +193,10 @@ func TestReconcileTrace(t *testing.T) {
 func TestEvidenceAfterIdentitySwitch(t *testing.T) {
 	p := setup(initial, Step{Update, None}, Step{Update, SwitchIdentity}, Step{Capture, None}, Step{Reconcile, None})
 	ctx := t.Context()
-	if p.GuardedUpdate(ctx, edit) != nil || p.GuardedUpdate(ctx, edit) != domain.IdentityChanged {
-		t.Fatal("switch")
+	for _, want := range []error{nil, domain.IdentityChanged} {
+		if _, err := p.GuardedUpdate(ctx, edit); err != want {
+			t.Fatal("switch")
+		}
 	}
 	if _, err := p.Capture(ctx, edit); err != domain.IdentityChanged {
 		t.Error("capture crossed identities")

@@ -2,11 +2,13 @@ package service
 
 import (
 	"os"
+	"slices"
 	"strconv"
 	"testing"
 
 	"github.com/sainishwanth/NowSync/internal/domain"
 	p "github.com/sainishwanth/NowSync/internal/protocol"
+	"github.com/sainishwanth/NowSync/internal/workspace"
 )
 
 func cancelled(c *party, id string) p.Job {
@@ -109,7 +111,12 @@ func TestDeclinedPushFoundInHistory(t *testing.T) {
 	if j := cancelled(c, "1"); j.State != "held" {
 		t.Fatal("counted a version that can no longer be read: ", j.State)
 	}
+	// Every version leaves the history one day, or when newer ones replace it.
 	database(t, h, "UPDATE history SET saved=unixepoch()")
+	if j := cancelled(c, "1"); j.State != "held" || exported(c, "1") != "after" {
+		t.Fatal("a version that expires replaced the text of the job: ", j.State)
+	}
+	edit(t, *r.Job.Path, "after")
 	if j := cancelled(c, "1"); j.State != "discarded" {
 		t.Fatal(j.State)
 	}
@@ -126,6 +133,89 @@ func TestCancelUnsentStates(t *testing.T) {
 	}
 }
 
+func abandoned(c *party, id string) p.Job {
+	c.t.Helper()
+	r, ok := c.ask("job.abandon", `{"jobId":"`+id+`"}`).(*p.JobAbandonReply)
+	if !ok {
+		c.t.Fatal("not abandoned")
+	}
+	return r.Result
+}
+
+// The user gives up a push whose result nobody can find out any more.
+func TestAbandonedPushUnblocksTheRecord(t *testing.T) {
+	for _, arrived := range []bool{false, true} {
+		h, s := hubFor(t), greeting("before")
+		c, late := lostPush(t, h, s)
+		f, err := h.store.ProjectionByID(1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := workspace.File(f)
+		edit(t, path, "next")
+		if exported(c, "1") != "after" {
+			t.Fatal("an unknown job keeps its text from the user")
+		}
+		c.refused("job.discard", `{"jobId":"1"}`, "job_active")
+		if j := commit(c, review(c, stage(c, "1", "blocked").JobID)); !slices.Equal(j.Problems, []string{"unresolved_push"}) {
+			t.Fatal(j.State, j.Problems)
+		}
+		// It is not called rejected or not saved, because nobody knows.
+		if j := abandoned(c, "1"); j.State != "abandoned" || *j.Value != "unknown" || *j.Capture != "unknown" || !slices.Equal(j.Problems, []string{"delivery_unknown"}) {
+			t.Fatal(j.State, j.Problems)
+		}
+		if exported(c, "1") != "after" {
+			t.Fatal("lost the text of an abandoned job")
+		}
+		for _, method := range []string{"job.abandon", "job.reconcile", "edit.review", "edit.cancel"} {
+			c.refused(method, `{"jobId":"1"}`, "wrong_state")
+		}
+		sent := 1
+		if arrived {
+			late()
+		}
+		// The next push still reads the instance first.
+		r := review(c, stage(c, "1", "next").JobID)
+		if arrived {
+			if r.ReviewID != nil || r.Remote != "after" || !slices.Contains(r.Preconditions, "stale_base") {
+				t.Fatal("did not see the text of the abandoned push: ", r.Preconditions)
+			}
+		} else if j := commit(c, r); j.State != "verified" || s.updates[0].Text != "next" {
+			t.Fatal(j.State, j.Problems)
+		}
+		if s.sent() != sent {
+			t.Fatal("sent ", s.sent())
+		}
+		if r, ok := c.ask("job.discard", `{"jobId":"1"}`).(*p.JobDiscardReply); !ok || r.Result.State != "discarded" {
+			t.Fatal("an abandoned job cannot be discarded")
+		}
+	}
+}
+
+func TestOnlyUnknownJobsAreAbandoned(t *testing.T) {
+	h, s := hubFor(t), greeting("before")
+	_, c, _ := push(t, h, s, "after")
+	connect(t, h, "neovim").refused("job.abandon", `{"jobId":"1"}`, "unsupported")
+	c.refused("job.abandon", `{"jobId":"7"}`, "job_not_found")
+	for state := domain.Staged; int(state) <= domain.StateCount; state++ {
+		database(t, h, "UPDATE jobs SET state="+strconv.Itoa(int(state)))
+		switch state {
+		// Without a running push, the queue failed before it could record the result.
+		case domain.Unknown, domain.Dispatching, domain.Verifying:
+			if j := abandoned(c, "1"); j.State != "abandoned" || *j.Value != "unknown" {
+				t.Error(state, j.State)
+			}
+		default:
+			c.refused("job.abandon", `{"jobId":"1"}`, "wrong_state")
+		}
+	}
+	// A new service must not take it up again.
+	h = restart(t, h)
+	if j, err := h.store.Job(1); err != nil || j.State != domain.Abandoned {
+		t.Fatal(j.State, err)
+	}
+}
+
 // The file still holds the text here, but the instance has already seen it.
 func TestCancelNeverEndsASentJob(t *testing.T) {
 	for stored, state := range map[string]string{"theirs": "conflict", "before": "rejected"} {
@@ -137,7 +227,7 @@ func TestCancelNeverEndsASentJob(t *testing.T) {
 			if s.fields["script"] = stored; stored == "theirs" {
 				s.revision++
 			}
-			return `"result":{` + target + `,"revision":"8","updatedOn":"2026-01-01 00:00:00","updatedBy":"Dev"}`
+			return `"result":{` + target + `,"revision":"` + strconv.Itoa(s.revision) + `","updatedOn":"2026-01-01 00:00:00","updatedBy":"Dev"}`
 		})
 		if j := commit(c, r); j.State != state {
 			t.Fatal(j.State)

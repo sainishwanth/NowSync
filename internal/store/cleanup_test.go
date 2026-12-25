@@ -22,9 +22,6 @@ func TestDiscard(t *testing.T) {
 	if e := s.Discard(j.ID); !errors.Is(e, ErrActive) {
 		t.Fatal("discarded a ready job", e)
 	}
-	if _, e := s.Export(j.ID); !errors.Is(e, ErrActive) {
-		t.Fatal("exported a ready job", e)
-	}
 	j, e := s.Advance(j.ID, j.State, j.Version, domain.Hold)
 	if e != nil {
 		t.Fatal(e)
@@ -45,6 +42,75 @@ func TestDiscard(t *testing.T) {
 	}
 	if e = s.Discard(j.ID); !errors.Is(e, ErrActive) {
 		t.Fatal("discarded twice", e)
+	}
+}
+
+// A text can be saved elsewhere for as long as the job holds it, whatever its state.
+func TestExportWhileThereIsText(t *testing.T) {
+	s := openTest(t, pathFor(t))
+	id, e := stageFor(t, s, "op", "before", "after")
+	if e != nil {
+		t.Fatal(e)
+	}
+	for state := domain.Staged; int(state) <= domain.StateCount; state++ {
+		if _, e = s.db.Exec("UPDATE jobs SET state=?", state); e != nil {
+			t.Fatal(e)
+		}
+		text, e := s.Export(id)
+		if state == domain.Discarded {
+			if !errors.Is(e, ErrNoText) {
+				t.Error("exported a discarded job", e)
+			}
+		} else if e != nil || string(text.Bytes()) != "after" {
+			t.Error("not exported in state", state, e)
+		}
+	}
+	// The newest job outlives its text. It must not hand out an empty one instead.
+	for _, state := range []domain.State{domain.Verified, domain.Saved} {
+		if _, e = s.db.Exec("UPDATE jobs SET state=?", state); e != nil {
+			t.Fatal(e)
+		}
+		if e = s.Clean(time.Now().Add(31 * 24 * time.Hour)); e != nil {
+			t.Fatal(e)
+		}
+		if _, e = s.Export(id); !errors.Is(e, ErrNoText) {
+			t.Error("exported a text that is gone", state, e)
+		}
+	}
+	// An empty text is a text.
+	if id, e = stageFor(t, s, "empty", "before", ""); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.db.Exec("UPDATE jobs SET state=? WHERE id=?", domain.Saved, id); e != nil {
+		t.Fatal(e)
+	}
+	if text, e := s.Export(id); e != nil || text != domain.Freeze(nil) {
+		t.Error("took an empty text for a missing one", e)
+	}
+}
+
+// Only the user gives up an unknown job, and its text stays until the user discards it.
+func TestCleanAndRecoverNeverAbandon(t *testing.T) {
+	s := openTest(t, pathFor(t))
+	given := finish(t, s, "given up", domain.Uncertain)
+	j, e := s.Job(given)
+	if e == nil {
+		_, e = s.Advance(given, j.State, j.Version, domain.Abandon)
+	}
+	if e != nil {
+		t.Fatal(e)
+	}
+	lost := finish(t, s, "lost", domain.Uncertain)
+	if _, e = s.Stage("a", fixture(t, "newest")); e != nil {
+		t.Fatal(e)
+	}
+	if e = errors.Join(s.Recover(), s.Clean(time.Now().Add(1000*24*time.Hour))); e != nil {
+		t.Fatal(e)
+	}
+	for id, want := range map[int64]domain.State{lost: domain.Unknown, given: domain.Abandoned} {
+		if j, e = s.Job(id); e != nil || j.State != want || j.Update.Value != fixture(t, "").Value {
+			t.Error(j.State, "instead of", want, e)
+		}
 	}
 }
 
@@ -100,6 +166,50 @@ func held(t *testing.T, s *Store, text string) int64 {
 func secretText(n, size int) (text, part string) {
 	part = fmt.Sprintf("<secret %06d>", n)
 	return fmt.Sprintf("operation number %06d ", n) + strings.Repeat(part, 1+size/len(part)), part
+}
+
+func TestDiscardAbandonedProjectionErasesSentText(t *testing.T) {
+	path := pathFor(t)
+	s := openTest(t, path)
+	p := projection(t, "a")
+	id, err := s.Reserve(p)
+	if err == nil {
+		err = s.Settle(id, p.NextRevision, p.Next)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, part := secretText(1, 9000)
+	u := fixture(t, "op")
+	u.Base, u.Before, u.Value = p.NextRevision, p.Next, domain.Freeze([]byte(text))
+	job, _, err := s.StageEdit("a", u, id, []byte("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := s.Job(job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range routes["abandon"] {
+		if event == domain.Dispatch {
+			j.Update.Entries = "{}"
+			j, err = s.DispatchEdit(j, []byte("{}"), func(domain.Update) error { return nil })
+		} else {
+			j, err = s.Advance(j.ID, j.State, j.Version, event)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !onDisk(t, path, part) {
+		t.Fatal("missing test marker before discard")
+	}
+	if err = s.Discard(job); err != nil {
+		t.Fatal(err)
+	}
+	if onDisk(t, path, part) {
+		t.Fatal("discarded projection text remains on disk")
+	}
 }
 
 func TestDiscardedTextLeavesTheDisk(t *testing.T) {
@@ -338,21 +448,32 @@ func TestRejectedText(t *testing.T) {
 	}
 }
 
-// The newest job outlives its text. It must not hand out an empty one instead.
-func TestCleanedRejectedText(t *testing.T) {
+// Time alone never removes a rejected text. The user discards it.
+func TestRejectedTextDoesNotExpire(t *testing.T) {
 	s := openTest(t, pathFor(t))
 	id := finish(t, s, "refused", domain.Refused)
+	newest := finish(t, s, "newest", domain.Refused)
 	for range 2 {
-		if e := s.Clean(time.Now().Add(31 * 24 * time.Hour)); e != nil {
+		if e := s.Clean(time.Now().Add(1000 * 24 * time.Hour)); e != nil {
 			t.Fatal(e)
 		}
 	}
-	if _, e := s.Export(id); !errors.Is(e, ErrActive) {
-		t.Fatal("exported a text that is gone: ", e)
+	for _, id := range []int64{id, newest} {
+		if text, e := s.Export(id); e != nil || text != fixture(t, "").Value {
+			t.Fatal("lost a rejected text: ", e)
+		}
+		if j, e := s.Job(id); e != nil || j.State != domain.Rejected {
+			t.Fatal(j.State, e)
+		}
 	}
-	page, e := s.Resume(0)
-	if last := page.Events[len(page.Events)-1]; e != nil || last.State != domain.Discarded || len(page.Events) != 7 {
-		t.Fatal("clients learn of it once: ", page.Events, e)
+	if e := s.Discard(id); e != nil {
+		t.Fatal(e)
+	}
+	if e := s.Clean(time.Now().Add(31 * 24 * time.Hour)); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := s.Job(id); !errors.Is(e, sql.ErrNoRows) {
+		t.Fatal("kept a discarded job: ", e)
 	}
 }
 
@@ -383,9 +504,9 @@ func TestClean(t *testing.T) {
 	for _, j := range jobs {
 		ids = append(ids, j.ID)
 	}
-	// An unresolved conflict still holds the only copy of an edit.
-	if !slices.Equal(ids, []int64{conflict, recent}) {
-		t.Fatal("kept", ids, "removed", old, refused)
+	// A conflict and a rejected push can hold the only copy of an edit.
+	if !slices.Equal(ids, []int64{conflict, refused, recent}) {
+		t.Fatal("kept", ids, "instead of all but", old)
 	}
 	for i, name := range backups {
 		if _, e := os.Stat(name); (e == nil) != (i >= 3) {
@@ -518,7 +639,7 @@ func TestBackupNamesAndPrivacy(t *testing.T) {
 func TestUpgradeRetainsTwoBackups(t *testing.T) {
 	path := pathFor(t)
 	s := openTest(t, path)
-	if _, err := s.db.Exec("DROP TABLE history; DROP TABLE edits; PRAGMA user_version=3"); err != nil {
+	if _, err := s.db.Exec("ALTER TABLE projections DROP COLUMN replaced; DROP TABLE history; DROP TABLE edits; PRAGMA user_version=3"); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()

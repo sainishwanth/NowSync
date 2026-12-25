@@ -16,11 +16,11 @@ other two systems have to be read from CI.
 |---|---|---|
 | Windows 11 x64, Ubuntu LTS x64, Arch family x64, macOS arm64 and Intel | Not proven | A clean installation of each, with the exact OS, browser, editor and build versions recorded |
 | Chrome stable with packaged VS Code and Neovim on every target | Not proven | The same machines. `TestEndToEnd` uses the real `nowsync` program, but a fake browser and a fake editor |
-| Clean install, uninstall, reinstallation | Not proven | The installers on clean machines. `TestInstall` and `TestForeign` cover only the browser host registration |
+| Clean install, uninstall, reinstallation | Partly | `scripts/qualify/windows.ps1` passed as a standard user in a clean Windows 11 x64 VM (26300.9457), including Edge registration, stop, repair and retained queue. No checksum files or second account in this run. Other systems pending. |
 | Upgrade with queued work | Partly | `TestKillDuringMigration` upgrades every earlier queue schema with a waiting edit, `TestUpgrade` checks the backup. An upgrade from a released package is not proven |
 | Crash recovery | Partly | Killed processes: see data fidelity. Power loss is not proven: it needs a machine that is really switched off |
 | Lock screen, suspend | Not proven | Real machines, with an open push during suspend |
-| Rollback | Not proven | A rehearsal. An older program refuses a newer queue and leaves it unchanged (`TestFuture`, `TestKill/future`); it cannot read it, so a rollback has to restore a backup |
+| Rollback | Partly | The Windows VM swapped binaries built from the same source with test labels 0.1.0 and 0.2.0. This does not prove schema downgrade. An older program refuses a newer queue (`TestFuture`, `TestKill/future`); switch back to the compatible build rather than losing newer edits. |
 
 ## Data fidelity
 

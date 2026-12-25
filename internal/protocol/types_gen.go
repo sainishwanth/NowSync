@@ -443,6 +443,21 @@ type Job struct {
 	User         *User            `json:"user,omitempty"`
 	Value        *ValueEvidence   `json:"value,omitempty"`
 }
+type JobAbandonMethod = string
+type JobAbandonParams struct {
+	JobID Key `json:"jobId"`
+}
+type JobAbandonReply struct {
+	ID      ID  `json:"id"`
+	JSONRPC RPC `json:"jsonrpc"`
+	Result  Job `json:"result"`
+}
+type JobAbandonRequest struct {
+	ID      *ID              `json:"id,omitempty"`
+	JSONRPC RPC              `json:"jsonrpc"`
+	Method  JobAbandonMethod `json:"method"`
+	Params  JobAbandonParams `json:"params"`
+}
 type JobChangedMethod = string
 type JobChangedParams struct {
 	Cursor Count `json:"cursor"`
@@ -1022,6 +1037,7 @@ var operations = map[string]struct {
 	"service.stop":      {"ServiceStop", func() any { return new(ServiceStopRequest) }, func() any { return new(ServiceStopReply) }},
 	"job.export":        {"JobExport", func() any { return new(JobExportRequest) }, func() any { return new(JobExportReply) }},
 	"job.discard":       {"JobDiscard", func() any { return new(JobDiscardRequest) }, func() any { return new(JobDiscardReply) }},
+	"job.abandon":       {"JobAbandon", func() any { return new(JobAbandonRequest) }, func() any { return new(JobAbandonReply) }},
 	"edit.cancel":       {"EditCancel", func() any { return new(EditCancelRequest) }, func() any { return new(EditCancelReply) }},
 	"job.list":          {"JobList", func() any { return new(JobListRequest) }, func() any { return new(JobListReply) }},
 	"job.changed":       {"JobChanged", func() any { return new(JobChangedRequest) }, func() any { return new(JobChangedReply) }},

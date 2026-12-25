@@ -15,20 +15,29 @@ import (
 )
 
 // ErrActive protects jobs that still have a way forward or an unknown result.
-var ErrActive = errors.New("only held, conflict and rejected jobs can be exported or discarded")
+var ErrActive = errors.New("only held, conflict, rejected and abandoned jobs can be discarded")
+
+// ErrNoText says that a job no longer holds the text that it had.
+var ErrNoText = errors.New("the text of this job was removed")
 
 func discardable(s domain.State) bool {
 	_, err := domain.Transition(s, domain.Discard)
 	return err == nil
 }
 
+// Export returns the text of a job in any state that still holds it.
 func (s *Store) Export(id int64) (domain.Snapshot, error) {
 	j, err := s.Job(id)
-	if err == nil && !discardable(j.State) {
-		err = ErrActive
-	}
 	if err != nil {
 		return domain.Snapshot{}, err
+	}
+	gone := j.State == domain.Discarded
+	if j.State == domain.Verified || j.State == domain.Saved {
+		// Clean empties both texts of an old job. A sent update never had two empty ones.
+		gone = j.Update.Value == domain.Freeze(nil) && j.Update.Before == domain.Freeze(nil)
+	}
+	if gone {
+		return domain.Snapshot{}, ErrNoText
 	}
 	return j.Update.Value, nil
 }
@@ -134,25 +143,15 @@ func (s *Store) eraseRemains() error {
 var ErrOnlyCopy = errors.New("the job holds the only copy of its text")
 
 // Withdraw ends a job that was never sent. inFile tells that the workspace file
-// holds its exact text; otherwise the history of the field has to.
+// holds its exact text. A version in the history does not count, because it expires.
 func (s *Store) Withdraw(j Job, inFile bool) (Job, error) {
 	if _, err := domain.Transition(j.State, domain.Withdraw); err != nil {
 		return Job{}, err
 	}
-	err := s.write(func(tx *sql.Tx) error {
-		kept := inFile
-		if !kept {
-			err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM history WHERE projection=? AND body=? AND saved>=unixepoch('now','-90 days'))", j.Projection, j.Update.Value.Bytes()).Scan(&kept)
-			if err != nil {
-				return err
-			}
-		}
-		if !kept {
-			return ErrOnlyCopy
-		}
-		return s.discard(tx, &j.Status)
-	})
-	if err != nil {
+	if !inFile {
+		return Job{}, ErrOnlyCopy
+	}
+	if err := s.write(func(tx *sql.Tx) error { return s.discard(tx, &j.Status) }); err != nil {
 		return Job{}, err
 	}
 	return s.Job(j.ID)
@@ -173,8 +172,9 @@ func (s *Store) Clean(now time.Time) error {
 		if _, err := tx.Exec("DELETE FROM history WHERE saved<?", now.Add(-90*24*time.Hour).Unix()); err != nil {
 			return err
 		}
-		finished := []any{domain.Verified, domain.Rejected, domain.Discarded, domain.Saved, now.Add(-keepFinished).Unix()}
-		const old = `state IN (?,?,?,?) AND updated_at<?`
+		// A rejected job can hold the only copy of its text, so only the user removes it.
+		finished := []any{domain.Verified, domain.Discarded, domain.Saved, now.Add(-keepFinished).Unix()}
+		const old = `state IN (?,?,?) AND updated_at<?`
 		// The newest job stays without its text: SQLite would give its ID to the next one.
 		const removable = old + ` AND id<(SELECT max(id) FROM jobs)`
 		for _, query := range []string{
@@ -182,8 +182,6 @@ func (s *Store) Clean(now time.Time) error {
 			"DELETE FROM jobs WHERE " + removable,
 			"UPDATE edits SET previous=x'' WHERE job IN (SELECT id FROM jobs WHERE " + old + ")",
 			"UPDATE jobs SET snapshot=x'' WHERE " + old,
-			// A rejected job can be exported, which must not produce an empty text.
-			fmt.Sprintf("UPDATE jobs SET state=%d,version=version+1 WHERE state=%d AND ", domain.Discarded, domain.Rejected) + old,
 		} {
 			if _, err := tx.Exec(query, finished...); err != nil {
 				return err

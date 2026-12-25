@@ -60,6 +60,14 @@ test('a review of other changes adds nothing', () => {
   assert.deepEqual(hiddenChanges('a', 'a\r\nb'), []);
 });
 
+test('a stopped job distinguishes uncertain delivery from no dispatch', () => {
+  assert.match(said({ state: 'abandoned' }).text, /may still arrive/);
+  assert.match(said({ state: 'rejected', problems: ['not_sent'] }).text, /^Not sent:/);
+  assert.match(explain('default_set_unknown'), /default update set/);
+  assert.match(explain('no_text'), /no longer holds/);
+  assert.match(explain('queue_full'), /job discard/);
+});
+
 test('an unknown outcome is shown as it is', () => {
   assert.match(explain('some_new_outcome'), /some_new_outcome/);
 });
