@@ -56,7 +56,7 @@ The review ends when the connection changes, and expires after five minutes. The
 ## Sidebar
 
 - **Files**: the workspace by instance, scope, table and file. A folder is read when you open it.
-- **Job queue**: every push with its instance, user, scope, update set and result, newest first. An unknown job has a **Check the result** button. It only reads the instance. Nothing checks or repeats a job by itself.
+- **Job queue**: every push with its instance, user, scope, update set and result, newest first. An unknown job has a **Check the result** button. It only reads the instance. While the old text is still there, the job stays unknown for two minutes after the push, because the instance may still be saving. Nothing checks or repeats a job by itself.
 
 ## Limits
 

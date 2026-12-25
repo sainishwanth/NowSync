@@ -110,7 +110,7 @@ function M.show(origin, scope, extra)
   if not scope or extra or not origin:match('^[%w.:/-]+$') or not scope:match('^[%a][%w_]*$') then
     return messages.warn(usage)
   end
-  local argv = vim.list_extend({ vim.fn.exepath(vim.fs.normalize(connection.cmd[1])) }, connection.cmd, 2)
+  local argv = vim.list_extend({ require('nowsync_client.process').program(connection.cmd[1]) }, connection.cmd, 2)
   if argv[1] == '' then return messages.warn('the program ' .. connection.cmd[1] .. ' was not found') end
   vim.list_extend(argv, { 'pull', origin, scope, '--json' })
   local job = { origin = origin, scope = scope, label = scope .. ' on ' .. origin, paths = {}, output = {}, start = vim.uv.now() }

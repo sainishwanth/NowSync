@@ -113,6 +113,16 @@ test('pull without the program says so', function(t)
   t.eq(1, #vim.api.nvim_list_tabpages())
 end)
 
+test('pull never runs a program of the current folder for a bare name', function(t)
+  local started
+  require('nowsync_client.process').spawn = function(argv) started = argv[1] end
+  t.planted('nowsync')
+  require('nowsync_client').setup({ cmd = { 'nowsync' } })
+  vim.cmd('NowSyncLocal pull ' .. origin .. ' x_acme_app')
+  t.eq(nil, started)
+  t.note('was not found')
+end)
+
 test('pull is cancelled with a key and shows what was read before', function(t)
   local child = start(t)
   vim.cmd.normal('c')

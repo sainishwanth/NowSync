@@ -101,6 +101,15 @@ test('health reports missing binary', function(t)
   t.match('nowsync%-does%-not%-exist', problem)
 end)
 
+test('health does not report a program of the current folder for a bare name', function(t)
+  t.planted('nowsync')
+  local problem
+  for _, name in ipairs({ 'start', 'ok', 'info', 'warn' }) do vim.health[name] = function() end end
+  vim.health.error = function(message) problem = message end
+  require('nowsync_client.health').check()
+  t.match('nowsync was not found', problem)
+end)
+
 test('direct workspace edit', function(t)
   local fake = require('fake')
   fake.connect()
@@ -193,4 +202,99 @@ test('health reports the executable, connection and protocol even offline', func
   require('fake').connect()
   health.check()
   t.match(vim.pesc(vim.fn.exepath(vim.v.progpath)) .. '.*Connected.*protocol 1%.1', table.concat(notes, ' '))
+end)
+
+local modeline = '// vim: set textwidth=13 :\n'
+local plugin = vim.fs.normalize(vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h'))
+
+--- Starts another Neovim with this file. It has the plugin, but no connection.
+--- Returns the text width that it ends with.
+local function started(file, env)
+  local child = vim.system({ vim.v.progpath, '--clean', '--headless', '--cmd', 'set modeline modelines=5',
+    '--cmd', 'let &runtimepath = $NOWSYNC_TEST_PLUGIN . "," . &runtimepath', file,
+    '-c', 'lua io.stdout:write(vim.fn.exists(":NowSyncLocal"), " ", vim.bo.textwidth)', '-c', 'qa!' },
+    { env = vim.tbl_extend('force', { NOWSYNC_TEST_PLUGIN = plugin }, env or {}), timeout = 20000 }):wait()
+  local loaded, width = child.stdout:match('(%d) (%d+)')
+  assert(loaded == '2', 'the plugin was not loaded')
+  return tonumber(width)
+end
+
+--- Opens a file with a modeline here and returns the text width that it gets.
+local function width(t, path)
+  t.write(path, modeline)
+  vim.cmd.edit(path)
+  return vim.bo.textwidth
+end
+
+test('a modeline of a workspace file has no effect before there is a connection', function(t)
+  vim.o.modeline, vim.o.modelines = true, 5
+  local inside, outside = t.dir .. '/r/workspace/acmedev/a.js', t.dir .. '/r/workspace-2/a.js'
+  t.write(inside, modeline)
+  t.write(outside, modeline)
+  t.eq(13, started(outside))
+  t.eq(0, started(inside), 'nvim {file}')
+  t.eq(0, width(t, inside), ':edit')
+  vim.cmd.edit()
+  vim.cmd('doautocmd BufRead')
+  t.eq(0, vim.bo.textwidth, 'read again')
+  t.eq(13, width(t, outside))
+  t.eq({ true, true }, { vim.bo.modeline, vim.go.modeline })
+end)
+
+test('a modeline has its effect again in a copy outside the workspace', function(t)
+  vim.o.modeline, vim.o.modelines = true, 5
+  t.eq(0, width(t, t.dir .. '/r/workspace/a.js'))
+  vim.cmd('silent saveas ' .. vim.fn.fnameescape(t.dir .. '/a.js'))
+  vim.cmd.edit()
+  t.eq({ 13, true }, { vim.bo.textwidth, vim.bo.modeline })
+  -- A user who turned modelines off keeps them off.
+  vim.cmd('set nomodeline')
+  t.eq(0, width(t, t.dir .. '/r/workspace/b.js'))
+  vim.cmd('silent saveas ' .. vim.fn.fnameescape(t.dir .. '/b.js'))
+  vim.cmd.edit()
+  t.eq({ 0, false }, { vim.bo.textwidth, vim.bo.modeline })
+end)
+
+test('a modeline has no effect in the workspace of the settings file', function(t)
+  vim.o.modeline, vim.o.modelines = true, 5
+  t.write(t.dir .. '/r/config.json', vim.json.encode({ workspace = t.dir .. '/mine' }))
+  t.eq(0, width(t, t.dir .. '/mine/a.js'))
+  t.eq(13, width(t, t.dir .. '/r/workspace/a.js'))
+  -- Without a usable setting only the default can be meant.
+  for i, broken in ipairs({ '{', '[]', '1', 'null', '{"workspace":1}', '{"workspace":null}' }) do
+    t.write(t.dir .. '/r/config.json', broken)
+    t.eq(0, width(t, t.dir .. '/r/workspace/b' .. i .. '.js'), broken)
+  end
+end)
+
+test('a modeline has no effect in the workspace that the service named', function(t)
+  vim.o.modeline, vim.o.modelines = true, 5
+  local fake = require('fake')
+  t.eq(13, width(t, fake.root .. '/a.js'))
+  fake.connect()
+  t.eq(0, width(t, fake.root .. '/b.js'))
+  require('nowsync_client.connection').stop()
+  t.eq(0, width(t, fake.root .. '/c.js'), 'after the connection')
+end)
+
+test('a modeline has no effect in a workspace opened through a link', function(t)
+  vim.o.modeline, vim.o.modelines = true, 5
+  t.write(t.dir .. '/r/workspace/a.js', modeline)
+  if not vim.uv.fs_symlink(t.dir .. '/r/workspace', t.dir .. '/link', { dir = true }) then
+    return print('SKIP no permission to create links')
+  end
+  vim.cmd.edit(t.dir .. '/link/a.js')
+  t.eq(0, vim.bo.textwidth)
+end)
+
+test('finds the workspace of a user without NOWSYNC_ROOT', function(t)
+  if vim.fn.has('linux') == 0 then return print('SKIP the folders of Linux') end
+  local home = t.dir .. '/home'
+  local env = { NOWSYNC_ROOT = '', HOME = home, XDG_CONFIG_HOME = '' }
+  local first, second = home .. '/NowSync/a.js', home .. '/other/a.js'
+  t.write(first, modeline)
+  t.write(second, modeline)
+  t.eq({ 0, 13 }, { started(first, env), started(second, env) })
+  t.write(home .. '/.config/nowsync/config.json', vim.json.encode({ workspace = home .. '/other' }))
+  t.eq({ 13, 0 }, { started(first, env), started(second, env) })
 end)
