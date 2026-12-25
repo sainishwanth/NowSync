@@ -2,7 +2,7 @@
   "name": "nowsync-vscode",
   "displayName": "NowSync",
   "description": "Edit saved ServiceNow scripts through the local NowSync service. Saving writes only the local file; a push is reviewed and confirmed.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "nowsync",
   "private": true,
   "engines": {
@@ -26,11 +26,13 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && node --test --test-timeout=10000 tests/*.test.mjs",
+    "test:editor": "npm run package && node tests/editor/run.mjs",
     "package": "npm run build && vsce package --no-dependencies --allow-missing-repository -o nowsync.vsix"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
     "@types/vscode": "1.150.0",
+    "@vscode/test-electron": "4.0.0",
     "@vscode/vsce": "4.1.1",
     "typescript": "7.1.2"
   },

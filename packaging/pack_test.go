@@ -7,10 +7,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func write(t *testing.T, text string, mode os.FileMode, path ...string) {
@@ -28,8 +28,8 @@ func write(t *testing.T, text string, mode os.FileMode, path ...string) {
 func packed(t *testing.T, dist string) (names []string, content map[string]string, modes map[string]os.FileMode) {
 	t.Helper()
 	dir := t.TempDir()
-	write(t, "bin", 0755, dir, "nowsync")
-	names, err := assemble(dir, dist)
+	write(t, "bin", 0600, dir, "nowsync")
+	names, err := assemble(dir, dist, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,13 +65,44 @@ func TestZipWithoutAnExtension(t *testing.T) {
 	if !slices.Equal(names, []string{"INSTALL.txt", "SHA256SUMS", "nowsync"}) {
 		t.Fatal(names)
 	}
-	if runtime.GOOS != "windows" && modes["nowsync"]&0111 == 0 {
-		t.Fatalf("program is not executable: %v", modes["nowsync"])
+	// Also when Windows, which has no such modes, makes the zip.
+	for name, mode := range modes {
+		want := os.FileMode(0644)
+		if name == "nowsync" {
+			want = 0755
+		}
+		if mode != want {
+			t.Errorf("%s has mode %v, want %v", name, mode, want)
+		}
 	}
 	for _, words := range []string{"not signed", "nowsync install", "--repair", "--rollback", "nowsync uninstall", "SHA256SUMS"} {
 		if !strings.Contains(content["INSTALL.txt"], words) {
 			t.Error("INSTALL.txt does not mention", words)
 		}
+	}
+}
+
+func TestTheTimeOfAFileDoesNotChangeTheZip(t *testing.T) {
+	dir := t.TempDir()
+	write(t, "bin", 0600, dir, "nowsync")
+	var zips [2]string
+	for i := range zips {
+		at := time.Date(2026, 1, 1+i, 0, 0, 0, 0, time.UTC)
+		if err := os.Chtimes(filepath.Join(dir, "nowsync"), at, at); err != nil {
+			t.Fatal(err)
+		}
+		out := filepath.Join(t.TempDir(), "out.zip")
+		if err := writeZip(out, dir, []string{"nowsync"}); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		zips[i] = string(b)
+	}
+	if zips[0] != zips[1] {
+		t.Fatal("the same content gave two zips")
 	}
 }
 
@@ -97,7 +128,7 @@ func TestZipWithTheExtension(t *testing.T) {
 func TestAnUnfinishedExtensionIsNotPacked(t *testing.T) {
 	dir, dist := t.TempDir(), t.TempDir()
 	write(t, "code", 0644, dist, "worker.js")
-	if _, err := assemble(dir, dist); err == nil || !strings.Contains(err.Error(), "manifest.json") {
+	if _, err := assemble(dir, dist, ""); err == nil || !strings.Contains(err.Error(), "manifest.json") {
 		t.Fatal(err)
 	}
 }

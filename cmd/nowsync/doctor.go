@@ -30,6 +30,7 @@ type editorReport struct {
 type report struct {
 	Jobs    []p.Job `json:"-"`
 	Version string  `json:"version"`
+	Commit  string  `json:"commit,omitempty"`
 	Service struct {
 		State    string `json:"state"`
 		Version  string `json:"version,omitempty"`
@@ -47,7 +48,7 @@ type report struct {
 func (r *report) add(what, next string) { r.Problems = append(r.Problems, problem{what, next}) }
 
 func (a app) doctor() int {
-	r := &report{Version: version, Config: a.places.Config, Workspace: a.places.Workspace, Browsers: []p.BrowserInfo{}, Problems: []problem{}}
+	r := &report{Version: version, Commit: commit, Config: a.places.Config, Workspace: a.places.Workspace, Browsers: []p.BrowserInfo{}, Problems: []problem{}}
 	settings, e := config.Load(a.places.Config)
 	if e != nil {
 		r.add(e.Error(), "correct or delete "+a.places.Config)
@@ -202,7 +203,7 @@ func (r *report) checkWorkspace() {
 
 func (r *report) text() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "nowsync %s\nService: %s %s\nWorkspace: %s\nSettings: %s\n", r.Version, r.Service.State, r.Service.Version, r.Workspace, r.Config)
+	fmt.Fprintf(&b, "%s\nService: %s %s\nWorkspace: %s\nSettings: %s\n", named(), r.Service.State, r.Service.Version, r.Workspace, r.Config)
 	for _, h := range r.Hosts {
 		fmt.Fprintf(&b, "Host for %s: %s %s\n", h.Browser, h.State, strings.Join(h.Extensions, " "))
 	}

@@ -3,6 +3,7 @@ package install
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -15,12 +16,14 @@ func folderFor(t *testing.T) *Folder {
 	t.Helper()
 	return &Folder{
 		Dir: filepath.Join(t.TempDir(), "a 字", "program"),
-		report: func(file string) (string, error) {
+		report: func(file string) (build, error) {
 			b, err := os.ReadFile(file)
-			return strings.TrimSpace(string(b)), err
+			version := strings.TrimSpace(string(b))
+			return build{Version: version, Commit: "commit of " + version}, err
 		},
-		rename: os.Rename,
-		remove: os.Remove,
+		rename:   os.Rename,
+		remove:   os.Remove,
+		computer: runtime.GOOS + "/" + runtime.GOARCH,
 	}
 }
 
@@ -76,6 +79,60 @@ func TestInstallIntoAnEmptyFolder(t *testing.T) {
 		t.Fatal("not executable", info.Mode())
 	}
 	only(t, f, filepath.Base(f.Program()), recordName)
+}
+
+func TestAnOlderVersionIsNamed(t *testing.T) {
+	for _, x := range []struct{ from, to, newer string }{
+		{"1.10.0", "1.9.3", "1.10.0"},
+		{"1.9.3", "1.10.0", ""},
+		{"1.0.0", "dev", ""}, // nobody can tell which is newer
+		{"dev", "1.0.0", ""},
+	} {
+		f := folderFor(t)
+		installed(t, f, x.from)
+		c, err := f.Install(program(t, x.to), x.to, proceed)
+		if err != nil || c != (Change{State: Updated, Version: x.to, Previous: x.from, Newer: x.newer}) {
+			t.Error(x, c, err)
+		}
+	}
+	f := folderFor(t)
+	installed(t, f, "2.0.0")
+	if err := os.WriteFile(f.Program(), []byte("damaged"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := f.Repair(program(t, "1.0.0"), "1.0.0", proceed); err != nil || c.State != Repaired || c.Newer != "2.0.0" {
+		t.Error("repair", c, err)
+	}
+}
+
+func TestAPackageForAnotherSystemIsRefused(t *testing.T) {
+	f := folderFor(t)
+	installed(t, f, "1")
+	f.computer = "darwin/other"
+	stop := func() error { t.Error("stopped the service"); return nil }
+	for name, put := range map[string]func(string, string, func() error) (Change, error){"install": f.Install, "repair": f.Repair} {
+		_, err := put(program(t, "2"), "2", stop)
+		if err == nil || !strings.Contains(err.Error(), runtime.GOOS+"-"+runtime.GOARCH) || !strings.Contains(err.Error(), "darwin-other") {
+			t.Error(name, err)
+		}
+	}
+	holds(t, f.Program(), "1")
+	only(t, f, filepath.Base(f.Program()), recordName)
+}
+
+func TestTheRecordNamesTheCommit(t *testing.T) {
+	f := folderFor(t)
+	installed(t, f, "1", "2")
+	r := f.load()
+	if r.Program.Commit != "commit of 2" || r.Previous.Commit != "commit of 1" {
+		t.Fatalf("%+v", r)
+	}
+	if _, err := f.Rollback(proceed); err != nil {
+		t.Fatal(err)
+	}
+	if r = f.load(); r.Program.Commit != "commit of 1" || r.Previous.Commit != "commit of 2" {
+		t.Fatalf("after rollback %+v", r)
+	}
 }
 
 func installed(t *testing.T, f *Folder, versions ...string) {
@@ -411,4 +468,42 @@ func TestTheSameProgramIsNotReplaced(t *testing.T) {
 		t.Fatal(c, err)
 	}
 	holds(t, f.Previous(), "1")
+}
+
+func TestForeignExecutableBeforeReplacement(t *testing.T) {
+	f := folderFor(t)
+	target := "linux"
+	if runtime.GOOS == target {
+		target = "windows"
+	}
+	file := filepath.Join(t.TempDir(), "download")
+	src := file + ".go"
+	if err := os.WriteFile(src, []byte("package main; func main() {}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("go", "build", "-o", file, src)
+	cmd.Env = append(os.Environ(), "GOOS="+target, "GOARCH=amd64", "CGO_ENABLED=0")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.Install(file, "1", func() error { t.Fatal("stopped service for a foreign executable"); return nil })
+	if err == nil || !strings.Contains(err.Error(), target+"-amd64") {
+		t.Fatal(err)
+	}
+}
+
+func TestNativeProcessor(t *testing.T) {
+	for name, want := range map[string]string{"x86_64": "linux/amd64", "aarch64": "linux/arm64", "unknown": "linux/" + runtime.GOARCH} {
+		if got := linuxComputer(name); got != want {
+			t.Error(name, got, want)
+		}
+	}
+}
+
+func TestRollbackNamesNewerVersion(t *testing.T) {
+	f := folderFor(t)
+	installed(t, f, "1.0.0", "2.0.0")
+	if c, err := f.Rollback(proceed); err != nil || c.Newer != "2.0.0" {
+		t.Error(c, err)
+	}
 }

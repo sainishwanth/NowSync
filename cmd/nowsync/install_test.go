@@ -24,6 +24,9 @@ var releases struct {
 	errs [2]error
 }
 
+// commitOf is the fictional commit of release major.
+func commitOf(major int) string { return strings.Repeat(string(rune('0'+major)), 40) }
+
 // release returns a downloaded program of version 1.0.0 or 2.0.0.
 func release(t *testing.T, major int) string {
 	t.Helper()
@@ -33,7 +36,7 @@ func release(t *testing.T, major int) string {
 		var wg sync.WaitGroup
 		for i := range releases.errs {
 			wg.Go(func() {
-				flags := "-X main.version=" + string(rune('1'+i)) + ".0.0"
+				flags := "-X main.version=" + string(rune('1'+i)) + ".0.0 -X main.commit=" + commitOf(i+1)
 				if out, e := exec.Command("go", "build", "-ldflags", flags, "-o", name(i), ".").CombinedOutput(); e != nil {
 					releases.errs[i] = errors.New(string(out))
 				}
@@ -121,6 +124,25 @@ func TestInstallCommand(t *testing.T) {
 	tool(t, first, 2, "install", "--browser", "chrome", "--extension-id", "x")
 }
 
+func TestVersionNamesTheBuild(t *testing.T) {
+	for _, x := range []struct{ bin, version, commit string }{{binary(t), "dev", ""}, {release(t, 1), "1.0.0", commitOf(1)}} {
+		t.Run(x.version, func(t *testing.T) {
+			rootFor(t)
+			for code, command := range []string{"version", "doctor"} {
+				text := tool(t, x.bin, code, command)
+				if !strings.HasPrefix(text, "nowsync "+x.version) || strings.Contains(text, "commit") != (x.commit != "") || !strings.Contains(text, x.commit) {
+					t.Error(command, text)
+				}
+				var got struct{ Version, Commit string }
+				out := tool(t, x.bin, code, command, "--json")
+				if e := json.Unmarshal([]byte(out), &got); e != nil || got.Version != x.version || got.Commit != x.commit {
+					t.Error(command, e, out)
+				}
+			}
+		})
+	}
+}
+
 func TestInstallWithoutABrowser(t *testing.T) {
 	first := release(t, 1)
 	homeFor(t)
@@ -151,7 +173,7 @@ func TestUpdateCommand(t *testing.T) {
 		t.Fatal("wrong service", d.Service)
 	}
 	// The installed program can go back itself, while it is the one that runs.
-	if r = installs(t, program, 0, "--rollback"); r.State != "rolled back" || r.Version != "1.0.0" || r.Previous != "2.0.0" {
+	if r = installs(t, program, 0, "--rollback"); r.State != "rolled back" || r.Newer != "2.0.0" || r.Version != "1.0.0" || r.Previous != "2.0.0" {
 		t.Fatalf("%+v", r)
 	}
 	if out := tool(t, program, 0, "version"); !strings.Contains(out, "1.0.0") {
@@ -353,5 +375,17 @@ func TestDefaultExtension(t *testing.T) {
 	}
 	if string(id) != defaultExtension {
 		t.Fatal(string(id))
+	}
+}
+
+func TestDowngradeCommand(t *testing.T) {
+	first, second := release(t, 1), release(t, 2)
+	homeFor(t)
+	installs(t, second, 0, "--browser", "chrome")
+	if out := tool(t, first, 0, "install", "--browser", "chrome"); !strings.Contains(out, "older than 2.0.0") {
+		t.Fatal(out)
+	}
+	if out := tool(t, second, 0, "install", "--browser", "chrome"); strings.Contains(out, "older than") {
+		t.Fatal(out)
 	}
 }
