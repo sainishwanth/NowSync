@@ -115,11 +115,17 @@ export function look(origin:string, tables:string[]): Look {
       try {
         if (typeof page.g_ck === 'string' && page.g_ck) found.servicenow = true;
         const url = new URL(page.location.href);
-        const table = tables.find(name => url.pathname === `/${name}.do`);
-        const ids = url.searchParams.getAll('sys_id');
-        if (url.origin !== origin || !table || ids.length !== 1 || !/^[a-f0-9]{32}$/i.test(ids[0])) continue;
-        const id = ids[0].toLowerCase(), form = page.g_form;
-        if (form && (form.getTableName() !== table || form.getUniqueValue().toLowerCase() !== id || form.isNewRecord?.())) continue;
+        const table = /^\/([a-z0-9_]+)\.do$/.exec(url.pathname)?.[1];
+        const ids = url.searchParams.getAll('sys_id'), form = page.g_form;
+        // A query link has no record ID, so there the loaded form names the record.
+        const id = (ids[0] ?? form?.getUniqueValue() ?? '').toLowerCase();
+        if (url.origin !== origin || !table || ids.length > 1 || !/^[a-f0-9]{32}$/.test(id)) continue;
+        // Other pages than forms have a sys_id in the URL too, so a URL alone needs a known table.
+        if (!form && !tables.includes(table)) continue;
+        // A new form already has an ID. Without one in the URL, the form must say that it is saved.
+        if (form && (form.getTableName() !== table || form.getUniqueValue().toLowerCase() !== id || (form.isNewRecord?.() ?? !ids.length))) continue;
+        const asked = /^sys_id=([a-f0-9]{32})$/i.exec(url.searchParams.get('sysparm_query') ?? '');
+        if (!ids.length && asked && asked[1].toLowerCase() !== id) continue;
         found.record = {table, id};
         found.unsaved = form?.modified === true;
       } catch { /* a frame that is loading or belongs to another origin */ }

@@ -1,21 +1,17 @@
 import type {Instance,SessionHelloParams,SessionHelloResult,FieldOpenParams,FieldOpenResult} from '../../../contracts/v1/types.js';
-import {isOrigin,isRecordId,outcomeOf,Refusal,supported,supports,within} from './contract.js';
-import {look,type Look} from './page.js';
+import {isOrigin,isRecordId,outcomeOf,Refusal,supports} from './contract.js';
+import {inspect} from './inspect.js';
+import type {Look} from './page.js';
 import {capture,identity,names,read,scope,update,updates} from './provider.js';
 import {Session} from './session.js';
 
 const wanted = ['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','provider.updates','field.open'].map(name => ({name,version:1}));
 const permission = (origin:string) => ({origins:[origin+'/*']});
 
-async function inspect(tabId:number, origin:string):Promise<Look> {
-  const empty = {servicenow:false,unsaved:false};
-  try {
-    const [item] = await within(1500,chrome.scripting.executeScript({target:{tabId},world:'MAIN',func:look,
-      args:[origin,supported.map(s=>s.table)]}),()=>[]);
-    const page = item?.result, r = page?.record;
-    return {servicenow:page?.servicenow === true,unsaved:page?.unsaved === true,
-      ...(r && supports(r.table,'script') && isRecordId(r.id) && {record:{table:r.table,id:r.id}})};
-  } catch { return empty; }
+// The editor only takes the records of supported tables. Any other record is none at all here.
+async function editable(tabId:number, origin:string):Promise<Look> {
+  const page = await inspect(tabId,origin);
+  return page.record && supports(page.record.table,'script') ? page : {servicenow:page.servicenow,unsaved:false};
 }
 
 export function start() {
@@ -119,7 +115,7 @@ export function start() {
   async function open({origin,table,recordId,field='script',editor,tabId}:any) {
     if (!origins.has(origin)) return {problem:'not_connected'};
     if (!supports(table,field) || !isRecordId(recordId)) return {problem:'unsupported_field'};
-    const page = await inspect(tabId,origin);
+    const page = await editable(tabId,origin);
     if (page.record?.id !== recordId || page.record.table !== table) return {problem:'no_record'};
     try {
       await refresh(origin);
@@ -148,7 +144,7 @@ export function start() {
       if (!m.url) return {};
       const origin = new URL(m.url).origin;
       if (!isOrigin(origin)) return {};
-      const page = await inspect(m.tabId,origin);
+      const page = await editable(m.tabId,origin);
       const connected = origins.has(origin);
       if (!connected && !page.servicenow && !origin.endsWith('.service-now.com')) return {};
       await chrome.action.setBadgeText({tabId:m.tabId,text:''});
@@ -230,7 +226,7 @@ export function start() {
     await ready;
     const origin = new URL(tab.url).origin, tabId = tab.id;
     if (!isOrigin(origin)) return;
-    const {record,unsaved} = await inspect(tabId,origin);
+    const {record,unsaved} = await editable(tabId,origin);
     const last = record ? await open({origin,tabId,table:record.table,recordId:record.id}) : {problem:'no_record'};
     await chrome.storage.session.set({[origin]:{tabId,id:record?.id,last}});
     const ok = last.result && ['delivered','launched','none'].includes(last.result.route);

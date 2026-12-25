@@ -31,6 +31,30 @@ test('classic frame and form identity',async()=>{
  assert.equal((await probe(host)).kind,'ok');assert.equal(calls[0][1].headers['X-UserToken'],'frame');
  frame.g_form={getTableName:()=>'incident',getUniqueValue:()=>id};await probe(host);assert.equal(calls.length,1);
 });
+const query=host+'/sys_script_include.do?sysparm_query=name=Greeting';
+const loaded=(more={})=>({getTableName:()=>'sys_script_include',getUniqueValue:()=>id,isNewRecord:()=>false,...more});
+test('a query link: the loaded form names the record, directly and in the classic frame',async()=>{
+ let calls=page(query);window.g_form=loaded();
+ assert.equal((await probe(host)).kind,'ok');assert.equal(new URL(calls[0][0]).pathname,'/api/now/table/sys_script_include/'+id);
+ const frames=[{contentWindow:{location:new URL(query),g_form:loaded()}}];
+ const shell={shadowRoot:{querySelectorAll:s=>s==='*'?[]:frames}};
+ for (const find of [s=>s==='*'?[]:frames, s=>s==='*'?[shell]:[]]) {
+  calls=page(host+'/now/nav/ui/classic');window.document.querySelectorAll=find;
+  assert.equal((await probe(host)).kind,'ok');assert.equal(calls.length,1);
+ }
+});
+for (const [name,url,g_form] of [
+ ['the form is loading',query],
+ ['a new form, which already has an ID',query,loaded({isNewRecord:()=>true})],
+ ['the form does not say that it is saved',query,loaded({isNewRecord:undefined})],
+ ['a form of another table',query,loaded({getTableName:()=>'incident'})],
+ ['an unsaved copy',host+path,loaded({isNewRecord:()=>true})],
+ ['the URL and the form name different records',host+path,loaded({getUniqueValue:()=>'d'.repeat(32)})],
+ ['the query and the form name different records',host+'/sys_script_include.do?sysparm_query=sys_id='+'d'.repeat(32),loaded()],
+]) test('no request: '+name,async()=>{
+ const calls=page(url);window.g_form=g_form;
+ assert.deepEqual(await probe(host),{kind:'form'});assert.equal(calls.length,0);
+});
 test('navigation discards result',async()=>{
  page(undefined,()=>{window.location=new URL(host);return Response.json({result:saved})});assert.equal((await probe(host)).kind,'changed');
 });

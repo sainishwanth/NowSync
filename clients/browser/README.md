@@ -17,6 +17,21 @@ Development ID: `fkkjlbnipecgbggiglbjmjhidjjemmgp`
 
 The Phase 0 preview still works when the service is not running.
 
+## Which page counts as a record
+
+A saved record on a classic form, opened directly or in the classic frame of the navigation shell. The loaded form names the record, so a query link such as `/sys_script_include.do?sysparm_query=name=Greeting` works too. A list and a new form are not records. If the URL and the form name different records, nothing is offered. Workspace pages are not recognised.
+
+## Record commands
+
+On a saved record of any table, the popup offers four commands. They need neither the service nor Connect, and they send no API request:
+
+- Copy sys_id
+- Copy link: `{origin}/{table}.do?sys_id={sys_id}`
+- Copy encoded query: `sys_id={sys_id}`
+- Open table list in a new tab: `{origin}/{table}_list.do`, an ordinary page load
+
+They are hidden on every other page. Each click first checks that the tab still shows the same record.
+
 ## What it reads
 
 Same-origin GETs to `/api/now/table` unless noted, with `sysparm_display_value=false` and `sysparm_exclude_reference_link=true`. Lists use `sysparm_limit` 2 unless noted.
