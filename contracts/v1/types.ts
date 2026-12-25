@@ -276,6 +276,37 @@ export type Fault = {
   message: Text;
 };
 export type Field = string;
+export type FieldCompareMethod = "field.compare";
+export type FieldCompareParams = {
+  historyId?: Key;
+  origin?: Origin;
+  path: Path;
+};
+export type FieldCompareReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: FieldCompareResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type FieldCompareRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: FieldCompareMethod;
+  params: FieldCompareParams;
+};
+export type FieldCompareResult = {
+  handle: Key;
+  history?: HistoryEntry;
+  local: Text;
+  origin: Origin;
+  other: Text;
+  otherOrigin: Origin;
+  otherRevision: Revision;
+  path: Path;
+  revision: Revision;
+};
 export type FieldDiffMethod = "field.diff";
 export type FieldDiffParams = {
   path: Path;
@@ -897,4 +928,4 @@ export type WorkspaceResolveResult = {
   state: LocalState;
   table: Table;
 };
-export type Message = Failure | SessionHelloRequest | SessionHelloReply | SessionDescribeRequest | SessionDescribeReply | EditorRegisterRequest | EditorRegisterReply | FieldOpenRequest | FieldOpenReply | EditStageRequest | EditStageReply | EditReviewRequest | EditReviewReply | EditCommitRequest | EditCommitReply | JobInspectRequest | JobInspectReply | JobReconcileRequest | JobReconcileReply | EventsResumeRequest | EventsResumeReply | ProviderRegisterRequest | ProviderRegisterReply | ProviderIdentityRequest | ProviderIdentityReply | ProviderReadRequest | ProviderReadReply | ProviderUpdateRequest | ProviderUpdateReply | ProviderCaptureRequest | ProviderCaptureReply | EditorOpenRequest | EditorOpenReply | EditorStateRequest | EditorStateReply | FieldRefreshRequest | FieldRefreshReply | FieldDiffRequest | FieldDiffReply | WorkspaceResolveRequest | WorkspaceResolveReply | ServiceInspectRequest | ServiceInspectReply | ServiceStopRequest | ServiceStopReply | JobExportRequest | JobExportReply | JobDiscardRequest | JobDiscardReply | EditCancelRequest | EditCancelReply | JobListRequest | JobListReply | JobChangedRequest | JobChangedReply | PushStatusRequest | PushStatusReply | ConflictResolveRequest | ConflictResolveReply | HistoryListRequest | HistoryListReply | HistoryReadRequest | HistoryReadReply;
+export type Message = Failure | SessionHelloRequest | SessionHelloReply | SessionDescribeRequest | SessionDescribeReply | EditorRegisterRequest | EditorRegisterReply | FieldOpenRequest | FieldOpenReply | EditStageRequest | EditStageReply | EditReviewRequest | EditReviewReply | EditCommitRequest | EditCommitReply | JobInspectRequest | JobInspectReply | JobReconcileRequest | JobReconcileReply | EventsResumeRequest | EventsResumeReply | ProviderRegisterRequest | ProviderRegisterReply | ProviderIdentityRequest | ProviderIdentityReply | ProviderReadRequest | ProviderReadReply | ProviderUpdateRequest | ProviderUpdateReply | ProviderCaptureRequest | ProviderCaptureReply | EditorOpenRequest | EditorOpenReply | EditorStateRequest | EditorStateReply | FieldRefreshRequest | FieldRefreshReply | FieldDiffRequest | FieldDiffReply | FieldCompareRequest | FieldCompareReply | WorkspaceResolveRequest | WorkspaceResolveReply | ServiceInspectRequest | ServiceInspectReply | ServiceStopRequest | ServiceStopReply | JobExportRequest | JobExportReply | JobDiscardRequest | JobDiscardReply | EditCancelRequest | EditCancelReply | JobListRequest | JobListReply | JobChangedRequest | JobChangedReply | PushStatusRequest | PushStatusReply | ConflictResolveRequest | ConflictResolveReply | HistoryListRequest | HistoryListReply | HistoryReadRequest | HistoryReadReply;

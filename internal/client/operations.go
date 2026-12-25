@@ -59,6 +59,15 @@ func (c *Client) Diff(ctx context.Context, file string) (p.FieldDiffResult, erro
 	return r.(*p.FieldDiffReply).Result, nil
 }
 
+// Compare reads a saved version, or the same record on another instance.
+func (c *Client) Compare(ctx context.Context, q p.FieldCompareParams) (p.FieldCompareResult, error) {
+	r, e := c.call(ctx, "field.compare", q, slow)
+	if e != nil {
+		return p.FieldCompareResult{}, e
+	}
+	return r.(*p.FieldCompareReply).Result, nil
+}
+
 func (c *Client) Inspect(ctx context.Context) (p.ServiceInspectResult, error) {
 	r, e := c.call(ctx, "service.inspect", p.ServiceInspectParams{}, slow)
 	if e != nil {

@@ -25,7 +25,7 @@ var offers = map[p.Kind][]string{
 	"browser": {"provider.register", "provider.read", "provider.identity", "provider.update", "provider.capture", "field.open"},
 	"neovim":  {"editor.register", "editor.open", "editor.state", "field.open", "field.refresh", "field.diff", "workspace.resolve"},
 	"vscode":  {"editor.register", "editor.open", "editor.state", "field.open", "field.refresh", "field.diff", "workspace.resolve"},
-	"cli":     {"field.open", "field.refresh", "field.diff", "workspace.resolve", "service.inspect", "service.stop", "job.export", "job.discard"},
+	"cli":     {"field.open", "field.refresh", "field.diff", "field.compare", "workspace.resolve", "service.inspect", "service.stop", "job.export", "job.discard"},
 }
 
 func available(kind p.Kind) []p.Capability {
@@ -272,6 +272,8 @@ func (m *member) dispatch(ctx context.Context, id p.ID, method string, req any) 
 		return m.slow(id, func(ctx context.Context) (any, error) { return h.stage(ctx, m, q.Params) })
 	case *p.FieldDiffRequest:
 		return m.slow(id, func(ctx context.Context) (any, error) { return h.diff(ctx, m, q.Params.Path) })
+	case *p.FieldCompareRequest:
+		return m.slow(id, func(ctx context.Context) (any, error) { return h.compare(ctx, m, q.Params) })
 	}
 	return quick(nil, errUnsupported)
 }

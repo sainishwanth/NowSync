@@ -1665,6 +1665,42 @@
       "additionalProperties": true,
       "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
     },
+    "FieldCompareMethod": {"type": "string", "enum": ["field.compare"]},
+    "FieldCompareParams": {
+      "type": "object",
+      "properties": {"path": {"$ref": "#/$defs/Path"}, "historyId": {"$ref": "#/$defs/Key"}, "origin": {"$ref": "#/$defs/Origin"}},
+      "required": ["path"],
+      "additionalProperties": false
+    },
+    "FieldCompareResult": {
+      "type": "object",
+      "properties": {
+        "handle": {"$ref": "#/$defs/Key"},
+        "path": {"$ref": "#/$defs/Path"},
+        "origin": {"$ref": "#/$defs/Origin"},
+        "revision": {"$ref": "#/$defs/Revision"},
+        "local": {"$ref": "#/$defs/Text"},
+        "other": {"$ref": "#/$defs/Text"},
+        "otherOrigin": {"$ref": "#/$defs/Origin"},
+        "otherRevision": {"$ref": "#/$defs/Revision"},
+        "history": {"$ref": "#/$defs/HistoryEntry"}
+      },
+      "required": ["handle", "path", "origin", "revision", "local", "other", "otherOrigin", "otherRevision"],
+      "additionalProperties": true
+    },
+    "FieldCompareRequest": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "method": {"$ref": "#/$defs/FieldCompareMethod"}, "params": {"$ref": "#/$defs/FieldCompareParams"}},
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+    "FieldCompareReply": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "result": {"$ref": "#/$defs/FieldCompareResult"}},
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": true,
+      "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
+    },
     "WorkspaceResolveMethod": {"type": "string", "enum": ["workspace.resolve"]},
     "WorkspaceResolveParams": {
       "type": "object",
@@ -2063,6 +2099,8 @@
     {"$ref": "#/$defs/FieldRefreshReply"},
     {"$ref": "#/$defs/FieldDiffRequest"},
     {"$ref": "#/$defs/FieldDiffReply"},
+    {"$ref": "#/$defs/FieldCompareRequest"},
+    {"$ref": "#/$defs/FieldCompareReply"},
     {"$ref": "#/$defs/WorkspaceResolveRequest"},
     {"$ref": "#/$defs/WorkspaceResolveReply"},
     {"$ref": "#/$defs/ServiceInspectRequest"},

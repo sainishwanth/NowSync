@@ -250,6 +250,34 @@ type Fault struct {
 	Message Text      `json:"message"`
 }
 type Field = string
+type FieldCompareMethod = string
+type FieldCompareParams struct {
+	HistoryID *Key    `json:"historyId,omitempty"`
+	Origin    *Origin `json:"origin,omitempty"`
+	Path      Path    `json:"path"`
+}
+type FieldCompareReply struct {
+	ID      ID                 `json:"id"`
+	JSONRPC RPC                `json:"jsonrpc"`
+	Result  FieldCompareResult `json:"result"`
+}
+type FieldCompareRequest struct {
+	ID      *ID                `json:"id,omitempty"`
+	JSONRPC RPC                `json:"jsonrpc"`
+	Method  FieldCompareMethod `json:"method"`
+	Params  FieldCompareParams `json:"params"`
+}
+type FieldCompareResult struct {
+	Handle        Key           `json:"handle"`
+	History       *HistoryEntry `json:"history,omitempty"`
+	Local         Text          `json:"local"`
+	Origin        Origin        `json:"origin"`
+	Other         Text          `json:"other"`
+	OtherOrigin   Origin        `json:"otherOrigin"`
+	OtherRevision Revision      `json:"otherRevision"`
+	Path          Path          `json:"path"`
+	Revision      Revision      `json:"revision"`
+}
 type FieldDiffMethod = string
 type FieldDiffParams struct {
 	Path Path `json:"path"`
@@ -829,6 +857,7 @@ var operations = map[string]struct {
 	"editor.state":      {"EditorState", func() any { return new(EditorStateRequest) }, func() any { return new(EditorStateReply) }},
 	"field.refresh":     {"FieldRefresh", func() any { return new(FieldRefreshRequest) }, func() any { return new(FieldRefreshReply) }},
 	"field.diff":        {"FieldDiff", func() any { return new(FieldDiffRequest) }, func() any { return new(FieldDiffReply) }},
+	"field.compare":     {"FieldCompare", func() any { return new(FieldCompareRequest) }, func() any { return new(FieldCompareReply) }},
 	"workspace.resolve": {"WorkspaceResolve", func() any { return new(WorkspaceResolveRequest) }, func() any { return new(WorkspaceResolveReply) }},
 	"service.inspect":   {"ServiceInspect", func() any { return new(ServiceInspectRequest) }, func() any { return new(ServiceInspectReply) }},
 	"service.stop":      {"ServiceStop", func() any { return new(ServiceStopRequest) }, func() any { return new(ServiceStopReply) }},
