@@ -246,3 +246,7 @@ Tests need no instance: they use the fictional `https://acmedev.service-now.com`
 | 7 | Which accounts and roles may be used for the live checks, and who runs them? | One admin and one ordinary developer account on the development instance |
 | 8 | How far apart may extension and service versions be? | One released version, in line with the beta gate for upgrades |
 | 9 | Command names `find`, `fields`, `scripts`, and a limit of 50 results per table? | Yes. Adjust the limit after pilot feedback |
+
+## 10. Documentation check
+
+[WORKBENCH-FACTS.md](WORKBENCH-FACTS.md) checks V1 to V14 against the Australia documentation. Three change this plan: an ordinary developer is not expected to be able to read `sys_dictionary` (V6), parent business rules are not documented as running for child tables (V10), and a form page has no documented way to list its field names (V8). Each still needs one live check.
