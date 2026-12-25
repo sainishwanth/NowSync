@@ -389,7 +389,7 @@ On Linux and macOS the program file is replaced in one step. Windows cannot repl
 
 A newer program can upgrade the database. The copies made before an upgrade sit next to the database, named `queue.db.backup-*`. They contain script text.
 
-This build upgrades the queue to schema version 5. Programs that only understand earlier schemas cannot open it. `nowsync install --rollback` swaps programs, not databases.
+This build upgrades the queue to schema version 6. Programs that only understand earlier schemas cannot open it. `nowsync install --rollback` swaps programs, not databases.
 
 ## Go back
 

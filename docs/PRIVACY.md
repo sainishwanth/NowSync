@@ -80,7 +80,7 @@ NowSync does not keep its own log of script text. `nowsync diff`, a push review,
 
 Before a newer program upgrades the queue, NowSync copies the whole database to `queue.db.backup-<digits>` in the same folder. The copy includes committed pages, so it contains field text, history, job rows, paths, and the user sys_id and display name stored with a push.
 
-This build upgrades the queue to schema version 5. Programs that only understand earlier schemas cannot open it. `nowsync install --rollback` swaps programs, not databases.
+This build upgrades the queue to schema version 6. Programs that only understand earlier schemas cannot open it. `nowsync install --rollback` swaps programs, not databases.
 
 The service keeps the two newest of those files, and only after the live queue passes its integrity checks. If the queue is damaged, every backup is kept. A backup is not made on ordinary writes. On Linux and macOS the backup is mode 0600. On Windows its access list allows your user account only. The queue files themselves are not given that Windows access list.
 

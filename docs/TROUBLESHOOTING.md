@@ -43,7 +43,7 @@ Symptom: `daemon failed to open queue: check schema and private file modes`. Exi
 
 Cause: `queue.db` cannot be opened, or a newer program has upgraded it.
 
-Fix: Check ownership and private file modes. This build upgrades the queue to schema version 5. Programs that only understand earlier schemas cannot open it. `nowsync install --rollback` swaps programs, not databases. Switch back to the compatible program or reinstall it. Keep the live queue: `queue.db.backup-*` files contain sensitive text and lack changes made since the backup.
+Fix: Check ownership and private file modes. This build upgrades the queue to schema version 6. Programs that only understand earlier schemas cannot open it. `nowsync install --rollback` swaps programs, not databases. Switch back to the compatible program or reinstall it. Keep the live queue: `queue.db.backup-*` files contain sensitive text and lack changes made since the backup.
 
 Symptom: `daemon failed to start: check queue schema, file permissions and local endpoint`. Exit code 6. Doctor says the service does not answer and to run `nowsync daemon`.
 
