@@ -1,0 +1,438 @@
+# NowSync
+
+This is a pre-release. The builds are unsigned and not notarized, and the extension is not from a browser store. Windows and macOS may warn about the program or block it. Run it only if you trust the person you got it from.
+
+A program you build yourself reports `nowsync dev`. A packaged build reports the version from `packaging/VERSION` and, when it was set, the commit. This tree is 0.2.0, and that version is not released yet.
+
+NowSync opens a saved ServiceNow script as a file on your computer. The browser tab you are already signed in to does the reading and writing. NowSync does not need an application registry, an OAuth setup, or any other change on the instance. The session cookie and the user token stay in the page.
+
+Examples below use `https://acmedev.service-now.com`.
+
+## What it does
+
+- Reads one supported field into a file, and can read every supported field of one application scope.
+- Keeps local edits, including unsaved text in an editor. A refresh never overwrites them.
+- Compares the file with the instance, with a saved copy, or with the same record on another connected instance.
+- Pushes that one field after you review it. Pushing is off until you turn it on for that instance.
+- Lists the records in your current update set. That list is read-only.
+
+These fields can be opened. Each one is its own file. Any other table or field is refused. The client script of a widget cannot be opened.
+
+| Record | Field | File name ends with |
+|---|---|---|
+| Script Include (`sys_script_include`) | `script` | `.script.js` |
+| Business rule (`sys_script`) | `script` | `.script.js` |
+| Client script (`sys_script_client`) | `script` | `.script.js` |
+| Widget server script (`sp_widget`) | `script` | `.script.js` |
+| Widget HTML template (`sp_widget`) | `template` | `.template.html` |
+| Widget CSS (`sp_widget`) | `css` | `.css.css` |
+| UI script (`sys_ui_script`) | `script` | `.script.js` |
+
+A widget is three files. Review and push each one on its own. The three fields share one record revision, so after you push one, an edited file of the same widget is out of date. Run `nowsync conflict <file> --keep local`, then push that file.
+
+The file is `<workspace>/<instance>/<scope>/<table>/<name>.<field>.<extension>`. The instance folder is the host without `.service-now.com`, such as `acmedev`. If two records would share a name, the later file gets the first eight characters of its sys_id, or the whole sys_id. The database, not the file name, decides which record a file belongs to. A renamed or copied file is not connected to a record.
+
+Letters, digits, space, dot, underscore and hyphen are kept in a name. Anything else becomes `_`. Dots and spaces at the start or the end are dropped. If nothing is left, the name is `unnamed`. A Windows reserved name gets `_` in front: `CON`, `PRN`, `AUX`, `NUL`, `COM0` to `COM9`, and `LPT0` to `LPT9`. The part before a dot is what counts, so `CON.backup` is reserved too. A name is at most 80 characters, and that extra `_` counts. A field larger than 8 MiB is refused.
+
+## What it does not do
+
+- It does not sign in for you, and it does not store the session cookie.
+- It does not push when you save. Save, Save All and autosave write the local file only.
+- It does not push to an instance it treats as production. That instance stays read-only. You can still open, refresh, compare, pull and report it.
+- It does not call a push atomic. ServiceNow's Table API cannot say "save only if nobody else changed this". Someone else can change the record between the check and the update. The previous text stays in local history.
+- It does not open Workspace pages, lists, or a form that has not been saved. It recognises a saved record on a classic form, including the classic frame inside the navigation shell. A link with no sys_id, such as `/sys_script_include.do?sysparm_query=name=Greeting`, uses the record the saved form is showing. The name in the query does not have to be that record. That query withholds the form's record only when the URL has no sys_id and `sysparm_query` is exactly `sys_id=` plus a different 32-character id. If the URL already has a sys_id and the form is another record, nothing is offered.
+- It does not browse the instance from VS Code. Open a record from the browser, or pull a scope.
+- It does not edit your PATH or your shell profile.
+- It does not sign, notarize, or update itself. There is no store listing.
+
+The toolbar can still preview a Script Include when the service is not running. That preview does not open a file. On a saved record of any table, the popup can copy the sys_id, the link, or the query `sys_id=<id>`, and it can open that table's list. Those four actions need neither the service nor Connect.
+
+## Requirements
+
+- Your own user account. Nothing here needs administrator rights.
+- Chrome, Brave, Chromium or Edge, version 106 or newer. Incognito windows are not used.
+- A signed-in tab on `https://<name>.service-now.com`.
+- For Neovim: Neovim 0.10 or newer.
+- For VS Code: VS Code 1.150 or newer. The extension does not run in an untrusted workspace.
+- To build from this tree: the Go version in `go.mod` (Go 1.27) and Node.js. The release steps use Node 26.
+
+## Install
+
+Nothing is published, and there is no download. Someone has to give you the zip, or you build an unsigned one from this tree. From the repository root, `go run ./packaging` writes one zip for this computer there, and prints its path. `go run ./packaging release` writes the zips, the extension zip, the VS Code package and `SHA256SUMS` into `dist/`. The steps are in [RELEASING.md](RELEASING.md).
+
+Use the zip for your computer. The names use `amd64` for 64-bit Intel and `arm64` for 64-bit ARM: `windows-amd64`, `linux-amd64`, `linux-arm64`, `darwin-amd64`, `darwin-arm64`. A release file is named `nowsync-0.2.0-` plus that system, such as `nowsync-0.2.0-windows-amd64.zip`.
+
+When `SHA256SUMS` sits beside those files, check it before you unpack. It lists the zip files and, when a release wrote one, the `.vsix`. It shows that those files were not damaged. It does not show who made them. It does not list the program inside the zip.
+
+```text
+Linux    sha256sum -c SHA256SUMS
+macOS    shasum -a 256 -c SHA256SUMS
+Windows  Get-FileHash of the zip, or of the .vsix
+```
+
+On Windows, compare that hash with the matching line yourself. Upper and lower case do not matter. Do not compare `nowsync.exe` with this file.
+
+After you unpack, the folder has its own `SHA256SUMS`. That one lists `nowsync` or `nowsync.exe`, `INSTALL.txt`, and the extension files when they were packed. It does not list the zip. In that folder:
+
+```text
+Linux and macOS    sha256sum -c SHA256SUMS
+Windows            Get-FileHash .\nowsync.exe
+```
+
+On Windows, compare the hash with the `nowsync.exe` line. Upper and lower case do not matter. Then:
+
+```text
+Linux and macOS    ./nowsync install
+Windows            .\nowsync.exe install
+```
+
+`install` copies that program into a folder of your own and registers it in the browsers it finds. It prints the folder to add to your PATH. It does not change PATH.
+
+To name one browser:
+
+```text
+nowsync install --browser chrome
+```
+
+Use `brave`, `chromium` or `edge` the same way. If no browser is found, name one with `--browser`. An extension id is 32 letters from a to p. You need `--extension-id` only when the loaded extension has a different id from the one in this repository (`fkkjlbnipecgbggiglbjmjhidjjemmgp`). An id that is already registered is kept.
+
+A registration that belongs to another program is reported and left alone. The program is still installed, and the command exits with 1.
+
+### Linux
+
+The program folder is `$XDG_DATA_HOME/nowsync`, or `~/.local/share/nowsync`.
+
+```sh
+export PATH="$HOME/.local/share/nowsync:$PATH"
+```
+
+fish: `fish_add_path --move "$HOME/.local/share/nowsync"`
+
+Put that line in the shell file you already use if you want it after a new login. NowSync does not write that file.
+
+### macOS
+
+The program folder is `~/Library/Application Support/NowSync/program`.
+
+```sh
+export PATH="$HOME/Library/Application Support/NowSync/program:$PATH"
+```
+
+The same fish command works. macOS may block an unsigned program the first time. Open it only if you trust the build.
+
+### Windows
+
+The program folder is `%LocalAppData%\Programs\NowSync`.
+
+Add that folder at the front of your user Path: Settings, System, About, Advanced system settings, Environment Variables, Path. Open a new terminal afterwards. Windows may show a warning for an unsigned program.
+
+If `install` says the package is for another system, nothing was changed. Use the zip whose name contains your system, such as `windows-amd64`.
+
+### The name `nowsync`
+
+The plain name `nowsync` may already be another program on PATH. The installer looks up that name. If it finds a different file, it prints `For now, nowsync starts` and that file's path. Until you fix PATH, typing `nowsync` runs the other program.
+
+Check which file the name starts:
+
+```text
+Linux and macOS    command -v nowsync
+                   nowsync version
+Windows            where.exe nowsync
+                   nowsync version
+```
+
+`where.exe` lists every match. The first one is the one that runs. `nowsync version` prints the version of that file. A program from this tree says `nowsync dev (protocol 1.1)` or `nowsync 0.2.0` with a protocol version. `nowsync doctor` also says when the running service and the program you just typed are different versions, and tells you to check which one is first on PATH.
+
+Put the NowSync program folder at the front of PATH, or call the program by its full path. In Neovim and VS Code you can set that full path and ignore PATH.
+
+### Build from this tree instead
+
+```sh
+go build -o nowsync ./cmd/nowsync
+(cd clients/browser && npm ci && npm run build)
+```
+
+Run `./nowsync` from the repository, or put that file on PATH. A source build has no version number: `nowsync version` says `dev`. Point the browser at this copy, not at an older installed copy:
+
+```sh
+./nowsync host install --browser chrome --extension-id fkkjlbnipecgbggiglbjmjhidjjemmgp
+```
+
+`nowsync install` is the other choice. It copies the program you run into the program folder and registers that copy.
+
+`nowsync doctor` says what is missing and the next step.
+
+## Load the extension
+
+If the zip has an `extension` folder, move it somewhere it can stay. If you built from source, the folder is `clients/browser/dist`.
+
+Open the browser's extensions page, turn on developer mode, and load that folder as an unpacked extension. This development build has the id `fkkjlbnipecgbggiglbjmjhidjjemmgp`. If the page shows another id, register that id:
+
+```text
+nowsync host install --browser chrome --extension-id <id from the extensions page>
+```
+
+Use the browser you actually loaded. `nowsync host status --browser all` prints each registration and its path. Then run `nowsync doctor` again.
+
+The popup can copy a host-install command. If the clipboard is blocked, select the command and copy it yourself.
+
+## Connect
+
+Open `https://acmedev.service-now.com` and sign in. Click the NowSync icon, then Connect. The browser asks for access to that origin only. If you decline, the popup says `Site access was declined.` Disconnect is the same button.
+
+The popup then shows the signed-in user, the application scope, the current update set, and `Treat as production` when the instance is read-only. You can connect more than one origin. Each grant is that origin only.
+
+For reads, the service can try another connected browser for the same account and origin if the newest session is unavailable or signed out. It does not switch browsers on a timeout or instance error, or retry a push through another browser.
+
+A personal developer instance whose host is `dev` and at least five digits, such as `dev12345.service-now.com`, is never treated as production. For every other host, the property `glide.installation.production` wins when its value is `true` or `false`. If that value is missing, a name that ends in `dev`, `uat` or `sandbox`, or that is or ends in `-test`, `tst`, `qa`, `sit`, `stage`, `staging`, `train`, `training` or `demo`, with optional digits, is not treated as production. Any other host is, including when the property cannot be read.
+
+## Open a first script
+
+Open the form of a saved Script Include, business rule, client script, UI script or widget. In the popup, choose Open in editor. For a widget, choose `script`, `template` or `css` first. The shortcut Alt+Shift+O is the one the extension suggests. It opens the `script` field.
+
+From a terminal, a Script Include is:
+
+```text
+nowsync open https://acmedev.service-now.com <sys_id>
+```
+
+The sys_id is the 32-character id of the saved record. Copy it from the popup if you need it. For another table or field:
+
+```text
+nowsync open https://acmedev.service-now.com <sys_id> --table sp_widget --field css
+```
+
+The command prints the file path. It also says whether an editor opened it, is starting, is not configured, or did not answer. With no default editor it says to choose one:
+
+```text
+nowsync config set default-editor neovim
+```
+
+`vscode` works the same way. `ask` is the default and does not start an editor. `none` only writes the file. The popup has the same editor choice.
+
+To start an editor from NowSync, set the program and its arguments. `{file}` becomes the file path. Arguments are passed as they are. There is no shell, so quotes, `$` and `~` are not special. The program is looked up once and stored as an absolute path.
+
+```text
+nowsync config set editor.neovim <terminal> -e nvim {file}
+nowsync config set editor.vscode /usr/bin/code {file}
+```
+
+On Windows, use `Code.exe`, not `code.cmd`. Batch files are refused. A browser can name an editor. It cannot name a command.
+
+An editor that is already connected is used first. Otherwise NowSync starts the configured program.
+
+`nowsync config list` prints every setting and the path of the settings file. `nowsync config set <key>` with no value returns that setting to its default. The keys are `default-editor`, `editor.neovim`, `editor.vscode` and `workspace`.
+
+## Edit
+
+Change the file in your editor and save it. Saving does not push.
+
+`nowsync refresh <file>` reads the record again. If the file has local edits, or an editor has unsaved text, the file is left as it is and the command exits with 1. It tells you when the server version is also newer.
+
+If you restore the pre-push text after sending a change, refresh treats the restoration as a local edit rather than replacing it with the pushed text.
+
+`nowsync pull https://acmedev.service-now.com x_acme_app` reads every supported field of one scope. The scope is its technical name, or `global`. There is no way to pull every scope at once. A pull never pushes. At most four fields are read at a time. The command exits with 0 only when every supported field was opened and every supported table was listed. Ctrl+C starts no new reads. A second Ctrl+C leaves at once.
+
+## Diff
+
+`nowsync diff <file>` compares the current instance text with the file. It only reads. Equal texts print nothing and exit with 0. Different texts print a diff and exit with 1. Lines with `-` are the other version. Lines with `+` are the file.
+
+On a terminal, characters that can hide or reorder text are printed as codes, such as `<U+001B>`. A byte that is not UTF-8 is printed as `<0xNN>`. Tabs and line endings stay. A carriage return that is part of a Windows line ending is shown only when the texts also have other line endings. A carriage return on its own is always shown as a code. If you redirect the command, the bytes are unchanged, and the output is a patch.
+
+```text
+nowsync diff <file> --history <id>
+nowsync diff <file> --with https://acmedevtest.service-now.com
+```
+
+`--history` uses a saved copy from `nowsync history <file>` and does not need a browser. `--with` needs the full origin and a browser connected to that instance. It looks up the same table, sys_id and field. It does not search by name. The two flags cannot be combined.
+
+In Neovim, `:NowSyncLocal diff` shows the base, the file and the instance. In VS Code, Compare with instance shows the saved file beside the instance text.
+
+## Push
+
+Push stays off until you enable it for that instance. The origin must be `https://<name>.service-now.com`. Other hosts can be opened. They cannot be enabled.
+
+```text
+nowsync push enable https://acmedev.service-now.com
+```
+
+Read the question. It says that an overlapping change between the last read and the update can be overwritten, and that the revision check can only detect that afterwards. Production stays read-only. Answer `y` to turn it on. Any other answer leaves it off. `nowsync push disable https://acmedev.service-now.com` turns it off again. In a script, add `--yes` to the enable command. Without a terminal, enable and push refuse to continue unless you passed `--yes`.
+
+Use an in-progress update set. NowSync blocks a set marked as default even if renamed, and any set named `Default` (ignoring case and surrounding spaces). It checks at review and again before sending. A missing or unreadable `is_default` flag blocks approval (`default_set_unknown`); the old `defaultSet` setting cannot override this. The application scope must match the record and the signed-in user must match the one who opened the file. Changing scope or update set invalidates the approval, not the connection. Start a fresh review.
+
+Then:
+
+```text
+nowsync push <file>
+```
+
+1. Save the file first. Unsaved text is not pushed.
+2. Read the review. It shows the instance, record, user, scope, update set, revision, whether the instance is production, and a diff of the server text and the file. Hidden characters are shown as the codes above, including when you redirect the review. That diff is for reading. It is not a patch.
+3. If the review lists a problem, nothing is sent. Fix that problem and start again.
+4. Answer `y` to send the reviewed field once. Any other answer cancels the push. Nothing is sent.
+
+The review expires after five minutes. The update is not sent again, including when the page goes away after the request. A failure after the request is unknown, not a clean refusal.
+
+The command prints a job id, a state, and two lines, `Value` and `Capture`. Exit code 0 means the state is `verified`. Exit code 9 means you did not answer `y`, or the job that came back is not `verified`. It is not the code for every failure. If the review cannot be printed, the command exits with 1 and does not send. If the stage, the review, or the commit fails, the exit code is 1, 4, 5, 6, 7 or 8, or 9 when the service refused the request.
+
+| State | Meaning |
+|---|---|
+| verified | The instance has the text you sent, the revision moved by one, and the update set has an entry attributable to this push. Value is `matched` and capture is `proven`. |
+| saved | The instance has the text. The update-set entry was not proven. Check the update set yourself. This is not verified. |
+| unknown | Delivery or verification is uncertain. Check the job instead of repeating the push. |
+| rejected | `not_sent` means the update never went out. Fix the reported cause before pushing again. `not_saved` means the check found the record unchanged. |
+| abandoned | You stopped checking an uncertain push. It might still arrive. |
+| held | Nothing was sent. The problem names the reason. |
+| conflict | The text on the instance is another one. Nothing may have been sent, or the text was sent and the instance now has different text. The value line says which. |
+
+`nowsync job reconcile <id>` checks the instance without resending. Use it for an unknown job or an interrupted send or verification. Matching text can be confirmed immediately. If an unacknowledged push left the record unchanged, check again at least 120 seconds after dispatch: only then can an unchanged record give `rejected` with `not_saved`. An unreadable record or a revision older than the one the instance confirmed still leaves the result unknown, even after that wait.
+
+`nowsync jobs` lists jobs. `nowsync history <file>` lists text that was replaced. The newest 50 entries of a file are kept. Entries older than 90 days are removed. `nowsync history <file> --show <id>` prints one saved text. On a terminal, hidden characters are shown as the codes above. If you redirect it, the bytes are exact.
+
+`nowsync conflict <file> --keep local` keeps your file and bases it on the current instance revision, so you can push it. `--keep remote` replaces the file with the instance text and keeps your text in history. The diff it shows first uses the same codes as a push review, including when you redirect it.
+
+### Recover or remove job text
+
+`nowsync job export <id> <new-file>` saves the proposed text without changing the job, even during review or while the outcome is unknown. It works in any state that still has text. `no_text` means the snapshot is gone.
+
+`nowsync job cancel <id>` ends an unsent review. If the workspace file contains the exact proposed text, the job becomes discarded. Otherwise it stays held so you can export it. A history entry is not enough because it expires.
+
+If reconciliation cannot settle the result, `nowsync job abandon <id>` asks for confirmation (`--yes` skips the prompt). It releases the record for a new review and keeps the job text. **It does not cancel or undo the update.** The change may already be on the instance or arrive later. Check the record before pushing again; a new push reads it first.
+
+To save a copy and then discard a held, conflict, rejected or abandoned job:
+
+```text
+nowsync job discard <id> --export <new-file>
+```
+
+Both export forms require a new file. If the export fails, the job is not discarded. Omit `--export <new-file>` only if you no longer need the proposed text. Discard leaves the previous text until cleanup.
+
+The 64 MiB queue limit counts the proposed and previous texts of all jobs except verified, saved and discarded ones. Held, conflict, rejected and abandoned jobs count until discarded. At startup, the service removes verified, saved and discarded jobs last updated more than 30 days ago. It keeps the highest job id to prevent reuse, but clears both texts if that row qualifies for cleanup. No other state expires by age.
+
+## Neovim
+
+Needs Neovim 0.10 or newer and the `nowsync` program. Add `clients/neovim` to the runtime path. One way, from this tree:
+
+```lua
+vim.opt.runtimepath:prepend("/path/to/NowSync/clients/neovim")
+```
+
+For help tags: `:helptags /path/to/NowSync/clients/neovim/doc`, then `:help nowsync-client`.
+
+A UI starts one `nowsync connect` child. To point at a full path, or to start it yourself:
+
+```lua
+require("nowsync_client").setup({
+  cmd = { "/path/to/nowsync" },
+  autostart = false,
+})
+```
+
+Then `:NowSyncLocal start`. `:checkhealth nowsync_client` shows the program, the connection and the protocol version.
+
+| Command | What it does |
+|---|---|
+| `:NowSyncLocal explorer` | Browse local files by instance, scope and table |
+| `:NowSyncLocal open <path>` | Open a workspace file |
+| `:NowSyncLocal pull <origin> <scope>` | Read that scope into the workspace |
+| `:NowSyncLocal info` | Show the record and base revision of this file |
+| `:NowSyncLocal status` | Connection, workspace and this file |
+| `:NowSyncLocal refresh` | Read again, and keep local and unsaved edits |
+| `:NowSyncLocal diff` | Compare base, the file and the instance |
+| `:NowSyncLocal push` | Review the saved text, then send it once |
+| `:NowSyncLocal conflict` | Keep local or remote |
+| `:NowSyncLocal history` | View a saved version, read-only |
+| `:NowSyncLocal queue` | List jobs. Enter checks an unknown job. That only reads |
+| `:NowSyncLocal report` | List the current update set |
+| `:NowSyncLocal stop` | Stop this editor's child |
+| `:NowSyncLocal start` | Connect or retry now |
+
+`:w` never pushes. In the explorer, Enter opens a file or a folder. `d` compares, `r` refreshes one field, `R` rescans. Close the explorer with `:close`.
+
+On push, read the review and press Enter in the upper window. Choose yes. Any other answer cancels, and so does closing a review window or leaving Neovim. The words it uses for the result are the same states as the table above: verified, saved on the instance with capture not proven, rejected, held, conflict, and unknown. For unknown, do not push again until `:NowSyncLocal queue` shows a result. A check while the record is unchanged stays unknown until 120 seconds after the send.
+
+There is no default key map. Each command has a `<Plug>(NowSyncLocal-<command>)` mapping.
+
+## VS Code
+
+Needs VS Code 1.150 or newer. Build `clients/vscode` with `npm ci && npm run package` and install the `.vsix`, or run the extension from this checkout.
+
+Set NowSync: Binary (`nowsync.binary`) to the program, for this computer. A workspace setting cannot choose it. If a workspace tries, the extension ignores it and says so. In an untrusted workspace the extension stays off.
+
+Open a file from the browser. The status bar shows the connection, the instance, when the file differs from what was opened, and a production warning. The NowSync sidebar has Files and Job queue. Files are the ones already opened, by instance, scope, table and file. The queue lists pushes, newest first. An unknown job has Check the result. That only reads.
+
+| Command | What it does |
+|---|---|
+| NowSync: Refresh from instance | Read again, and keep local text |
+| NowSync: Compare with instance | Show the saved file beside the instance |
+| NowSync: Push saved file… | Review, then send the saved text once |
+| NowSync: Resolve conflict… | Keep your text or the instance text |
+| NowSync: Show saved versions | Open an earlier local copy, read-only |
+| NowSync: List current update set | Records in the current update set of this file's instance |
+| NowSync: Show record | Instance, record, field and revision |
+| NowSync: Reconnect | Start the connection again. It does not repeat a push |
+| NowSync: Open workspace folder | Open the NowSync folder |
+
+On push, save first. The diff opens with the instance, record, user, scope, update set and revision. Choose Push to …. Escape or Cancel sends nothing. The review ends if the connection changes, and it expires after five minutes. The result uses the same states: Verified, Saved with capture not proven, Rejected, Held, Conflict, and Unknown. On Unknown, do not push again. Check that job in the queue. A check while the record is unchanged stays unknown until 120 seconds after the send.
+
+Keep my text leaves the file and bases it on the new revision. Keep the instance text replaces the file and moves your text to history. No choice changes nothing.
+
+Saving never pushes. Save As drops the record identity, because the new path is not the projected file. One `nowsync connect` process runs per window. Use the `nowsync job` commands above to export, cancel, abandon or discard jobs.
+
+## Update
+
+Stop the editors or leave them running. Unpack the newer zip and run its `nowsync install`. It stops the service, replaces the program, and keeps the previous one. The new program must start and report its own version. If it does not, the previous program is put back. `install.json` in the program folder records both.
+
+Replace the extension folder with the new one and reload the extension in the browser. Reload the VS Code extension the same way. An older browser extension may still connect but cannot supply the default-set flag required for pushes.
+
+On Linux and macOS the program file is replaced in one step. Windows cannot replace a program that is running, so the old file is moved aside as `nowsync-old-*.exe` and deleted by the next update. If the computer stops between those two steps, run `nowsync install --repair` from a copy you trust.
+
+A newer program can upgrade the database. The copies made before an upgrade sit next to the database, named `queue.db.backup-*`. They contain script text.
+
+This build upgrades the queue to schema version 5. Programs that only understand earlier schemas cannot open it. `nowsync install --rollback` swaps programs, not databases.
+
+## Go back
+
+```text
+nowsync install --rollback
+```
+
+This swaps the installed program with the previous one, if available. It neither restores a queue backup nor undoes a push. If the old program cannot open the queue, swap back or reinstall the compatible build and run `nowsync doctor`. Do not replace the live queue with an older backup: it lacks later jobs and edits.
+
+`nowsync install --repair` replaces a missing or changed program with the one you are running, and corrects the browser registrations. An unchanged program stays, whatever its version. If the program you are running is the damaged copy, repair refuses it. Run repair from a copy you downloaded.
+
+`nowsync stop` stops the service so a replacement can take its place. The next command starts it again. `nowsync status` shows whether it is running, the socket or pipe, and the database. It does not start the service unless you pass `--start`.
+
+## Uninstall
+
+```text
+nowsync uninstall
+```
+
+This removes the program, the previous one, and the registrations that start them. It keeps the workspace, the queue, history and settings, and it prints where they are. Remove the extension in the browser yourself. Remove the VS Code extension yourself.
+
+It leaves registrations that belong to another program, other copies of nowsync, and a program file that was changed after it was installed. It refuses, with exit code 9, while a push is in progress or its outcome is unknown. Check that job with `nowsync job reconcile <id>` first. `--force` skips this check and still does not delete a job.
+
+On Windows a program that is still running, including the one doing the uninstall, is moved to the temporary folder. The command prints that path so you can delete it later.
+
+## Where files are kept
+
+`nowsync status` prints the socket or pipe and the database for the user you are now. `nowsync doctor` prints the workspace and the settings file.
+
+| What | Linux | macOS | Windows |
+|---|---|---|---|
+| Program | `~/.local/share/nowsync` or `$XDG_DATA_HOME/nowsync` | `~/Library/Application Support/NowSync/program` | `%LocalAppData%\Programs\NowSync` |
+| Settings | `~/.config/nowsync/config.json` or `$XDG_CONFIG_HOME/nowsync/config.json` | `~/Library/Application Support/NowSync/config.json` | `%AppData%\NowSync\config.json` |
+| Queue and history | `~/.local/state/nowsync/queue.db` or `$XDG_STATE_HOME/nowsync/queue.db` | `~/Library/Application Support/NowSync/queue.db` | `%LocalAppData%\NowSync\queue.db` |
+| Connection | `/run/user/<uid>/nowsync.sock`, or `/tmp/nowsync-<uid>/nowsync.sock` | `nowsync.sock` next to the queue | a private pipe `\\.\pipe\NowSync-` and a hash |
+| Scripts | `~/NowSync` unless `workspace` is set | `~/NowSync` unless `workspace` is set | `%USERPROFILE%\NowSync` unless `workspace` is set |
+
+The browser registration is `com.nowsync.host`. On Linux it is under `~/.config` in the browser's own folder (`google-chrome`, `BraveSoftware/Brave-Browser`, `chromium`, or `microsoft-edge`), then `NativeMessagingHosts`. On macOS it is under `~/Library/Application Support` in `Google/Chrome`, `BraveSoftware/Brave-Browser`, `Chromium`, or `Microsoft Edge`. On Windows it is a per-user registry key, and the manifest file is under `%LocalAppData%\NowSync\browsers`. `nowsync host status --browser all` prints the path it is using.
+
+On Linux and macOS the socket folder must be yours and mode `0700`. The queue folder has the same rule, except on Windows. Doctor tells you when a folder is open to others.
+
+The queue stores field copies separately from jobs, including the last dispatched text when needed to recognize a restored edit. Discarding a job does not remove those copies, history or exports. Text removed from the queue is overwritten in the database. If something else is reading the queue, the next change finishes that overwrite. The queue is rebuilt once so unused space does not keep removed text. Later starts do not rebuild it. It keeps the two newest `queue.db.backup-*` files and deletes older ones after the database checks clean. Those backups are left as they are. They contain script text. `nowsync status` lists them and warns you to keep them private.
+
+`NOWSYNC_ROOT` replaces all of these with one private absolute folder: `config.json`, `queue.db`, `workspace/`, `program/`, `browsers/`, and the socket `nowsync.sock`. Real browsers do not see a host registration under that folder. On Linux the socket path must be at most 107 bytes. The error names the limit on other systems. Keep the path short. On Linux and macOS the folder must be yours and mode `0700`, or the program answers `permission refused`. Windows does not check that mode.
+
+`nowsync help` lists every command. `nowsync <command> --json` prints the result as JSON. `push`, `history`, `conflict`, `daemon`, `connect` and `native-host` do not take `--json`.
