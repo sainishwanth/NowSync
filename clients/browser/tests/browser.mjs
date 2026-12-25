@@ -159,7 +159,7 @@ try {
  await open(/Access denied/);
  remote.denied.clear();
  remote.hidden.add('sys_script_include.script');
- await open(/hid the script/);
+ await open(/hid this field/);
  remote.hidden.clear();
  const doctor=()=>JSON.parse(cli('doctor','--json').stdout);
  const pid=doctor().service.pid;

@@ -47,9 +47,16 @@ jobs:
       - name: Test with the race detector
         if: runner.os == 'Linux'
         run: go test -race ./...
-      - name: Unsigned package
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: clients/browser/package-lock.json
+      - name: Unsigned package with the extension
         shell: bash
-        run: go run ./packaging && ls -l nowsync-*.zip
+        run: |
+          (cd clients/browser && npm ci && npm run build)
+          go run ./packaging && ls -l nowsync-*.zip
 
   browser:
     name: Browser extension (${{ matrix.os }})
@@ -71,6 +78,30 @@ jobs:
           cache-dependency-path: clients/browser/package-lock.json
       - run: npm ci
       - run: npm test
+
+  browser-e2e:
+    name: Extension in Chrome
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: clients/browser
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: clients/browser/package-lock.json
+      # The test builds nowsync without network access.
+      - run: go mod download
+      - run: npm ci
+      - run: npm run e2e
+        env:
+          BROWSER_PATH: /usr/bin/google-chrome-stable
 
   vscode:
     name: VS Code client (${{ matrix.os }})
