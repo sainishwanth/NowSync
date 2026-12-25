@@ -2,16 +2,49 @@ import * as vscode from 'vscode';
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
 import { StringDecoder } from 'string_decoder';
 import { editorHandlers, greet, type OpenRequest } from './client';
+import { offerResolve, resolveActive } from './conflict';
+import type { Difference, Resolved } from './contract';
 import { binaryPath, reloadPath, sameFile, statusText, workspaceOverrode } from './decisions';
+import { plain } from './messages';
+import { push, reconcile } from './push';
+import { history, report } from './reading';
 import { Peer } from './rpc';
+import { activeFile, fail, say, wait, type Session } from './session';
+import { FilesTree, JobsTree, type JobNode } from './trees';
+import { Versions } from './versions';
 
 const tracked = new Map<string, OpenRequest>();
-let peer: Peer | undefined;
+const versions = new Versions();
+// The peer exists from the start of the process, the link only after the greeting.
+let current: Peer | undefined;
+let link: { peer: Peer; enabled: Set<string> } | undefined;
 let child: ChildProcessWithoutNullStreams | undefined;
 let root = '';
-let connected = false;
 let generation = 0;
 const bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
+
+const session: Session = {
+  async ask<T>(method: string, params: unknown, ms: number) {
+    if (!link) throw Object.assign(new Error('disconnected'), { outcome: 'disconnected' });
+    if (!link.enabled.has(method)) throw Object.assign(new Error('unsupported'), { outcome: 'unsupported' });
+    return await link.peer.request(method, params, ms) as T;
+  },
+  connection: () => link,
+  record,
+  async settle(path) {
+    const known = record(path);
+    if (known) {
+      const now = await session.ask<Resolved>('workspace.resolve', { path }, wait.quick);
+      known.revision = now.revision;
+      known.localChanges = now.state !== 'synced';
+    }
+    paint();
+  },
+  reload,
+  versions,
+};
+const files = new FilesTree(() => link ? root : '');
+const jobs = new JobsTree(session);
 
 export function activate(context: vscode.ExtensionContext) {
   if (!vscode.workspace.isTrusted) {
@@ -20,29 +53,42 @@ export function activate(context: vscode.ExtensionContext) {
   }
   bar.show();
   paint();
-  context.subscriptions.push(bar);
-  context.subscriptions.push(vscode.commands.registerCommand('nowsync.refresh', () => refresh().catch(show)));
-  context.subscriptions.push(vscode.commands.registerCommand('nowsync.compare', () => compare().catch(show)));
-  context.subscriptions.push(vscode.commands.registerCommand('nowsync.info', () => info().catch(show)));
-  context.subscriptions.push(vscode.commands.registerCommand('nowsync.reconnect', () => start().catch(show)));
-  context.subscriptions.push(vscode.commands.registerCommand('nowsync.workspace', () => {
-    if (root) void vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(root), { forceNewWindow: false });
-  }));
+  const command = (name: string, run: (node?: JobNode) => unknown) =>
+    context.subscriptions.push(vscode.commands.registerCommand('nowsync.' + name, async node => { try { await run(node); } catch (e) { fail(e); } }));
+  context.subscriptions.push(bar, ...versions.register(),
+    vscode.window.registerTreeDataProvider('nowsync.files', files), vscode.window.registerTreeDataProvider('nowsync.jobs', jobs));
+  command('refresh', refresh);
+  command('compare', compare);
+  command('push', () => push(session));
+  command('conflict', () => resolveActive(session));
+  command('history', () => history(session));
+  command('report', () => report(session));
+  command('reconcile', node => reconcile(session, node && 'job' in node ? node.job : undefined));
+  command('refreshViews', () => { files.refresh(); jobs.refresh(); });
+  command('info', info);
+  command('reconnect', start);
+  command('workspace', () => root && vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(root), { forceNewWindow: false }));
   context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(() => paint()));
   context.subscriptions.push(vscode.workspace.onDidChangeTextDocument(event => {
-    if ([...tracked.values()].some(item => sameFile(item.path, event.document.uri.fsPath))) paint();
+    if (record(event.document.uri.fsPath)) paint();
   }));
+  // Saving, Save All and autosave all end here. They only change what the status bar says.
   context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(doc => {
-    const record = [...tracked.values()].find(item => sameFile(item.path, doc.uri.fsPath));
-    if (record) record.localChanges = true;
+    const saved = record(doc.uri.fsPath);
+    if (saved) saved.localChanges = true;
     paint();
   }));
-  void start().catch(show);
+  void start().catch(fail);
 }
 
 export function deactivate() {
-  peer?.close();
+  generation++;
+  current?.close();
   child?.kill();
+}
+
+function record(path: string): OpenRequest | undefined {
+  return [...tracked.values()].find(item => sameFile(item.path, path));
 }
 
 function setting() {
@@ -53,86 +99,102 @@ function setting() {
   return binaryPath(inspected);
 }
 
-function mark(on: boolean) {
-  connected = on;
-  void vscode.commands.executeCommand('setContext', 'nowsync.connected', on);
+function connected(next: typeof link) {
+  link = next;
+  void vscode.commands.executeCommand('setContext', 'nowsync.connected', next != null);
+  paint();
+  files.refresh();
+  jobs.refresh();
 }
 
 async function start() {
   const mine = ++generation;
-  peer?.close();
+  current?.close();
   child?.kill();
-  mark(false);
-  paint();
+  connected(undefined);
   const program = setting();
   let proc: ChildProcessWithoutNullStreams;
   try {
     proc = spawn(program, ['connect'], { shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-  } catch (e) {
-    return missing(program, e);
+  } catch {
+    return missing(program);
   }
   child = proc;
   let stderr = '';
+  let started = true;
   const decode = new StringDecoder('utf8');
-  proc.stderr.on('data', (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-400); });
-  proc.on('error', e => { if (mine === generation) void missing(program, e); });
-  proc.on('exit', () => {
-    if (mine !== generation) return;
-    mark(false);
-    peer?.close();
-    paint();
-  });
-  const link = new Peer(line => proc.stdin.write(line), editorHandlers({
+  const peer = new Peer(line => proc.stdin.write(line), editorHandlers({
     open: request => open(request),
     state: path => {
       const doc = vscode.workspace.textDocuments.find(item => sameFile(item.uri.fsPath, path));
       return { open: doc != null, unsaved: doc?.isDirty === true };
     },
+    // The list is read again, so a missed or repeated event does no harm.
+    jobChanged: () => jobs.refresh(),
   }));
-  proc.stdout.on('data', (chunk: Buffer) => link.feed(decode.write(chunk)));
-  peer = link;
+  current = peer;
+  // An 'error' event without a listener would stop the whole extension host.
+  proc.stdin.on('error', () => {});
+  proc.stderr.on('data', (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-400); });
+  proc.stdout.on('data', (chunk: Buffer) => peer.feed(decode.write(chunk)));
+  proc.on('error', () => {
+    started = false;
+    peer.close();
+    if (mine === generation) missing(program);
+  });
+  proc.on('exit', () => {
+    peer.close();
+    if (mine === generation) connected(undefined);
+  });
   const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-  const hello = await greet(link, folder);
+  let hello;
+  try {
+    hello = await greet(peer, folder);
+  } catch (error) {
+    peer.close();
+    proc.kill();
+    // A newer start, or the program that could not run, has its own message.
+    if (mine !== generation || !started) return;
+    throw error;
+  }
   if (mine !== generation) return;
   root = hello.root;
-  mark(true);
-  paint();
+  connected({ peer, enabled: hello.enabled });
   if (stderr.trim()) void vscode.window.showWarningMessage('NowSync: ' + stderr.trim().split('\n').pop());
 }
 
-function missing(program: string, error: unknown) {
-  mark(false);
-  paint();
+function missing(program: string) {
+  connected(undefined);
   void vscode.window.showErrorMessage(`NowSync cannot start ${program}.`, 'Open settings').then(choice => {
     if (choice) void vscode.commands.executeCommand('workbench.action.openSettings', 'nowsync.binary');
   });
-  return Promise.reject(error);
 }
 
 async function open(request: OpenRequest): Promise<{ opened: boolean }> {
-  const uri = vscode.Uri.file(request.path);
-  const existing = vscode.workspace.textDocuments.find(doc => sameFile(doc.uri.fsPath, request.path));
-  if (existing) await vscode.window.showTextDocument(existing, { preview: false });
-  else {
-    const doc = await vscode.workspace.openTextDocument(uri);
-    await vscode.window.showTextDocument(doc, { preview: false });
-  }
+  const existing = vscode.workspace.textDocuments.find(doc => doc.uri.scheme === 'file' && sameFile(doc.uri.fsPath, request.path));
+  const doc = existing ?? await vscode.workspace.openTextDocument(vscode.Uri.file(request.path));
+  await vscode.window.showTextDocument(doc, { preview: false });
   tracked.set(request.path, request);
   paint();
+  files.refresh();
   return { opened: true };
 }
 
 async function refresh() {
-  const doc = vscode.window.activeTextEditor?.document;
-  if (!doc || !peer) return;
-  const result = await peer.request('field.refresh', { path: doc.uri.fsPath }, 20000) as { state: string; revision?: string };
-  const record = [...tracked.values()].find(item => sameFile(item.path, doc.uri.fsPath));
-  if (record && result.revision) record.revision = result.revision;
-  if (record) record.localChanges = result.state === 'local_changes';
-  const path = reloadPath(doc.uri.fsPath, doc.isDirty, result.state);
-  if (path) await reload(doc);
-  else if (doc.isDirty) void vscode.window.showWarningMessage('NowSync kept your unsaved changes.');
+  const doc = activeFile();
+  if (!doc) return;
+  const result = await session.ask<{ state: string; revision: string; remoteChanged: boolean }>('field.refresh', { path: doc.uri.fsPath }, wait.read);
+  const known = record(doc.uri.fsPath);
+  if (known) {
+    known.revision = result.revision;
+    known.localChanges = result.state === 'local_changes';
+  }
+  if (reloadPath(doc.uri.fsPath, doc.isDirty, result.state)) await reload(doc);
   paint();
+  if (doc.isDirty) void say({ level: 'warning', text: 'NowSync kept your unsaved changes.' });
+  else if (result.state === 'local_changes' && result.remoteChanged) {
+    offerResolve(session, { level: 'warning', text: 'NowSync kept your text. The instance has a newer version.' }, doc);
+  }
 }
 
 async function reload(doc: vscode.TextDocument) {
@@ -146,28 +208,22 @@ async function reload(doc: vscode.TextDocument) {
 }
 
 async function compare() {
-  const doc = vscode.window.activeTextEditor?.document;
-  if (!doc || !peer) return;
-  const result = await peer.request('field.diff', { path: doc.uri.fsPath }, 20000) as { local: string; remote: string };
-  const local = await vscode.workspace.openTextDocument({ content: result.local });
-  const remote = await vscode.workspace.openTextDocument({ content: result.remote });
-  await vscode.commands.executeCommand('vscode.diff', local.uri, remote.uri, 'This file ↔ instance');
+  const doc = activeFile();
+  if (!doc) return;
+  const path = doc.uri.fsPath;
+  const result = await session.ask<Difference>('field.diff', { path }, wait.read);
+  await versions.diff(path, 'saved file ↔ instance', result.local, result.remote);
 }
 
 async function info() {
-  const doc = vscode.window.activeTextEditor?.document;
-  if (!doc || !peer) return;
-  const result = await peer.request('workspace.resolve', { path: doc.uri.fsPath }, 5000) as { origin: string; name: string; table: string; field: string; revision: string };
-  void vscode.window.showInformationMessage(`${result.origin}  ${result.name}  ${result.table}.${result.field}  revision ${result.revision}`);
+  const doc = activeFile();
+  if (!doc) return;
+  const result = await session.ask<Resolved>('workspace.resolve', { path: doc.uri.fsPath }, wait.quick);
+  void say({ level: 'info', text: plain(`${result.origin}  ${result.name}  ${result.table}.${result.field}  revision ${result.revision}`) });
 }
 
 function paint() {
   const doc = vscode.window.activeTextEditor?.document;
-  const record = doc && [...tracked.values()].find(item => sameFile(item.path, doc.uri.fsPath));
-  bar.text = statusText({ connected, production: record?.production === true, dirty: !!record && (doc.isDirty || record.localChanges), origin: record?.origin });
-}
-
-function show(error: unknown) {
-  const outcome = error && typeof error === 'object' && 'outcome' in error ? String((error as { outcome: string }).outcome) : 'failed';
-  void vscode.window.showErrorMessage('NowSync: ' + outcome);
+  const known = doc?.uri.scheme === 'file' ? record(doc.uri.fsPath) : undefined;
+  bar.text = statusText({ connected: link != null, production: known?.production === true, dirty: !!known && (doc!.isDirty || known.localChanges), origin: known?.origin });
 }

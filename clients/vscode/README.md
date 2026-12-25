@@ -1,8 +1,10 @@
 # NowSync for VS Code
 
-Opens a script that the local `nowsync` service has projected into a file. Saving writes that file only. It does not push to the instance.
+Opens a script that the local `nowsync` service has projected into a file. Saving writes that file only. Save, Save All and autosave never push: a push is its own command, with a review and a confirmation.
 
 ## Install
+
+Needs VS Code 1.150 or newer.
 
 Build this folder (`npm ci && npm run package`) and install the `.vsix`, or run the extension from this checkout. The program it talks to is the `nowsync` command from the repository root.
 
@@ -10,9 +12,51 @@ Set **NowSync: Binary** (`nowsync.binary`) to that program. The setting is for t
 
 ## Commands
 
-Refresh, Compare with instance, Show record, Reconnect, and Open workspace folder. They appear when the service is connected, except Reconnect, which is always available.
+All commands work on the active file and need a connection, except Reconnect.
+
+| Command | What it does |
+|---|---|
+| Refresh from instance | Reads the record again and updates the file if nothing local would be lost |
+| Compare with instance | Shows the saved file beside the instance text |
+| Push saved file… | Reviews and sends the saved text, see below |
+| Resolve conflict… | Shows base, local and instance text, then keeps the one you choose |
+| Show saved versions | Opens an earlier version of this file from the local history |
+| List current update set | Lists the records in your current update set on the instance of this file |
+| Show record | Names the instance, record, field and revision |
+| Reconnect | Starts the connection again. It never repeats a push |
+| Open workspace folder | Opens the NowSync folder |
+
+Compared texts, saved versions and the list are read-only. They are kept in memory while their tab is open, and closing them never asks to save.
 
 The status bar shows the connection, the instance, when the file differs from what was opened, and a production warning.
+
+## Push
+
+Push is off for an instance until you turn it on with `nowsync push enable <origin>`, which explains its limit: an edit made on the instance at the same moment can still be overwritten. Production is read-only.
+
+1. Save the file. Unsaved text is refused.
+2. Run **NowSync: Push saved file…**. The changes open as a diff, with a list of the instance, record, user, scope, update set and revision.
+3. Choose **Push to …** in that list. Escape or **Cancel** cancels the review, and nothing is sent.
+
+The review ends when the connection changes, and expires after five minutes. The confirmed text is sent once and never repeated.
+
+| Result | Meaning |
+|---|---|
+| Verified | The instance has the text, and the update set has its entry |
+| Saved, capture not proven | The instance has the text. Look for its entry in the update set yourself |
+| Rejected | The instance did not take the text |
+| Held | Nothing was sent. The message says why |
+| Conflict | The record changed on the instance. The message says whether your text was sent |
+| Unknown | The reply was lost. Do not push again: check the job in the queue |
+
+## Conflicts
+
+**Resolve conflict…** opens three diffs: base and your file, base and instance, your file and instance. **Keep my text** leaves the file as it is and bases it on the new revision, ready for a push. **Keep the instance text** replaces the file, and your text moves to its history. Without a choice nothing changes. If the file or the record changed after the comparison, nothing is replaced either.
+
+## Sidebar
+
+- **Files**: the workspace by instance, scope, table and file. A folder is read when you open it.
+- **Job queue**: every push with its instance, user, scope, update set and result, newest first. An unknown job has a **Check the result** button. It only reads the instance. Nothing checks or repeats a job by itself.
 
 ## Limits
 
@@ -20,3 +64,10 @@ The status bar shows the connection, the instance, when the file differs from wh
 - A dirty document is not reloaded.
 - Save As drops the record identity, because the new path is not the projected file.
 - Line-ending settings are left as you set them. If a save changes the bytes because of those settings, the status bar still says the file differs.
+- The status bar knows a file once NowSync has opened it in this window. A file opened from the sidebar can be pushed, compared and resolved, but its status is not shown.
+- Held and conflict jobs are exported or discarded with the `nowsync job` command.
+- The file tree lists what was opened before. Records are opened from the browser extension; the client cannot browse a scope on the instance.
+
+## Tests
+
+`npm test` runs the extension against a small stand-in for the `vscode` module and for the service. Every message is checked against `contracts/v1/schema.json`.
