@@ -61,6 +61,13 @@ const usage = `Usage: nowsync <command> [--json]
   events [--cursor N] Resume events
   config list | get <key> | set <key> [value...]
                      Settings: default-editor, editor.neovim, editor.vscode, workspace
+  install [--browser chrome|brave|chromium|edge|all] [--extension-id ID]
+                     Install or update this program for the current user and register it in the browsers found
+  install --repair [--browser B] [--extension-id ID]
+                     Replace a missing or changed program and correct the registrations
+  install --rollback Go back to the previous program
+  uninstall [--force]
+                     Remove the program and its registrations; keeps workspace, queue, history and settings
   host install|status|remove --browser chrome|brave|chromium|edge|all [--extension-id ID]
                      Register the browser connection for this user
   connect            Connect an editor: one JSON message per line on stdin and stdout
@@ -78,7 +85,7 @@ also: the versions differ (diff), local edits were kept (refresh), a field was n
 6 startup failure or timeout, 7 queue failure, 8 job not found, 9 operation refused.`
 
 type options struct {
-	yes                   bool
+	yes, force            bool
 	name, action          string
 	id                    string // of a job or a history entry
 	with                  string // origin of the instance to compare with
@@ -209,6 +216,22 @@ func parse(args []string) (options, bool) {
 		case "set":
 			return o, len(o.args) >= 1
 		}
+	case "install":
+		o.browser = "all"
+		for _, action := range []string{"repair", "rollback"} {
+			if i := slices.Index(words, "--"+action); i >= 0 && o.action == "" {
+				o.action = action
+				words = slices.Delete(words, i, i+1)
+			}
+		}
+		if o.action == "rollback" {
+			return o, len(words) == 0
+		}
+		words, ok = flags(words, map[string]*string{"--browser": &o.browser, "--extension-id": &o.extensionID})
+		return o, ok && len(words) == 0 && (o.browser == "all" || slices.Contains(nativehost.Browsers, o.browser))
+	case "uninstall":
+		o.force = len(words) == 1 && words[0] == "--force"
+		return o, len(words) == 0 || o.force
 	case "host":
 		words, ok = flags(words, map[string]*string{"--browser": &o.browser, "--extension-id": &o.extensionID})
 		if !ok || len(words) != 1 || !slices.Contains(append([]string{"all"}, nativehost.Browsers...), o.browser) {
@@ -312,6 +335,10 @@ func run(args []string, out, stderr io.Writer) int {
 		}
 	case "config":
 		return a.config()
+	case "install":
+		return a.install()
+	case "uninstall":
+		return a.uninstall()
 	case "host":
 		return a.host()
 	case "doctor":

@@ -6,13 +6,60 @@ One program: the command line, the local service, the browser's native host and 
 ## First steps
 
 ```text
-nowsync host install --browser all --extension-id <ID from the browser's extensions page>
+./nowsync install
 nowsync config set default-editor neovim
 nowsync config set editor.neovim <terminal> -e nvim {file}
 nowsync doctor
 ```
 
-`--browser all` installs for the browsers it finds. Name one browser to install for it anyway.
+## Install, update, repair, remove
+
+Everything here is for the current user and needs no administrator rights.
+
+| Command | What it does |
+| --- | --- |
+| `nowsync install` | Copies the program that you run into the program folder and registers that copy in the browsers it finds |
+| The same, from a newer nowsync | Updates: stops the service, replaces the program and keeps the previous one |
+| `nowsync install --rollback` | Exchanges the program and the previous one. A second time returns to the newer one |
+| `nowsync install --repair` | Replaces a missing or changed program with the one that you run, and corrects the registrations. An unchanged program stays, whatever its version |
+| `nowsync uninstall` | Removes the program, the previous one and the registrations that start them |
+
+| System | Program folder |
+| --- | --- |
+| Linux | `~/.local/share/nowsync` (or below `XDG_DATA_HOME`) |
+| macOS | `~/Library/Application Support/NowSync/program` |
+| Windows | `%LocalAppData%\Programs\NowSync` |
+
+- `install` never edits a shell profile or the Windows PATH. It prints the folder and what to add.
+- `--browser` names one browser, also one that was not found. `--extension-id` is only needed for an extension with another
+  ID than the one in this repository; a registered ID is kept.
+- A registration of another program is reported and never changed. The program is installed then, but the command exits
+  with 1, as it does when it finds no browser.
+- After an update the new program must start and report its own version. If it does not, the program before it is put
+  back. `install.json` in the program folder holds the version and checksum of both programs.
+- On Linux and macOS the program is replaced in one step. Windows does not replace or delete a program that runs, so there
+  it is first moved aside as `nowsync-old-*.exe` and deleted by the next update. If the computer stops between those two
+  moves, run `install --repair`.
+- A newer nowsync can upgrade the database. If the service cannot open it after `--rollback`, run `--rollback` again. The
+  copies made before an upgrade are next to the database, named `queue.db.backup-*`.
+
+`uninstall` keeps the workspace, queue, history and settings and prints where they are. It also leaves registrations of other
+programs and of other copies of nowsync, and a program that was changed after it was installed. It refuses, with exit code
+9, while a push is under way or its outcome is unknown, and when it cannot check that. `--force` skips this check, but
+never deletes a job. On Windows a program that still runs, such as the one that uninstalls, is moved to the temporary
+folder and named, so that you can delete it.
+
+There is no signed installer, no notarization and no store publication of the extension. `go run ./packaging` makes an
+unsigned zip with the program, `INSTALL.txt`, `SHA256SUMS` and, when `clients/browser/dist` was built, the extension.
+
+## Register a browser only
+
+```text
+nowsync host install --browser all --extension-id <ID from the browser's extensions page>
+```
+
+`nowsync install` does this for the installed copy. Use `host install` for a program that you built and want to run from
+where it is. `--browser all` installs for the browsers it finds. Name one browser to install for it anyway.
 A later install without `--extension-id` keeps the extension and points the browser to this copy of nowsync.
 Registrations that belong to another program are reported as `foreign` and never changed.
 
@@ -145,7 +192,7 @@ Held and conflict jobs stay until `nowsync job discard <id>`. Add `--export FILE
 | Code | Meaning |
 | --- | --- |
 | 0 | Success |
-| 1 | Request failed; also: the versions differ (`diff`), local edits were kept (`refresh`), a field was not opened (`pull`), problems found (`doctor`) |
+| 1 | Request failed; also: the versions differ (`diff`), local edits were kept (`refresh`), a field was not opened (`pull`), problems found (`doctor`, `install`), a changed program was left (`uninstall`) |
 | 2 | Wrong usage |
 | 3 | The service is already running (`daemon`) |
 | 4 | Permission refused |
@@ -160,5 +207,5 @@ With `--json`, results go to stdout and errors to stderr, both as JSON.
 ## NOWSYNC_ROOT
 
 A private absolute path that replaces every folder above, for tests and trials: database, socket, `config.json`,
-`workspace/` and `browsers/` (native host manifests, which real browsers then do not see). Keep it short on Linux and
+`workspace/`, `program/` (what `install` puts there) and `browsers/` (native host manifests, which real browsers then do not see). Keep it short on Linux and
 macOS, where socket paths are limited to about 104 bytes.
