@@ -102,7 +102,7 @@ func (a app) diff(ctx context.Context, c *client.Client) int {
 	if e != nil {
 		return a.diffFailed(e)
 	}
-	return a.showDiff(got, diff.Unified("server (revision "+got.RemoteRevision+")", got.Path, got.Remote, got.Local))
+	return a.showDiff(got, "server (revision "+got.RemoteRevision+")", got.Path, got.Remote, got.Local)
 }
 
 func (a app) compare(ctx context.Context, c *client.Client, file string) int {
@@ -125,7 +125,7 @@ func (a app) compare(ctx context.Context, c *client.Client, file string) int {
 		other = "history " + got.History.ID + " (saved " + got.History.SavedAt + ", revision " + got.OtherRevision + ")"
 	}
 	local := got.Path + " (" + got.Origin + ", base revision " + got.Revision + ")"
-	return a.showDiff(got, diff.Unified(other, local, got.Other, got.Local))
+	return a.showDiff(got, other, local, got.Other, got.Local)
 }
 
 // diffFailed keeps exit code 1 for versions that differ.
@@ -136,7 +136,13 @@ func (a app) diffFailed(e error) int {
 	return a.failed(e)
 }
 
-func (a app) showDiff(got any, text string) int {
+func (a app) showDiff(got any, oldName, newName, before, after string) int {
+	// Redirected, the exact bytes are a patch.
+	compare := diff.Unified
+	if terminal(a.out) {
+		compare = diff.Readable
+	}
+	text := compare(oldName, newName, before, after)
 	if a.json {
 		if a.print(got, "") != 0 {
 			return 9
