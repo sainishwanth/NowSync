@@ -5,3 +5,7 @@
 - Release builds show the version and commit in `version`, `doctor` and the installation record.
 - Unsigned packages cover Windows x64, Linux x64 and arm64, and macOS Intel and Apple silicon. The release includes checksums, a browser extension zip and a VS Code package.
 - Installation checks the target system before replacement and warns when switching to an older numbered version.
+- Neovim has a file explorer and can pull a scope.
+- The popup recognises records opened by a query link and has commands to copy a sys_id, link or query and to open the table list.
+- A declined push no longer stays in the queue. Rejected texts can be exported, and only two queue backups are kept.
+- `nowsync doctor --trace FILE` saves a report without names, texts or paths.

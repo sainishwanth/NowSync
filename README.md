@@ -62,7 +62,7 @@ Use `brave`, `chromium` or `edge` instead of `chrome` if that is the browser you
 | `nowsync doctor` | Say what is missing and the next step |
 | `nowsync stop` | Stop the service so an upgrade can replace it |
 
-The same steps work inside an editor. In Neovim use `:NowSyncLocal push`, `conflict`, `history`, `queue` and `report`. In VS Code use the NowSync commands and sidebar. A push shows a review first and is sent once, after you confirm it. Saving a file never pushes.
+The same steps work inside an editor. In Neovim use `:NowSyncLocal push`, `conflict`, `history`, `queue` and `report`. `explorer` in Neovim lists the workspace files, and `pull <origin> <scope>` reads a whole scope. The browser popup can copy a record's sys_id, link or query and open its table list without the service. In VS Code use the NowSync commands and sidebar. A push shows a review first and is sent once, after you confirm it. Saving a file never pushes.
 
 To keep the program outside this folder, run `./nowsync install`. It copies the program into a folder of your own, registers it in the browsers it finds, and prints what to add to your PATH. Run `install` of a newer build to update, `nowsync install --rollback` to go back, and `nowsync uninstall` to remove it. Your files, queue and settings stay.
 
@@ -92,7 +92,7 @@ nvim -l clients/neovim/tests/run.lua
 (cd clients/vscode && npm ci && npm test)
 ```
 
-CI runs all of them on Linux, Windows and macOS. They use a fake instance and do not contact ServiceNow. [QUALIFICATION.md](docs/planning/QUALIFICATION.md) lists what is proven and what still needs a real machine or instance. A save on a real personal developer instance has not been recorded for this tree.
+CI runs all of them on Linux, Windows and macOS. They use a fake instance and do not contact ServiceNow. [QUALIFICATION.md](docs/planning/QUALIFICATION.md) lists what is proven and what still needs a real machine or instance. `npm run test:editor` in `clients/vscode` runs a real VS Code. One Script Include was pushed from the command line to a personal developer instance on 2026-12-25, with the value and the update set entry confirmed. The editors have not been tried on an instance.
 
 `npm run e2e` in `clients/browser` drives the toolbar in a temporary browser profile. Set `BROWSER_PATH` to Chrome, Brave or Chromium. It does not sign in anywhere.
 
@@ -112,5 +112,5 @@ Set `NOWSYNC_ROOT` to a private absolute folder when you want a trial kept apart
 
 ## Not in this tree yet
 
-- Signing, notarisation, or an automatic update. `go run ./packaging` zips an unsigned build for the computer it runs on.
+- Signing, notarisation, or an automatic update. `go run ./packaging` zips an unsigned build for the computer it runs on, or for the systems you name. See [RELEASING.md](docs/RELEASING.md).
 - Fields that are not in the list above, such as the client script of a widget.
