@@ -52,9 +52,13 @@ jobs:
         run: go run ./packaging && ls -l nowsync-*.zip
 
   browser:
-    name: Browser extension
-    runs-on: ubuntu-latest
+    name: Browser extension (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
     defaults:
       run:
         working-directory: clients/browser
@@ -69,9 +73,13 @@ jobs:
       - run: npm test
 
   vscode:
-    name: VS Code client
-    runs-on: ubuntu-latest
+    name: VS Code client (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
     defaults:
       run:
         working-directory: clients/vscode
@@ -84,3 +92,22 @@ jobs:
           cache-dependency-path: clients/vscode/package-lock.json
       - run: npm ci
       - run: npm test
+
+  neovim:
+    name: Neovim client (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: stable
+      - run: nvim -l clients/neovim/tests/run.lua
