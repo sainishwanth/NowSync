@@ -1,6 +1,6 @@
 import {beforeEach,test} from 'node:test';
 import assert from 'node:assert/strict';
-import {capture,identity,read,update} from '../dist/provider.js';
+import {capture,identity,names as list,read,scope,update} from '../dist/provider.js';
 import {Chrome} from './chrome.mjs';
 import {Instance,ids,origin} from './instance.mjs';
 let remote, browser;
@@ -185,6 +185,53 @@ test('update: another update set is refused before anything is sent',async()=>{
   remote.tables.sys_user_preference.find(p=>p.name==='sys_update_set' && p.user===ids.user).value=ids.other;
   await refused(update(change),'update_rejected');
   assert.equal(remote.calls.some(c=>String(c).startsWith('PATCH')),false);
+});
+const scoped=()=>{
+  remote.tables.sys_metadata=[...['sys_script_include','sys_script_include','sys_ui_page',''].map(sys_class_name=>({sys_class_name,sys_scope:ids.scope})),
+    {sys_class_name:'sys_script',sys_scope:'global'}];
+  remote.tables.sys_script_include=[ids.other,ids.record].map(sys_id=>({sys_id,name:'Greeting',sys_class_name:'sys_script_include',sys_scope:ids.scope}));
+};
+const page={origin,table:'sys_script_include',scopeId:ids.scope,offset:0,limit:1000};
+test('scope: the tables of one scope with their number of records',async()=>{
+  scoped();
+  assert.deepEqual(await scope({origin,scope:'x_acme_app'}),{origin,userId:ids.user,access:'present',scope:{id:ids.scope,name:'x_acme_app'},
+    tables:[{table:'sys_script_include',count:2},{table:'sys_ui_page',count:1}]});
+  assert.ok(remote.calls.map(decodeURIComponent).includes('/api/now/stats/sys_metadata?sysparm_query=sys_scope='+ids.scope+'&sysparm_count=true&sysparm_group_by=sys_class_name'));
+  assert.deepEqual((await scope({origin,scope:'global'})).tables,[{table:'sys_script',count:1}]);
+});
+test('scope: missing and denied differ',async()=>{
+  scoped();
+  assert.deepEqual(await scope({origin,scope:'x_acme_typo'}),{origin,userId:ids.user,access:'missing',tables:[]});
+  remote.denied.add('sys_metadata');
+  assert.equal((await scope({origin,scope:'global'})).access,'denied');
+  remote.denied.add('sys_scope');
+  assert.equal((await scope({origin,scope:'x_acme_app'})).access,'denied');
+});
+test('scope: an instance that ignored the condition is not trusted',async()=>{
+  remote.before=path=>path.includes('/sys_scope?')?{status:200,type:'application/json',body:JSON.stringify({result:[{sys_id:ids.other,scope:'x_acme_other'}]})}:undefined;
+  await refused(scope({origin,scope:'x_acme_app'}),'instance_unavailable');
+});
+test('list: one page of names, in a stable order and without the text',async()=>{
+  scoped();
+  assert.deepEqual(await list(page),{origin,table:'sys_script_include',scopeId:ids.scope,offset:0,userId:ids.user,access:'present',
+    records:[{id:ids.record,name:'Greeting'},{id:ids.other,name:'Greeting'}]});
+  assert.deepEqual((await list({...page,offset:1,limit:1})).records,[{id:ids.other,name:'Greeting'}]);
+  assert.ok(!remote.calls.some(c=>/fields=[^&]*script/.test(decodeURIComponent(c).split('?')[1])));
+  remote.denied.add('sys_script_include');
+  assert.equal((await list(page)).access,'denied');
+});
+test('list: a record of another scope or class is not trusted',async()=>{
+  for (const change of [{sys_scope:'global'},{sys_class_name:'sys_script'},{sys_id:'x'}]) {
+    scoped();
+    remote.before=path=>path.includes('/sys_script_include?')?{status:200,type:'application/json',body:JSON.stringify({result:[{...remote.record,...change}]})}:undefined;
+    await refused(list(page),'instance_unavailable');
+  }
+});
+test('scope and list: the user changed meanwhile',async()=>{
+  scoped();
+  remote.before=path=>{if (/sys_metadata|sys_script_include/.test(path)) remote.user={sys_id:remote.user.sys_id===ids.user?ids.other:ids.user,name:'Other'}};
+  await refused(scope({origin,scope:'global'}),'identity_changed');
+  await refused(list(page),'identity_changed');
 });
 test('capture: a refused read is not an empty list',async()=>{
   remote.denied.add('sys_update_xml');

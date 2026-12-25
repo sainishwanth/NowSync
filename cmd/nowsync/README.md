@@ -56,6 +56,36 @@ copied file is not connected to a record.
 
 Local edits are never overwritten. `refresh` keeps them, reports it and exits with 1; `diff` shows both versions.
 
+## Pull a scope
+
+`nowsync pull <origin> <scope>` reads every supported field of one scope into the workspace. The scope is its technical
+name, such as `x_acme_app`, or `global`. There is no way to pull every scope at once.
+
+```text
+$ nowsync pull https://acmedev.service-now.com x_acme_app
+skipped: sys_ui_page: NowSync does not support this table (records: 2)
+opened: sys_script_include Greeting (11111111111111111111111111111111) script: created /home/dev/NowSync/acmedev/x_acme_app/sys_script_include/Greeting.script.js
+kept: sys_script Set greeting (55555555555555555555555555555555) script: the file has local edits /home/dev/NowSync/acmedev/x_acme_app/sys_script/Set greeting.script.js
+failed: sys_ui_script Shared (66666666666666666666666666666666) script: the browser did not answer in time; check the instance in your browser and try again
+Opened 1 of 3 supported fields of x_acme_app on https://acmedev.service-now.com; kept: 1, failed: 1
+```
+
+| Line | Meaning |
+| --- | --- |
+| `opened` | The file holds the server version: `created`, `updated` or `unchanged`. No editor is started |
+| `kept` | Local or unsaved edits were found, so the file was left alone, as with `refresh` |
+| `failed` | Why the field could not be read. For a whole table: why its records could not all be listed |
+| `cancelled` | The pull was interrupted before this field was read |
+| `skipped` | A table that NowSync does not support. Nothing of it is written, and it is not a failure |
+
+- The command exits with 0 only when every listed field was opened and every supported table was listed completely.
+- At most four fields are read at a time.
+- Ctrl+C starts no new reads. The reads already sent are finished and reported, and none is sent again. A second Ctrl+C
+  leaves at once.
+- Instances that look like production can be pulled. A pull never pushes and does not enable push.
+- With `--json` the whole report is one object, printed at the end.
+- A browser must be connected to the instance, with an extension of the same version as nowsync.
+
 ## Compare
 
 | Command | Compares the file with |
@@ -90,7 +120,7 @@ Held and conflict jobs stay until `nowsync job discard <id>`. Add `--export FILE
 | Code | Meaning |
 | --- | --- |
 | 0 | Success |
-| 1 | Request failed; also: the versions differ (`diff`), local edits were kept (`refresh`), problems found (`doctor`) |
+| 1 | Request failed; also: the versions differ (`diff`), local edits were kept (`refresh`), a field was not opened (`pull`), problems found (`doctor`) |
 | 2 | Wrong usage |
 | 3 | The service is already running (`daemon`) |
 | 4 | Permission refused |

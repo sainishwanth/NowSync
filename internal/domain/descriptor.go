@@ -19,6 +19,16 @@ var descriptors = []Descriptor{
 	{Table: "sys_ui_script", Field: "script", Extension: "js", Writable: true},
 }
 
+// Fields names the supported fields of a table, none for an unsupported table.
+func Fields(table string) (fields []string) {
+	for _, d := range descriptors {
+		if d.Table == table {
+			fields = append(fields, d.Field)
+		}
+	}
+	return fields
+}
+
 func Describe(table, field string) (Descriptor, bool) {
 	for _, d := range descriptors {
 		if d.Table == table && d.Field == field {

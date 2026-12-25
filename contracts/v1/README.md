@@ -38,9 +38,9 @@ A client may use only enabled operations. Capability versions are all `1`.
 
 | Kind | Wants |
 |---|---|
-| `browser` | `provider.register`, `provider.read`, `provider.identity`, `provider.update`, `provider.capture`, `field.open` |
+| `browser` | `provider.register`, `provider.read`, `provider.identity`, `provider.update`, `provider.capture`, `provider.scope`, `provider.list`, `field.open` |
 | `neovim`, `vscode` | `editor.register`, `editor.open`, `editor.state`, `field.open`, `field.refresh`, `field.diff`, `workspace.resolve` |
-| `cli` | `field.open`, `field.refresh`, `field.diff`, `field.compare`, `workspace.resolve`, `service.inspect`, `service.stop`, `job.export`, `job.discard` |
+| `cli` | `field.open`, `field.refresh`, `field.diff`, `field.compare`, `scope.list`, `workspace.resolve`, `service.inspect`, `service.stop`, `job.export`, `job.discard` |
 
 `session.hello`, `job.inspect` and `events.resume` are available to every kind. An operation that belongs to another kind is answered with
 `unsupported`. In particular a browser cannot read local files: `field.diff` and `workspace.resolve` are refused.
@@ -56,6 +56,7 @@ A client may use only enabled operations. Capability versions are all `1`.
 | `field.refresh` | editor, cli | Path → file state. Reads the record again and updates the file if nothing local would be lost. |
 | `field.diff` | editor, cli | Path → `base`, `local` and `remote` text. Reads the record; writes nothing. |
 | `field.compare` | cli | Path and exactly one of `historyId` and `origin` → `local` and `other` text with the origin and revision of both. `historyId` reads a saved version without a browser and returns its `history` entry. `origin` reads the same table, record and field there; it never looks for another record. Writes nothing, and does not count as the review for `conflict.resolve`. |
+| `scope.list` | cli | Origin and scope name → `fields` that can be opened, `skipped` tables that are not supported, and `problems`: supported tables whose records could not all be listed. Reads names only; writes nothing. It can take several reads, so allow minutes for a large scope. |
 | `workspace.resolve` | editor, cli | Path → origin, table, record, field and whether the file differs from its base. No network. |
 | `editor.register` | editor | Surface, actions, optional folder open in this editor → `sessionId`, `workspaceRoot`. Lasts as long as the connection. |
 | `service.inspect` | cli | → version, browsers with their instances, editors. |
@@ -70,6 +71,8 @@ A client may use only enabled operations. Capability versions are all `1`.
 |---|---|---|---|
 | `provider.read` | browser | 20 s | Origin, table, record, fields → raw values and evidence |
 | `provider.identity` | browser | 5 s | Origin → the same shape as `provider.register`, read again now |
+| `provider.scope` | browser | 20 s | Origin, scope name → `access`, and when present the scope and the number of records per table, unsupported tables included |
+| `provider.list` | browser | 20 s | Origin, table, scope ID, offset, limit (at most 1000) → `access` and one page of record IDs and names, ordered by ID |
 | `editor.open` | editor | 5 s | File and record → `opened` |
 | `editor.state` | editor | 3 s | Path → `open`, `unsaved` |
 
@@ -92,6 +95,8 @@ See fixtures/messages.json for complete request and reply examples. session.desc
 - `missing`: the record or field does not exist. `hidden`: the API left the field out. `denied`: the API refused access.
   With several requested fields each has its own value. A `present` field needs `revision`, the raw `sys_mod_count`.
 - `updatedOn` is the raw UTC value of `sys_updated_on`. `scope` is the scope of the record, not of the session; its `name` is the technical name such as `x_acme_app`.
+- In `provider.scope`, `access: "missing"` means that no scope has exactly this name. `tables` and `records` are empty unless `access` is `present`.
+- A page of `provider.list` may be short before the end, when the user may not see some records. The service compares the total with the count.
 - `production` is a hint from the instance. Send `true` when in doubt.
 - When a read cannot be done, answer with an error whose `data.outcome` is one of `not_signed_in`, `tab_unavailable`, `instance_unavailable`,
   `identity_changed`, `timeout` or `too_large`. Any other outcome is treated as `instance_unavailable`. Never put response text, tokens or cookies into an error.
@@ -160,6 +165,8 @@ Every error has `error.data.outcome`. `message` repeats it and is not meant for 
 | -32000 | `file_unavailable` | The file or folder cannot be read or written, or is in use |
 | -32000 | `invalid_config` | Run `nowsync config list` |
 | -32000 | `history_not_found` | The file has no saved version with this ID: list them again |
+| -32000 | `scope_not_found` | The instance has no scope with this name, or does not show it: check the name |
+| -32000 | `provider_outdated` | The browser extension does not know this operation: update it |
 | -32000 | `job_active` | Only held and conflict jobs can be exported or discarded |
 
 ## Worked example: open

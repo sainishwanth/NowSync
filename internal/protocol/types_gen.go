@@ -596,6 +596,34 @@ type ProviderIdentityRequest struct {
 	Method  ProviderIdentityMethod `json:"method"`
 	Params  ProviderIdentityParams `json:"params"`
 }
+type ProviderListMethod = string
+type ProviderListParams struct {
+	Limit   Count   `json:"limit"`
+	Offset  Count   `json:"offset"`
+	Origin  Origin  `json:"origin"`
+	ScopeID ScopeID `json:"scopeId"`
+	Table   Table   `json:"table"`
+}
+type ProviderListReply struct {
+	ID      ID                 `json:"id"`
+	JSONRPC RPC                `json:"jsonrpc"`
+	Result  ProviderListResult `json:"result"`
+}
+type ProviderListRequest struct {
+	ID      *ID                `json:"id,omitempty"`
+	JSONRPC RPC                `json:"jsonrpc"`
+	Method  ProviderListMethod `json:"method"`
+	Params  ProviderListParams `json:"params"`
+}
+type ProviderListResult struct {
+	Access  Access       `json:"access"`
+	Offset  Count        `json:"offset"`
+	Origin  Origin       `json:"origin"`
+	Records []RecordName `json:"records"`
+	ScopeID ScopeID      `json:"scopeId"`
+	Table   Table        `json:"table"`
+	UserID  RecordID     `json:"userId"`
+}
 type ProviderReadMethod = string
 type ProviderReadParams struct {
 	Fields   []Field  `json:"fields"`
@@ -640,6 +668,29 @@ type ProviderRegisterRequest struct {
 }
 type ProviderRegisterResult struct {
 	Connection Key `json:"connection"`
+}
+type ProviderScopeMethod = string
+type ProviderScopeParams struct {
+	Origin Origin    `json:"origin"`
+	Scope  ScopeName `json:"scope"`
+}
+type ProviderScopeReply struct {
+	ID      ID                  `json:"id"`
+	JSONRPC RPC                 `json:"jsonrpc"`
+	Result  ProviderScopeResult `json:"result"`
+}
+type ProviderScopeRequest struct {
+	ID      *ID                 `json:"id,omitempty"`
+	JSONRPC RPC                 `json:"jsonrpc"`
+	Method  ProviderScopeMethod `json:"method"`
+	Params  ProviderScopeParams `json:"params"`
+}
+type ProviderScopeResult struct {
+	Access Access       `json:"access"`
+	Origin Origin       `json:"origin"`
+	Scope  *Scope       `json:"scope,omitempty"`
+	Tables []TableCount `json:"tables"`
+	UserID RecordID     `json:"userId"`
 }
 type ProviderUpdateMethod = string
 type ProviderUpdateParams struct {
@@ -697,13 +748,51 @@ type PushStatusResult struct {
 type RPC = string
 type Reason = string
 type RecordID = string
+type RecordName struct {
+	ID   RecordID `json:"id"`
+	Name *Label   `json:"name,omitempty"`
+}
 type Revision = string
 type Route = string
 type Scope struct {
 	ID   ScopeID `json:"id"`
 	Name Label   `json:"name"`
 }
+type ScopeField struct {
+	Field    Field    `json:"field"`
+	Name     *Label   `json:"name,omitempty"`
+	RecordID RecordID `json:"recordId"`
+	Table    Table    `json:"table"`
+}
 type ScopeID = string
+type ScopeListMethod = string
+type ScopeListParams struct {
+	Origin Origin    `json:"origin"`
+	Scope  ScopeName `json:"scope"`
+}
+type ScopeListReply struct {
+	ID      ID              `json:"id"`
+	JSONRPC RPC             `json:"jsonrpc"`
+	Result  ScopeListResult `json:"result"`
+}
+type ScopeListRequest struct {
+	ID      *ID             `json:"id,omitempty"`
+	JSONRPC RPC             `json:"jsonrpc"`
+	Method  ScopeListMethod `json:"method"`
+	Params  ScopeListParams `json:"params"`
+}
+type ScopeListResult struct {
+	Fields   []ScopeField   `json:"fields"`
+	Problems []ScopeProblem `json:"problems"`
+	Scope    Scope          `json:"scope"`
+	Skipped  []TableCount   `json:"skipped"`
+}
+type ScopeName = string
+type ScopeProblem struct {
+	Access  *Access `json:"access,omitempty"`
+	Outcome Outcome `json:"outcome"`
+	Table   Table   `json:"table"`
+}
 type ServiceInspectMethod = string
 type ServiceInspectParams struct {
 }
@@ -793,6 +882,10 @@ type SessionHelloResult struct {
 type Stamp = string
 type State = string
 type Table = string
+type TableCount struct {
+	Count Count `json:"count"`
+	Table Table `json:"table"`
+}
 type Text = string
 type Time = string
 type UpdateSet struct {
@@ -853,6 +946,9 @@ var operations = map[string]struct {
 	"provider.read":     {"ProviderRead", func() any { return new(ProviderReadRequest) }, func() any { return new(ProviderReadReply) }},
 	"provider.update":   {"ProviderUpdate", func() any { return new(ProviderUpdateRequest) }, func() any { return new(ProviderUpdateReply) }},
 	"provider.capture":  {"ProviderCapture", func() any { return new(ProviderCaptureRequest) }, func() any { return new(ProviderCaptureReply) }},
+	"provider.scope":    {"ProviderScope", func() any { return new(ProviderScopeRequest) }, func() any { return new(ProviderScopeReply) }},
+	"provider.list":     {"ProviderList", func() any { return new(ProviderListRequest) }, func() any { return new(ProviderListReply) }},
+	"scope.list":        {"ScopeList", func() any { return new(ScopeListRequest) }, func() any { return new(ScopeListReply) }},
 	"editor.open":       {"EditorOpen", func() any { return new(EditorOpenRequest) }, func() any { return new(EditorOpenReply) }},
 	"editor.state":      {"EditorState", func() any { return new(EditorStateRequest) }, func() any { return new(EditorStateReply) }},
 	"field.refresh":     {"FieldRefresh", func() any { return new(FieldRefreshRequest) }, func() any { return new(FieldRefreshReply) }},

@@ -121,6 +121,50 @@ func (b *Provider) Fetch(ctx context.Context, t domain.Target) (Record, error) {
 	return r, nil
 }
 
+// Scope asks which tables have records in one scope. Unless access is present,
+// the result has no tables.
+func (b *Provider) Scope(ctx context.Context, name string) (p.ProviderScopeResult, error) {
+	instance := b.Instance()
+	reply, err := b.call(ctx, "provider.scope", p.ProviderScopeParams{Origin: instance.Origin, Scope: name})
+	if err != nil {
+		return p.ProviderScopeResult{}, err
+	}
+	got := reply.(*p.ProviderScopeReply).Result
+	seen := map[string]bool{}
+	for _, t := range got.Tables {
+		if seen[t.Table] {
+			return p.ProviderScopeResult{}, domain.InvalidReply
+		}
+		seen[t.Table] = true
+	}
+	present := got.Access == "present"
+	if got.Origin != instance.Origin || present && (got.Scope == nil || got.Scope.Name != name) || !present && len(got.Tables) != 0 {
+		return p.ProviderScopeResult{}, domain.InvalidReply
+	}
+	if got.UserID != instance.User.ID {
+		return p.ProviderScopeResult{}, domain.IdentityChanged
+	}
+	return got, nil
+}
+
+// List reads one page of record names. A page can be short before the end,
+// because the instance leaves out records that the user may not see.
+func (b *Provider) List(ctx context.Context, table, scopeID string, offset, limit uint32) (p.ProviderListResult, error) {
+	instance := b.Instance()
+	reply, err := b.call(ctx, "provider.list", p.ProviderListParams{Origin: instance.Origin, Table: table, ScopeID: scopeID, Offset: offset, Limit: limit})
+	if err != nil {
+		return p.ProviderListResult{}, err
+	}
+	got := reply.(*p.ProviderListReply).Result
+	if got.Origin != instance.Origin || got.Table != table || got.ScopeID != scopeID || got.Offset != offset || len(got.Records) > int(limit) || got.Access != "present" && len(got.Records) != 0 {
+		return p.ProviderListResult{}, domain.InvalidReply
+	}
+	if got.UserID != instance.User.ID {
+		return p.ProviderListResult{}, domain.IdentityChanged
+	}
+	return got, nil
+}
+
 var access = map[p.Access]domain.Access{"present": domain.Present, "missing": domain.Missing, "hidden": domain.Hidden, "denied": domain.Denied}
 
 // call passes on only the outcomes that a browser can know about.
@@ -133,6 +177,8 @@ func (b *Provider) call(ctx context.Context, method string, params any) (any, er
 	switch outcome := domain.Outcome(refusal.Data.Outcome); outcome {
 	case domain.NotSignedIn, domain.TabUnavailable, domain.IdentityChanged, domain.Timeout, domain.TooLarge:
 		return nil, outcome
+	case "method_not_found":
+		return nil, domain.ProviderOutdated
 	}
 	return nil, domain.InstanceUnavailable
 }

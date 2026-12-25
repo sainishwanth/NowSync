@@ -64,7 +64,8 @@ type talker struct {
 	seen    chan string
 	ended   chan struct{}
 	mu      sync.Mutex
-	answers map[string]string // method to the result it gets
+	answers map[string]string                         // method to the result it gets
+	reply   func(method string, params []byte) string // replaces answers; returns the result or error member
 	id      int
 }
 
@@ -112,6 +113,17 @@ func talk(t *testing.T, native bool, bin string, args ...string) *talker {
 				return
 			}
 			c.mu.Lock()
+			if reply := c.reply; reply != nil {
+				c.mu.Unlock()
+				// Beside the reader, so that several requests can be open at once.
+				go func() {
+					body := reply(q.Method, q.Params)
+					c.mu.Lock()
+					defer c.mu.Unlock()
+					c.write(`{"jsonrpc":"2.0","id":` + string(q.ID) + `,` + body + `}`)
+				}()
+				continue
+			}
 			result := c.answers[q.Method]
 			e = c.write(`{"jsonrpc":"2.0","id":` + string(q.ID) + `,"result":` + result + `}`)
 			c.mu.Unlock()

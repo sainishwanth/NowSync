@@ -31,7 +31,7 @@ test('connecting introduces the browser and registers the instance once',async()
   await connected();
   const [hello]=service.sent('session.hello');
   assert.equal(hello.kind,'browser');assert.equal(hello.major,1);assert.equal(hello.minor,1);
-  assert.deepEqual(hello.wanted.map(w=>w.name),['provider.register','provider.read','provider.identity','provider.update','provider.capture','field.open']);
+  assert.deepEqual(hello.wanted.map(w=>w.name),['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','field.open']);
   assert.deepEqual(service.sent('provider.register').map(i=>[i.origin,i.user.id,i.production]),[[origin,ids.user,false]]);
   const s=await state(tab);
   assert.equal(s.connected,true);assert.equal(s.host,'ready');assert.equal(s.instance.user.name,'Dev Example');
@@ -84,6 +84,20 @@ test('refuses origins that are not connected and fields that are not on its own 
   assert.equal(await outcome({origin:other},'provider.identity'),'provider_unavailable');
   assert.equal(await outcome({...target,fields:['script','password']}),'unsupported_field');
   assert.equal(await outcome({...target,table:'sys_user',fields:['name']}),'unsupported_field');
+  assert.equal(remote.calls.length,calls);
+});
+test('lists a scope only for a connected origin and a table on its own list',async()=>{
+  browser.tab(form);start();await connected();
+  remote.tables.sys_metadata=[{sys_class_name:'sys_script_include',sys_scope:'global'}];
+  remote.tables.sys_script_include=[{sys_id:ids.record,name:'Greeting',sys_class_name:'sys_script_include',sys_scope:'global'}];
+  const page={origin,table:'sys_script_include',scopeId:'global',offset:0,limit:1000};
+  assert.deepEqual((await service.ask('provider.scope',{origin,scope:'global'})).result.tables,[{table:'sys_script_include',count:1}]);
+  assert.deepEqual((await service.ask('provider.list',page)).result.records,[{id:ids.record,name:'Greeting'}]);
+  const calls=remote.calls.length, outcome=async(method,params)=>(await service.ask(method,params)).error.data.outcome;
+  assert.equal(await outcome('provider.scope',{origin:other,scope:'global'}),'provider_unavailable');
+  assert.equal(await outcome('provider.list',{...page,table:'sys_user'}),'unsupported_field');
+  assert.equal(await outcome('provider.scope',{origin,scope:'global^ORDERBYname'}),'invalid_params');
+  assert.equal(await outcome('provider.list',{...page,limit:5000}),'invalid_params');
   assert.equal(remote.calls.length,calls);
 });
 test('signed out, closed tab and denied fields are told apart',async()=>{
