@@ -101,3 +101,13 @@ test('a workspace cannot choose the program that is started', async t => {
   assert.deepEqual(w.spawned.map(item => [item.program, item.args, item.options.shell]), [['nowsync', ['connect'], false]]);
   assert.match(w.said('warning')[0], /ignored a workspace setting/);
 });
+
+test('a read-only revision with the same path cannot hide a dirty file from the service', async t => {
+  const w = await launch(t);
+  const { Uri } = w.api;
+  w.documents.push({ uri: Uri.from({ scheme: 'git', path: greeting }), isDirty: false });
+  const { document } = await w.open(greeting);
+  document.isDirty = true;
+  const reply = await w.service.ask('editor.state', { path: greeting });
+  assert.deepEqual(reply.result, { open: true, unsaved: true });
+});
