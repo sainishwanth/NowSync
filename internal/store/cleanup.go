@@ -79,7 +79,19 @@ func (s *Store) Clean(now time.Time) error {
 	if err != nil {
 		return err
 	}
-	return pruneBackups(s.path)
+	return errors.Join(pruneBackups(s.path), removeInspections(s.path))
+}
+
+// removeInspections deletes the copies that checkVersion left behind when it was
+// killed. Only the owner of the queue opens it, so none can be in use.
+func removeInspections(path string) error {
+	entries, err := os.ReadDir(filepath.Dir(path))
+	for _, entry := range entries {
+		if entry.IsDir() && strings.HasPrefix(entry.Name(), inspection) {
+			err = errors.Join(err, os.RemoveAll(filepath.Join(filepath.Dir(path), entry.Name())))
+		}
+	}
+	return err
 }
 
 func pruneBackups(path string) error {

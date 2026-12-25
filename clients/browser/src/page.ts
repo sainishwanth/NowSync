@@ -14,6 +14,16 @@ export async function get(origin:string, path:string, limit:number, ms:number): 
   for (let i = 0; !token && i < window.frames.length; i++) {
     try { token = (window.frames[i] as Page).g_ck; } catch { /* a frame of another origin */ }
   }
+  // window.frames leaves out the classic frame when the navigation shell keeps it in a shadow root.
+  const roots:(Document|ShadowRoot)[] = token ? [] : [window.document];
+  for (const root of roots) {
+    for (const frame of root.querySelectorAll<HTMLIFrameElement>('iframe#gsft_main,iframe[name="gsft_main"]')) {
+      try { token ||= (frame.contentWindow as Page|null)?.g_ck; } catch { /* a frame of another origin */ }
+    }
+    for (const element of root.querySelectorAll('*')) {
+      if (element.shadowRoot) roots.push(element.shadowRoot);
+    }
+  }
   const headers:Record<string,string> = {Accept:'application/json'};
   if (typeof token === 'string' && token) headers['X-UserToken'] = token;
   try {
@@ -47,6 +57,16 @@ export async function send(origin:string, path:string, body:string, limit:number
   let token = (window as Page).g_ck;
   for (let i = 0; !token && i < window.frames.length; i++) {
     try { token = (window.frames[i] as Page).g_ck; } catch { /* a frame of another origin */ }
+  }
+  // window.frames leaves out the classic frame when the navigation shell keeps it in a shadow root.
+  const roots:(Document|ShadowRoot)[] = token ? [] : [window.document];
+  for (const root of roots) {
+    for (const frame of root.querySelectorAll<HTMLIFrameElement>('iframe#gsft_main,iframe[name="gsft_main"]')) {
+      try { token ||= (frame.contentWindow as Page|null)?.g_ck; } catch { /* a frame of another origin */ }
+    }
+    for (const element of root.querySelectorAll('*')) {
+      if (element.shadowRoot) roots.push(element.shadowRoot);
+    }
   }
   const headers:Record<string,string> = {Accept:'application/json', 'Content-Type':'application/json'};
   if (typeof token === 'string' && token) headers['X-UserToken'] = token;

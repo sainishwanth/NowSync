@@ -62,6 +62,10 @@ Use `brave`, `chromium` or `edge` instead of `chrome` if that is the browser you
 | `nowsync doctor` | Say what is missing and the next step |
 | `nowsync stop` | Stop the service so an upgrade can replace it |
 
+The same steps work inside an editor. In Neovim use `:NowSyncLocal push`, `conflict`, `history`, `queue` and `report`. In VS Code use the NowSync commands and sidebar. A push shows a review first and is sent once, after you confirm it. Saving a file never pushes.
+
+To keep the program outside this folder, run `./nowsync install`. It copies the program into a folder of your own, registers it in the browsers it finds, and prints what to add to your PATH. Run `install` of a newer build to update, `nowsync install --rollback` to go back, and `nowsync uninstall` to remove it. Your files, queue and settings stay.
+
 The service starts when a command needs it. `nowsync status` does not start it unless you pass `--start`.
 
 Settings live in `nowsync config`. `default-editor` is `neovim`, `vscode`, `ask` or `none`. `editor.neovim` and `editor.vscode` are the program and its arguments, passed literally, with `{file}` replaced by the path. There is no shell. Details are in [cmd/nowsync/README.md](cmd/nowsync/README.md).
@@ -83,10 +87,12 @@ Every REST call the extension makes is listed in [clients/browser/README.md](cli
 
 ```sh
 go test -race ./...
-cd clients/browser && npm test
+nvim -l clients/neovim/tests/run.lua
+(cd clients/browser && npm test)
+(cd clients/vscode && npm ci && npm test)
 ```
 
-The Go tests run on Linux, Windows and macOS in CI. The extension tests use a fake instance and do not contact ServiceNow. A save on a real personal developer instance has not been recorded for this tree.
+CI runs all of them on Linux, Windows and macOS. They use a fake instance and do not contact ServiceNow. [QUALIFICATION.md](docs/planning/QUALIFICATION.md) lists what is proven and what still needs a real machine or instance. A save on a real personal developer instance has not been recorded for this tree.
 
 `npm run e2e` in `clients/browser` drives the toolbar in a temporary browser profile. Set `BROWSER_PATH` to Chrome, Brave or Chromium. It does not sign in anywhere.
 
@@ -99,12 +105,12 @@ The Go tests run on Linux, Windows and macOS in CI. The extension tests use a fa
 | `clients/browser` | The extension |
 | `clients/neovim` | The Neovim client (`:NowSyncLocal`) |
 | `clients/vscode` | The VS Code client |
-| `packaging` | An unsigned zip of the program for this computer |
+| `packaging` | An unsigned zip of the program, checksums and, when built, the extension |
 | `docs/planning` | Scope, architecture and the roadmap |
 
 Set `NOWSYNC_ROOT` to a private absolute folder when you want a trial kept apart from your real queue. On Linux and macOS keep that path short. A socket path is limited to about 104 bytes.
 
 ## Not in this tree yet
 
-- A signed installer, notarisation, or an auto-update. `go run ./packaging` only zips the program for the computer it is built on.
+- Signing, notarisation, or an automatic update. `go run ./packaging` zips an unsigned build for the computer it runs on.
 - Fields that are not in the list above, such as the client script of a widget.

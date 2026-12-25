@@ -1,0 +1,41 @@
+NowSync unsigned build
+
+This build is not signed or notarized, and the extension is not from a browser
+store. Windows and macOS may warn about it or block it. Run it only if you trust
+the person you got it from.
+
+SHA256SUMS lists the checksum of every file. It shows that the zip arrived
+undamaged, not who made it. In the unpacked folder:
+
+  Linux    sha256sum -c SHA256SUMS
+  macOS    shasum -a 256 -c SHA256SUMS
+  Windows  Get-FileHash .\nowsync.exe     (PowerShell; compare by eye)
+
+Install, without administrator rights
+-------------------------------------
+Open a terminal in the unpacked folder. On Windows type .\nowsync.exe for the
+first command, on Linux and macOS ./nowsync
+
+1. nowsync install
+   Copies the program to a folder of your own and registers it in the browsers
+   it finds. Name one with --browser chrome|brave|chromium|edge.
+   It prints the folder to add to your PATH. It changes no PATH or shell profile.
+2. If there is an "extension" folder here, move it to a place where it can stay.
+   Open the extensions page of your browser, turn on developer mode and load the
+   folder as an unpacked extension.
+   If there is none, build it from the repository and load clients/browser/dist:
+   cd clients/browser && npm ci && npm run build
+3. nowsync doctor
+
+Pushing stays off until: nowsync push enable <origin>
+
+Later
+-----
+Update     Unpack the newer zip and run its nowsync install. It stops the
+           service, replaces the program and keeps the previous one. Replace the
+           extension folder too and reload the extension.
+Go back    nowsync install --rollback
+Repair     Run install --repair from an unpacked zip.
+Remove     nowsync uninstall
+           Keeps your scripts, queue, history and settings and prints where they
+           are. Remove the extension in the browser yourself.

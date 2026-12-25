@@ -194,7 +194,12 @@ func TestPull(t *testing.T) {
 	s.text = "// two\r\n"
 	s.mu.Unlock()
 	out = tool(t, bin, 1, "pull", origin, "x_acme_app")
-	if kept := starting(out, "kept: "); len(kept) != 1 || !strings.Contains(kept[0], first) || !strings.Contains(kept[0], "local edits") {
+	// The command prints the real path. A Windows temporary folder can have a short name.
+	real, e := filepath.EvalSymlinks(first)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if kept := starting(out, "kept: "); len(kept) != 1 || !strings.Contains(kept[0], real) || !strings.Contains(kept[0], "local edits") {
 		t.Fatal(out)
 	}
 	if strings.Contains(out, "Opened all") || strings.Contains(out, "// ") || fileText(t, first) != "// mine\r\n" {

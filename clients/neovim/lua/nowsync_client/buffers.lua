@@ -1,5 +1,6 @@
 local api = vim.api
 local messages = require('nowsync_client.messages')
+local scratch = require('nowsync_client.scratch')
 local M = {}
 
 local function key(path)
@@ -67,6 +68,19 @@ local function resolve(buf)
   end)
 end
 
+--- Looks up again how the file differs from its base.
+function M.check(buf)
+  local record = records[buf]
+  if not record then return end
+  local pending = { state = 'saved locally', path = record.path }
+  records[buf] = pending
+  connection.request('workspace.resolve', { path = record.path }, function(err, result)
+    if records[buf] ~= pending then return end
+    if err then return messages.warn(messages.explain(err)) end
+    track(buf, result)
+  end)
+end
+
 function M.setup(group)
   connection.connected = function()
     for _, buf in ipairs(api.nvim_list_bufs()) do resolve(buf) end
@@ -75,16 +89,8 @@ function M.setup(group)
     if not reading then resolve(ev.buf) end
   end })
   api.nvim_create_autocmd('BufWritePost', { group = group, callback = function(ev)
-    local buf = ev.buf
-    local record = records[buf]
-    if not record or key(ev.file) ~= key(record.path) then return end
-    local pending = { state = 'saved locally', path = record.path }
-    records[buf] = pending
-    connection.request('workspace.resolve', { path = record.path }, function(err, result)
-      if records[buf] ~= pending then return end
-      if err then return messages.warn(messages.explain(err)) end
-      track(buf, result)
-    end)
+    local record = records[ev.buf]
+    if record and key(ev.file) == key(record.path) then M.check(ev.buf) end
   end })
   api.nvim_create_autocmd('BufWritePre', { group = group, callback = function(ev)
     if not formats[ev.buf] then return end
@@ -154,8 +160,9 @@ local function restore(saved)
   vim.fn.winrestview(saved.view)
 end
 
-local function reload(buf)
-  if vim.bo[buf].modified then return end
+--- Shows the text on disk, unless the buffer has edits. Reports whether it did.
+function M.reload(buf)
+  if not api.nvim_buf_is_loaded(buf) or vim.bo[buf].modified then return false end
   local views = {}
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     views[win] = api.nvim_win_call(win, snapshot)
@@ -188,25 +195,8 @@ function M.request(method, done)
 end
 
 function M.diff(_, result)
-  for index, side in ipairs({ 'base', 'local', 'remote' }) do
-    local text = result[side]
-    if index == 1 then vim.cmd.tabnew() else vim.cmd('rightbelow vsplit') end
-    local buf = api.nvim_create_buf(false, true)
-    api.nvim_set_current_buf(buf)
-    vim.bo.bufhidden = 'wipe'
-    api.nvim_buf_set_name(buf, 'nowsync-local://' .. buf .. '/' .. side)
-    local dos = text:find('\r\n', 1, true) ~= nil
-    if dos then text = text:gsub('\r\n', '\n') end
-    vim.bo.fileformat = dos and 'dos' or 'unix'
-    vim.bo.endofline = text:sub(-1) == '\n'
-    vim.bo.fixeol = false
-    local lines = vim.split(text:gsub('\n$', ''), '\n', { plain = true })
-    api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-    vim.bo.modifiable = false
-    vim.bo.readonly = true
-    vim.wo.winbar = side .. (dos and ' CRLF' or ' LF') .. (vim.bo.endofline and '' or ' [noeol]')
-    vim.cmd.diffthis()
-  end
+  vim.cmd('tab split')
+  scratch.compare({ { 'base', result.base }, { 'local', result['local'] }, { 'remote', result.remote } })
 end
 
 function M.info()
@@ -224,7 +214,7 @@ function M.refresh()
       return messages.warn('unsaved changes were kept. Run :NowSyncLocal diff')
     end
     if result.state == 'updated' or result.state == 'created' then
-      if not reload(buf) then return messages.warn('Disk changed. Buffer preserved. Check local edits.') end
+      if not M.reload(buf) then return messages.warn('Disk changed. Buffer preserved. Check local edits.') end
     end
     local record = records[buf]
     if record then

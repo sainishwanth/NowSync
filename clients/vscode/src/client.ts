@@ -1,6 +1,9 @@
 import { Peer } from './rpc';
 
-const calls = ['editor.register', 'editor.open', 'editor.state', 'field.refresh', 'field.diff', 'workspace.resolve'];
+const calls = ['editor.register', 'editor.open', 'editor.state', 'field.refresh', 'field.diff', 'workspace.resolve',
+  'push.status', 'edit.stage', 'edit.review', 'edit.commit', 'edit.cancel',
+  'conflict.resolve', 'history.list', 'history.read', 'report.updates',
+  'job.list', 'job.reconcile', 'job.changed'];
 
 export type OpenRequest = {
   path: string; origin: string; table: string; recordId: string; field: string; name: string;
@@ -10,6 +13,7 @@ export type OpenRequest = {
 export type Handlers = {
   open: (request: OpenRequest) => Promise<{ opened: boolean }>;
   state: (path: string) => { open: boolean; unsaved: boolean };
+  jobChanged: () => void;
 };
 
 export async function greet(peer: Peer, workspace: string | undefined) {
@@ -32,5 +36,6 @@ export function editorHandlers(handlers: Handlers): Record<string, (params: unkn
   return {
     'editor.open': params => handlers.open(params as OpenRequest),
     'editor.state': params => handlers.state((params as { path: string }).path),
+    'job.changed': () => { handlers.jobChanged(); return {}; },
   };
 }

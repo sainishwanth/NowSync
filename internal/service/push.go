@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	d "github.com/sainishwanth/NowSync/internal/domain"
@@ -62,8 +63,11 @@ func (h *hub) stage(ctx context.Context, m *member, q p.EditStageParams) (any, e
 		}
 		f, err = h.store.ProjectionByID(n)
 	}
-	if err != nil || !f.Settled {
+	if err == sql.ErrNoRows || err == nil && !f.Settled {
 		return nil, d.NotInWorkspace
+	}
+	if err != nil {
+		return nil, err
 	}
 	release, err := h.exclusive(ctx, f.Target)
 	if err != nil {
@@ -422,13 +426,21 @@ func (h *hub) reconcile(ctx context.Context, m *member, key string) (any, error)
 		return nil, e
 	}
 	defer release()
-	if j.State != d.Unknown {
+	// A running push holds the lock. Without one, the queue failed before it could
+	// record the result.
+	abandoned := j.State == d.Dispatching || j.State == d.Verifying
+	if j.State != d.Unknown && !abandoned {
 		return nil, d.Outcome("wrong_state")
 	}
 	a := details(j)
 	b, e := h.provider(m, a.Job.Origin, j.Update.Identity.Principal)
 	if e != nil {
 		return nil, e
+	}
+	if abandoned {
+		if e = h.move(&j, a, d.Uncertain); e != nil {
+			return nil, e
+		}
 	}
 	if e = h.move(&j, a, d.Reconcile); e != nil {
 		return nil, e

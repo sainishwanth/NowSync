@@ -13,17 +13,42 @@ import (
 	"modernc.org/sqlite"
 )
 
+// stopHere announces the kill point and waits to be killed.
+func stopHere() {
+	fmt.Println("stop")
+	for {
+		time.Sleep(time.Hour)
+	}
+}
+
+// kill runs a helper test in its own process and kills it where it stops.
+func kill(t *testing.T, helper string, env ...string) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^"+helper+"$")
+	cmd.Env = append(os.Environ(), env...)
+	pipe, e := cmd.StdoutPipe()
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = cmd.Start(); e != nil {
+		t.Fatal(e)
+	}
+	timer := time.AfterFunc(30*time.Second, func() { cmd.Process.Kill() })
+	line, readErr := bufio.NewReader(pipe).ReadString('\n')
+	timer.Stop()
+	killErr := cmd.Process.Kill()
+	waitErr := cmd.Wait()
+	if line != "stop\n" || readErr != nil || killErr != nil || waitErr == nil {
+		t.Fatal("missed kill point ", line, readErr, killErr, waitErr)
+	}
+}
+
 func TestKillHelper(t *testing.T) {
 	point := os.Getenv("QUEUE_KILL")
 	if point == "" {
 		return
 	}
-	stop := func() {
-		fmt.Println("stop")
-		for {
-			time.Sleep(time.Hour)
-		}
-	}
+	stop := stopHere
 	if point == "migration" {
 		sqlite.MustRegisterScalarFunction("interrupt_migration", 0, func(*sqlite.FunctionContext, []driver.Value) (driver.Value, error) { stop(); return nil, nil })
 		migrations = append(migrations, "CREATE TABLE interrupted(x); SELECT interrupt_migration()")
@@ -63,23 +88,7 @@ func TestKill(t *testing.T) {
 			if e = s.Close(); e != nil {
 				t.Fatal(e)
 			}
-			cmd := exec.Command(os.Args[0], "-test.run=^TestKillHelper$")
-			cmd.Env = append(os.Environ(), "QUEUE_KILL="+point, "QUEUE_PATH="+path)
-			pipe, e := cmd.StdoutPipe()
-			if e != nil {
-				t.Fatal(e)
-			}
-			if e = cmd.Start(); e != nil {
-				t.Fatal(e)
-			}
-			timer := time.AfterFunc(30*time.Second, func() { cmd.Process.Kill() })
-			line, readErr := bufio.NewReader(pipe).ReadString('\n')
-			timer.Stop()
-			killErr := cmd.Process.Kill()
-			waitErr := cmd.Wait()
-			if line != "stop\n" || readErr != nil || killErr != nil || waitErr == nil {
-				t.Fatal("missed kill point", readErr, killErr, waitErr)
-			}
+			kill(t, "TestKillHelper", "QUEUE_KILL="+point, "QUEUE_PATH="+path)
 			if point == "future" {
 				before, _ := os.ReadFile(path)
 				if x, e := Open(path); e == nil {

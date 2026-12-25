@@ -1,0 +1,98 @@
+// What the user reads. No editor types here, and never script text.
+import type { Job } from './contract';
+
+const words: Record<string, string> = {
+  // The service refused or could not finish a request.
+  disconnected: 'NowSync is not connected. Run "NowSync: Reconnect".',
+  unsupported: 'The running nowsync program does not support this. Update it, run "nowsync stop" and reconnect.',
+  incompatible_major: 'The nowsync program and this extension do not fit together. Update both.',
+  provider_unavailable: 'No browser is connected to this instance. Open it in your browser and connect it with the NowSync extension.',
+  provider_disconnected: 'The browser disconnected during the request. Try again.',
+  provider_outdated: 'The NowSync extension in the browser is too old for this. Update it.',
+  account_ambiguous: 'Two browsers are signed in to this instance with different accounts. Open the field from the one you want to use.',
+  not_signed_in: 'The browser is not signed in to this instance.',
+  tab_unavailable: 'The browser has no usable tab for this instance.',
+  instance_unavailable: 'The instance did not answer the browser.',
+  timeout: 'No answer in time. Try again.',
+  too_large: 'The text is too large to transfer.',
+  invalid_reply: 'The browser returned something else than was asked for. Update the extension and nowsync.',
+  busy: 'Too many operations are running. Try again in a moment.',
+  unsupported_field: 'NowSync does not handle this table and field.',
+  field_unavailable: 'The field cannot be read: it is missing, or your account may not see it.',
+  not_in_workspace: 'This file does not belong to a ServiceNow record. Open the field with NowSync first.',
+  file_unavailable: 'The file cannot be read or written, or it changed meanwhile.',
+  invalid_config: 'The NowSync settings file is not valid. Run "nowsync config list".',
+  history_not_found: 'This saved version no longer exists.',
+  job_not_found: 'This job no longer exists.',
+  queue_full: 'The queue is full. Export or discard held jobs with the nowsync command.',
+  wrong_state: 'The job is already in another state.',
+  no_conflict: 'The instance has not changed since this file was read.',
+  unsaved_edits: 'An editor has unsaved text in this file. Save it first.',
+  internal_error: 'The NowSync service failed. Run "nowsync doctor".',
+  // Why a push was stopped, or what its evidence lacks.
+  push_disabled: 'Push is turned off for this instance.',
+  production: 'This is a production instance, which is read-only.',
+  field_read_only: 'NowSync only reads this field.',
+  provider_read_only: 'The NowSync extension in the browser cannot push. Update it.',
+  identity_changed: 'The signed-in user changed.',
+  scope_unknown: 'The application scope is not known.',
+  wrong_scope: 'The record belongs to another application scope than the current one.',
+  set_unknown: 'There is no current update set, or the instance does not show it.',
+  set_changed: 'The current update set changed.',
+  set_closed: 'The current update set is not in progress.',
+  default_set: 'The current update set is the Default set.',
+  stale_base: 'The record changed on the instance.',
+  no_change: 'The instance already has this text.',
+  approval_expired: 'The review expired.',
+  unresolved_push: 'An earlier push of this record has no known result. Check it in the job queue first.',
+  update_rejected: 'The instance refused the update.',
+  capture_unknown: 'The entry in the update set could not be confirmed.',
+  delivery_unknown: 'The reply to the update was lost.',
+  overlap_possible: 'Somebody else may have changed the record at the same time.',
+};
+
+export function explain(outcome: string): string {
+  return words[outcome] ?? `The request failed (${outcome}).`;
+}
+
+export function outcomeOf(error: unknown): string {
+  return error && typeof error === 'object' && 'outcome' in error ? String(error.outcome) : 'failed';
+}
+
+// Notifications turn [text](target) into a link, and names come from the instance.
+export function plain(text: string): string {
+  return text.replaceAll('[', '(').replaceAll(']', ')');
+}
+
+export type Message = { level: 'info' | 'warning' | 'error'; text: string };
+
+export function isVerified(job: Job): boolean {
+  return job.state === 'verified' && job.value === 'matched' && job.capture === 'proven';
+}
+
+export function receipt(job: Job): Message {
+  const what = plain(`${job.name ?? job.recordId} on ${job.origin}`);
+  const why = job.problems.map(explain).join(' ');
+  const say = (level: Message['level'], text: string) => ({ level, text: [text, why].filter(Boolean).join(' ') });
+  if (isVerified(job)) return say('info', `Verified: ${what} has the text, and the update set has its entry.`);
+  switch (job.state) {
+    case 'verified':
+    case 'saved':
+      return say('warning', `Saved, capture not proven: ${what} has the text. Look for its entry in the update set.`);
+    case 'rejected':
+      return say('error', `Rejected: ${what} did not take the text.`);
+    case 'held':
+      return say('warning', `Held: ${what}. Nothing was sent.`);
+    case 'conflict':
+      return job.value === 'mismatch'
+        ? say('warning', `Conflict: the text was sent, but ${what} now has another text.`)
+        : say('warning', `Conflict: ${what}. Nothing was sent.`);
+    case 'unknown':
+      return say('warning', unknown(job.jobId, what));
+  }
+  return say('warning', `Not finished: ${what} (${job.state.replaceAll('_', ' ')}). See job ${job.jobId} in the queue.`);
+}
+
+export function unknown(jobId: string, what: string): string {
+  return `Unknown: it is not known whether ${what} took the text. Do not push again. Check job ${jobId} in the job queue.`;
+}

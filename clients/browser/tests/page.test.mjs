@@ -26,6 +26,17 @@ test('the token may be in a frame, also beside a frame that cannot be read',asyn
   await get(origin,'/api/now/table/x',1000,1000);
   assert.equal(calls[0][1].headers['X-UserToken'],'framed');
 });
+test('the token may be in the classic frame inside a shadow root',async()=>{
+  const patch=(0,eval)('('+page.send+')');
+  for (const call of [()=>get(origin,'/api/now/table/x',1000,1000),()=>patch(origin,'/api/now/table/x','{}',1000,1000)]) {
+    const calls=show('/now/nav/ui/classic/params/target/x');
+    const closed=Object.defineProperty({},'g_ck',{get(){throw Error('cross-origin')}});
+    const shell={shadowRoot:{querySelectorAll:s=>s==='*'?[]:[{contentWindow:closed},{contentWindow:{g_ck:'classic'}}]}};
+    window.document.querySelectorAll=s=>s==='*'?[shell]:[];
+    await call();
+    assert.equal(calls[0][1].headers['X-UserToken'],'classic');
+  }
+});
 test('no request after the tab went to another origin',async()=>{
   const calls=show('https://example.net/');
   assert.deepEqual(await get(origin,'/api/now/table/x',1000,1000),{kind:'gone'});assert.equal(calls.length,0);
