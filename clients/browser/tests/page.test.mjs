@@ -89,11 +89,41 @@ test('finds the saved record of a form, directly and in the classic frame',()=>{
   window.document.querySelectorAll=s=>s==='*'?[shell]:[];
   assert.deepEqual(look(origin,tables),{servicenow:true,unsaved:true,record:{table:'sys_script_include',id}});
 });
+const query='/sys_script_include.do?sysparm_query=name=Greeting';
+const loaded=(more={})=>({getTableName:()=>'sys_script_include',getUniqueValue:()=>id,isNewRecord:()=>false,...more});
+test('finds the saved record of a form that was opened with a query link',()=>{
+  show(query,{g_ck:'t',g_form:loaded()});
+  assert.deepEqual(look(origin,tables).record,{table:'sys_script_include',id});
+});
+test('a query link is recognised in the classic frame, also inside a shadow root',()=>{
+  const frames=[{contentWindow:{location:new URL(query,origin),g_form:loaded()}}];
+  const shell={shadowRoot:{querySelectorAll:s=>s==='*'?[]:frames}};
+  for (const find of [s=>s==='*'?[]:frames, s=>s==='*'?[shell]:[]]) {
+    show('/now/nav/ui/classic/params/target/x',{g_ck:'t'});
+    window.document.querySelectorAll=find;
+    assert.deepEqual(look(origin,tables).record,{table:'sys_script_include',id});
+  }
+});
+test('a loaded form names a record of any table; a URL alone only one of a known table',()=>{
+  const incident=loaded({getTableName:()=>'incident'});
+  for (const url of ['/incident.do?sys_id='+id,'/incident.do?sysparm_query=number=INC0000001']) {
+    show(url,{g_ck:'t',g_form:incident});
+    assert.deepEqual(look(origin,tables).record,{table:'incident',id});
+    window.g_form=undefined;
+    assert.equal(look(origin,tables).record,undefined);
+  }
+});
 for (const [name,url,g_form] of [
   ['a list','/sys_script_include_list.do'],['a new record','/sys_script_include.do?sys_id=-1'],
   ['another table','/incident.do?sys_id='+id],['two IDs',form+'&sys_id='+id],
   ['a form that moved on',form,{getTableName:()=>'sys_script_include',getUniqueValue:()=>'2'.repeat(32)}],
   ['an unsaved copy',form,{getTableName:()=>'sys_script_include',getUniqueValue:()=>id,isNewRecord:()=>true}],
+  ['a query link while the form loads',query],
+  ['a query link that opened a new form, which already has an ID',query,loaded({isNewRecord:()=>true})],
+  ['a query link whose form does not say that it is saved',query,loaded({isNewRecord:undefined})],
+  ['a query link that opened a form of another table',query,loaded({getTableName:()=>'incident'})],
+  ['a new form in the URL and a saved one on the page','/sys_script_include.do?sys_id=-1',loaded()],
+  ['a query link that names another record','/sys_script_include.do?sysparm_query=sys_id='+'2'.repeat(32),loaded()],
 ]) test('no record: '+name,()=>{
   show(url,{g_ck:'t',g_form});
   assert.equal(look(origin,tables).record,undefined);

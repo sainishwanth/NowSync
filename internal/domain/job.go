@@ -42,20 +42,22 @@ const (
 	NotSaved
 	Reconcile
 	Discard
+	Withdraw // drops an edit that was never sent and whose text is kept elsewhere
 	eventCount
 )
 
 var transitions = map[State]map[Event]State{
-	Staged:           {Check: Checking, Cancel: Held},
-	Checking:         {ChecksPassed: AwaitingApproval, Hold: Held, Mismatch: Conflict, Cancel: Held},
-	AwaitingApproval: {Check: Checking, Approve: Ready, Hold: Held, Cancel: Held},
-	Ready:            {Dispatch: Dispatching, Hold: Held, Mismatch: Conflict, Cancel: Held},
+	Staged:           {Check: Checking, Cancel: Held, Withdraw: Discarded},
+	Checking:         {ChecksPassed: AwaitingApproval, Hold: Held, Mismatch: Conflict, Cancel: Held, Withdraw: Discarded},
+	AwaitingApproval: {Check: Checking, Approve: Ready, Hold: Held, Cancel: Held, Withdraw: Discarded},
+	Ready:            {Dispatch: Dispatching, Hold: Held, Mismatch: Conflict, Cancel: Held, Withdraw: Discarded},
 	Dispatching:      {Acknowledged: Verifying, Uncertain: Unknown, Cancel: Unknown, Refused: Rejected},
 	Verifying: {ValueAndCaptureProven: Verified, ValuePresentCaptureMissing: Saved, Mismatch: Conflict, NotSaved: Rejected,
 		Uncertain: Unknown, Cancel: Unknown, ValuePresentCaptureUnknown: Unknown},
-	Held:     {Check: Checking, Discard: Discarded},
-	Conflict: {Discard: Discarded},
+	Held:     {Check: Checking, Discard: Discarded, Withdraw: Discarded},
+	Conflict: {Discard: Discarded, Withdraw: Discarded, Cancel: Held},
 	Unknown:  {Reconcile: Verifying},
+	Rejected: {Discard: Discarded},
 }
 
 func Transition(s State, e Event) (State, error) {

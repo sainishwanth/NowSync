@@ -23,6 +23,7 @@ var routes = map[string][]domain.Event{
 	"stale":           {domain.Check, domain.Mismatch},
 	"cancel":          {domain.Check, domain.ChecksPassed, domain.Cancel},
 	"discard":         {domain.Check, domain.Hold, domain.Discard},
+	"withdraw":        {domain.Check, domain.ChecksPassed, domain.Withdraw},
 	"approve":         {domain.Check, domain.ChecksPassed, domain.Approve},
 	"dispatch":        {domain.Check, domain.ChecksPassed, domain.Approve, domain.Dispatch},
 	"refuse":          {domain.Check, domain.ChecksPassed, domain.Approve, domain.Dispatch, domain.Refused},
@@ -74,6 +75,8 @@ func step(t *testing.T, s *Store, path string, event domain.Event) {
 		_, e = s.Dispatch(j.ID, j.Version, send(path))
 	case domain.Discard:
 		e = s.Discard(j.ID)
+	case domain.Withdraw:
+		_, e = s.Withdraw(j, true)
 	default:
 		_, e = s.AdvanceEdit(j, event, []byte(`{}`))
 	}

@@ -23,7 +23,8 @@ import (
 
 func command(bin string, args ...string) *exec.Cmd {
 	cmd := exec.Command(bin, args...)
-	cmd.WaitDelay = 2 * time.Second
+	// A pipe that a service keeps open still fails; a busy test computer does not.
+	cmd.WaitDelay = 15 * time.Second
 	return cmd
 }
 
@@ -57,7 +58,17 @@ func rootFor(t *testing.T) paths.Locations {
 	if e != nil {
 		t.Fatal(e)
 	}
-	t.Cleanup(func() { stop(t, l) })
+	t.Cleanup(func() {
+		stop(t, l)
+		// Windows does not delete a file that a starter that lost still has open.
+		for range 200 {
+			if os.RemoveAll(l.Dir) == nil {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Error("a nowsync process still uses " + l.Dir)
+	})
 	return l
 }
 
@@ -124,24 +135,37 @@ func TestBinary(t *testing.T) {
 			t.Fatal("duplicate daemon")
 		}
 	})
-	t.Run("twenty", func(t *testing.T) {
+	t.Run("fifty", func(t *testing.T) {
 		l := rootFor(t)
 		var wg sync.WaitGroup
 		gate := make(chan struct{})
-		for range 20 {
+		owners := make(chan int, 50)
+		for range 50 {
 			wg.Go(func() {
 				<-gate
 				out, e := command(bin, "status", "--start", "--json").CombinedOutput()
-				var s status
-				if e != nil || json.Unmarshal(out, &s) != nil || s.State != "running" || s.Queue != l.Queue {
-					t.Error(e, string(out))
+				var s struct {
+					State, Queue string
+					PID          int
 				}
+				if e != nil || json.Unmarshal(out, &s) != nil || s.State != "running" || s.Queue != l.Queue {
+					t.Error(e)
+					return
+				}
+				owners <- s.PID
 			})
 		}
 		close(gate)
 		wg.Wait()
-		if pid, _ := l.Owner(); pid <= 0 {
-			t.Fatal("missing owner")
+		close(owners)
+		pid, _ := l.Owner()
+		if pid <= 0 || len(owners) != 50 {
+			t.Fatal("expected 50 running replies", len(owners))
+		}
+		for got := range owners {
+			if got != pid {
+				t.Fatal("different service owners", got, pid)
+			}
 		}
 	})
 	t.Run("upgrade-and-crash", func(t *testing.T) {

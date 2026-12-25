@@ -126,7 +126,7 @@ async function start() {
   const peer = new Peer(line => proc.stdin.write(line), editorHandlers({
     open: request => open(request),
     state: path => {
-      const doc = vscode.workspace.textDocuments.find(item => sameFile(item.uri.fsPath, path));
+      const doc = vscode.workspace.textDocuments.find(item => item.uri.scheme === 'file' && sameFile(item.uri.fsPath, path));
       return { open: doc != null, unsaved: doc?.isDirty === true };
     },
     // The list is read again, so a missed or repeated event does no harm.

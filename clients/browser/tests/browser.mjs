@@ -14,6 +14,8 @@ function cli(...args) {
   if(r.error || r.status==null) throw Error('CLI unavailable '+(r.error?.code ?? r.signal));
   return r;
 }
+// Without a display the headless browser cannot reach the clipboard of the person who runs this.
+const {DISPLAY,WAYLAND_DISPLAY,...hidden}=env;
 let browser;
 try {
  const build=spawnSync('go',['build','-o',bin,'../../cmd/nowsync'],{env,stdio:'ignore'});
@@ -32,7 +34,7 @@ try {
  delete manifest.optional_host_permissions;
  writeFileSync(manifestPath,JSON.stringify(manifest));
  browser = await chromium.launchPersistentContext(profile,{headless:true,channel:'chromium',executablePath:process.env.BROWSER_PATH,
-  env:{...env,HOME:root,XDG_CONFIG_HOME:resolve(root,'browsers'),CHROME_CONFIG_HOME:resolve(root,'browsers')},
+  env:{...hidden,HOME:root,XDG_CONFIG_HOME:resolve(root,'browsers'),CHROME_CONFIG_HOME:resolve(root,'browsers')},
   ignoreDefaultArgs:['--disable-extensions'],args:['--enable-unsafe-extension-debugging','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
  const cdp = await browser.browser().newBrowserCDPSession();
  const {id} = await cdp.send('Extensions.loadUnpacked',{path:extension});
@@ -45,6 +47,7 @@ try {
  const sys_id=ids.record, remote=new Instance();
  let integration=false;
  const form='/sys_script_include.do?sys_id='+sys_id;
+ const queried='/sys_script_include.do?sysparm_query=name=Greeting', missing='/sys_script_include.do?sysparm_query=name=Missing';
  const source='// Saved version\nfunction welcome() {\n  return "<b>Hello</b>";\n}';
  const calls=[];
  let status=200, reply;
@@ -61,7 +64,11 @@ try {
      if(reply) return route.fulfill(reply);
      return route.fulfill({status,json:{result:{sys_id,name:'Welcome',active:'true',script:source,sys_scope:'global',sys_mod_count:'7',sys_updated_by:'demo',sys_updated_on:'2026-01-01 12:00:00'}}});
    }
-   return route.fulfill({contentType:'text/html',body:u.pathname==='/classic'?`<div><template shadowrootmode="open"><iframe id="gsft_main" src="${form}"></iframe></template></div>`:`<script>window.g_ck="${token}"</script><textarea>Unsaved</textarea>`});
+   const inner={'/classic':form,'/classic-query':queried}[u.pathname];
+   // A query link shows the form without its ID in the URL. When nothing matches, it shows a new form.
+   const loaded=u.searchParams.has('sysparm_query')?`<script>window.g_form={getTableName:()=>"sys_script_include",
+     getUniqueValue:()=>"${sys_id}",isNewRecord:()=>${u.search.includes('Missing')}}</script>`:'';
+   return route.fulfill({contentType:'text/html',body:inner?`<div><template shadowrootmode="open"><iframe id="gsft_main" src="${inner}"></iframe></template></div>`:`<script>window.g_ck="${token}"</script>${loaded}<textarea>Unsaved</textarea>`});
  });
  await tab.goto(origin+'/classic');
  await cdp.send('Extensions.triggerAction',{id,targetId});
@@ -91,7 +98,7 @@ try {
  }
  const evaluate=async expression=>(await send('Runtime.evaluate',{expression,returnByValue:true,userGesture:true})).result.value;
  const ready=()=>until(()=>evaluate(`!document.querySelector('#refresh')?.disabled && document.querySelector('#status')?.textContent !== 'Checking…' && document.body?.innerText`));
- assert.ok(/GET 200/.test(await ready()));
+ assert.match(await ready(),/GET 200/);
  assert.ok(await evaluate('document.querySelector("pre").textContent')===source,'literal preview');
  assert.equal(await evaluate('document.querySelector("pre").childElementCount'),0);
  assert.deepEqual(calls,[['GET','/api/now/table/sys_script_include/'+sys_id,true]]);
@@ -132,10 +139,72 @@ try {
  assert.match(await ready(),/not a list/);
  assert.equal(await evaluate('document.querySelector("#status").textContent'),'No request');
  assert.equal(await evaluate('document.querySelector("#preview").hidden'),true);
+ assert.equal(await evaluate('document.querySelector("#commands").hidden'),true,'a list has no record commands');
  assert.equal(calls.length,before);
  console.log('PASS: toolbar, shadow frame, GET, literal preview, refresh, 403, 200 diagnostics, recovery, stale-source clearing and list page');
- await cdp.send('Target.closeTarget',{targetId:(await findPopup()).targetId});
- await until(async()=>!(await findPopup()));
+ async function closePopup() {
+   const target=await findPopup();
+   // Opening a tab may have closed it already.
+   if(target) await cdp.send('Target.closeTarget',{targetId:target.targetId}).catch(()=>{});
+   await until(async()=>!(await findPopup()));
+ }
+ async function show(path) {
+   await closePopup();
+   await tab.bringToFront();
+   await tab.goto(origin+path);
+   await cdp.send('Extensions.triggerAction',{id,targetId});
+   sessionId=await attach(await until(findPopup));
+   await send('Emulation.setFocusEmulationEnabled',{enabled:true});
+   return ready();
+ }
+ // A new form has an ID too, but there is no such record.
+ assert.match(await show(missing),/No request/);
+ assert.equal(await evaluate('document.querySelector("#commands").hidden'),true,'a new form has no record commands');
+ assert.equal(calls.length,before);
+ for(const path of [queried,'/classic-query']) {
+   calls.length=0;
+   assert.match(await show(path),/GET 200/,path);
+   assert.deepEqual(calls,[['GET','/api/now/table/sys_script_include/'+sys_id,true]]);
+   await until(()=>evaluate('!document.querySelector("#commands").hidden'));
+ }
+ // Nothing is connected yet, so the commands work without the service. A screen reader finds them by name.
+ const {nodes}=await send('Accessibility.getFullAXTree',{});
+ const named=role=>nodes.filter(n=>!n.ignored && n.role?.value===role).map(n=>n.name?.value);
+ for(const name of ['Copy sys_id','Copy link','Copy encoded query','Open table list in a new tab']) assert.ok(named('button').includes(name),name);
+ // The browser reports the name as the style sheet shows it, in capitals.
+ assert.ok(named('region').some(name=>/^record commands$/i.test(name)),'the group has a name: '+JSON.stringify(named('region')));
+ const key=async(name,code,more={})=>{
+   await send('Input.dispatchKeyEvent',{type:'keyDown',key:name,code:name,windowsVirtualKeyCode:code,...more});
+   await send('Input.dispatchKeyEvent',{type:'keyUp',key:name,code:name,windowsVirtualKeyCode:code});
+ };
+ async function press(button) {
+   await evaluate('document.activeElement.blur()');
+   for(let i=0;i<15 && await evaluate('document.activeElement.id')!==button;i++) await key('Tab',9);
+   assert.equal(await evaluate('document.activeElement.id'),button,'reached with the Tab key');
+   await key('Enter',13,{text:'\r'});
+ }
+ // Pasting needs no clipboard permission, so this also shows that copying needs none.
+ async function pasted() {
+   await evaluate('document.body.append(Object.assign(document.createElement("textarea"),{id:"pasted"}));document.querySelector("#pasted").focus()');
+   await key('v',86,{modifiers:2,commands:['paste']});
+   const text=await evaluate('document.querySelector("#pasted").value');
+   await evaluate('document.querySelector("#pasted").remove()');
+   return text;
+ }
+ for(const [button,text] of [['copy-id',sys_id],['copy-link',origin+form],['copy-query','sys_id='+sys_id]]) {
+   await press(button);
+   await until(()=>evaluate('/copied/.test(document.querySelector("#done").textContent)'));
+   assert.equal(await pasted(),text,button);
+ }
+ const opening=ctx.waitForEvent('page',{timeout:5000});
+ await press('open-list');
+ const list=await opening;
+ await list.waitForURL(origin+'/sys_script_include_list.do');
+ assert.equal(calls.length,1,'no command calls the API');
+ await list.close();
+ await closePopup();
+ await tab.bringToFront();
+ console.log('PASS: query links, new form, and the record commands with keyboard and accessible names');
  integration=true;
  await tab.goto(origin+'/classic');
  await cdp.send('Extensions.triggerAction',{id,targetId});

@@ -1,6 +1,6 @@
 type Page = Window & {
   g_ck?: string;
-  g_form?: { getTableName(): string; getUniqueValue(): string };
+  g_form?: { getTableName(): string; getUniqueValue(): string; isNewRecord?(): boolean };
 };
 type Snapshot = {
   id: string; name: string; script: string; scope: string; scopeName: string;
@@ -33,10 +33,13 @@ export async function probe(origin: string): Promise<Result> {
       }
       const url = new URL(page.location.href);
       const ids = url.searchParams.getAll('sys_id');
-      if (url.origin !== origin || url.pathname !== '/sys_script_include.do' || ids.length !== 1 || !/^[a-f0-9]{32}$/i.test(ids[0])) return;
-      const id = ids[0].toLowerCase();
       const form = page.g_form;
-      if (form && (form.getTableName() !== 'sys_script_include' || form.getUniqueValue().toLowerCase() !== id)) return;
+      // The same rules as look in page.ts: without an ID in the URL, a loaded form that is saved names the record.
+      const id = (ids[0] ?? form?.getUniqueValue() ?? '').toLowerCase();
+      if (url.origin !== origin || url.pathname !== '/sys_script_include.do' || ids.length > 1 || !/^[a-f0-9]{32}$/.test(id)) return;
+      if (form && (form.getTableName() !== 'sys_script_include' || form.getUniqueValue().toLowerCase() !== id || (form.isNewRecord?.() ?? !ids.length))) return;
+      const asked = /^sys_id=([a-f0-9]{32})$/i.exec(url.searchParams.get('sysparm_query') ?? '');
+      if (!ids.length && asked && asked[1].toLowerCase() !== id) return;
       return {id, page, doc:page.document, href:url.href, top:window.location.href};
     } catch { return; } // inaccessible frame or form still loading
   }

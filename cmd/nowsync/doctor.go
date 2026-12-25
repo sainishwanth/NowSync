@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -25,7 +28,9 @@ type editorReport struct {
 }
 
 type report struct {
-	Version string `json:"version"`
+	Jobs    []p.Job `json:"-"`
+	Version string  `json:"version"`
+	Commit  string  `json:"commit,omitempty"`
 	Service struct {
 		State    string `json:"state"`
 		Version  string `json:"version,omitempty"`
@@ -43,7 +48,7 @@ type report struct {
 func (r *report) add(what, next string) { r.Problems = append(r.Problems, problem{what, next}) }
 
 func (a app) doctor() int {
-	r := &report{Version: version, Config: a.places.Config, Workspace: a.places.Workspace, Browsers: []p.BrowserInfo{}, Problems: []problem{}}
+	r := &report{Version: version, Commit: commit, Config: a.places.Config, Workspace: a.places.Workspace, Browsers: []p.BrowserInfo{}, Problems: []problem{}}
 	settings, e := config.Load(a.places.Config)
 	if e != nil {
 		r.add(e.Error(), "correct or delete "+a.places.Config)
@@ -58,7 +63,17 @@ func (a app) doctor() int {
 	}
 	r.checkEditors(settings, found)
 	r.checkWorkspace()
-	code := a.print(r, r.text())
+	var code int
+	if a.export != "" {
+		trace := r.trace()
+		data, err := json.MarshalIndent(trace, "", "  ")
+		if err != nil || export(a.export, string(data)+"\n") != nil {
+			return a.fail(errors.New("cannot create trace file, choose a new writable file"), 1)
+		}
+		code = a.print(trace, "Diagnostic trace saved.")
+	} else {
+		code = a.print(r, r.text())
+	}
 	if len(r.Problems) > 0 {
 		code = 1
 	}
@@ -75,6 +90,13 @@ func (a app) inspect(r *report) (p.ServiceInspectResult, error) {
 		r.Service.State = "running"
 		r.Service.Protocol = fmt.Sprintf("%d.%d", c.Version.Major, c.Version.Minor)
 		found, e = c.Inspect(ctx)
+		if e == nil && a.export != "" {
+			if v, err := c.PushCall(ctx, "job.list", p.JobListParams{}); err == nil {
+				r.Jobs = v.(*p.JobListReply).Result.Jobs
+			} else {
+				r.add("cannot list jobs", "check the service version")
+			}
+		}
 	}
 	switch e {
 	case nil:
@@ -181,7 +203,7 @@ func (r *report) checkWorkspace() {
 
 func (r *report) text() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "nowsync %s\nService: %s %s\nWorkspace: %s\nSettings: %s\n", r.Version, r.Service.State, r.Service.Version, r.Workspace, r.Config)
+	fmt.Fprintf(&b, "%s\nService: %s %s\nWorkspace: %s\nSettings: %s\n", named(), r.Service.State, r.Service.Version, r.Workspace, r.Config)
 	for _, h := range r.Hosts {
 		fmt.Fprintf(&b, "Host for %s: %s %s\n", h.Browser, h.State, strings.Join(h.Extensions, " "))
 	}
@@ -217,4 +239,59 @@ func (r *report) text() string {
 		fmt.Fprintf(&b, "\n- %s\n  Next: %s", x.Problem, x.Next)
 	}
 	return b.String()
+}
+
+// Build the trace from counts and known values. Even problem descriptions
+// can contain account names and paths.
+func (r *report) trace() map[string]any {
+	jobs := r.Jobs
+	states, outcomes, hosts := map[string]int{}, map[string]int{}, map[string]int{}
+	count := func(o string) {
+		if p.KnownOutcome(o) {
+			outcomes[o]++
+		}
+	}
+	for _, j := range jobs {
+		if p.KnownState(j.State) {
+			states[j.State]++
+		}
+		for _, o := range j.Problems {
+			count(o)
+		}
+	}
+	for _, h := range r.Hosts {
+		switch h.State {
+		case nativehost.Missing, nativehost.Installed, nativehost.Outdated, nativehost.Foreign:
+			hosts[h.State]++
+		}
+	}
+	instances, editors := 0, 0
+	for _, b := range r.Browsers {
+		instances += len(b.Instances)
+		for _, i := range b.Instances {
+			if i.Problem != nil {
+				count(*i.Problem)
+			}
+		}
+	}
+	for _, e := range r.Editors {
+		editors += e.Connected
+	}
+	result := map[string]any{"version": safeVersion(r.Version), "serviceVersion": safeVersion(r.Service.Version),
+		"protocol": safeVersion(r.Service.Protocol), "hosts": hosts, "instances": instances, "browsers": len(r.Browsers),
+		"editors": editors, "problems": len(r.Problems), "jobs": len(jobs), "jobsAvailable": jobs != nil,
+		"states": states, "outcomes": outcomes}
+	if r.Service.State == "running" || r.Service.State == "failed" {
+		result["service"] = r.Service.State
+	}
+	return result
+}
+
+var numericVersion = regexp.MustCompile(`^(dev|v?[0-9]{1,5}\.[0-9]{1,5}(\.[0-9]{1,5})?)$`)
+
+func safeVersion(s string) string {
+	if numericVersion.MatchString(s) {
+		return s
+	}
+	return "unknown"
 }

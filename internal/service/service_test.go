@@ -11,6 +11,7 @@ import (
 	"time"
 
 	p "github.com/sainishwanth/NowSync/internal/protocol"
+	"github.com/sainishwanth/NowSync/internal/store"
 )
 
 func TestLoser(t *testing.T) {
@@ -105,5 +106,49 @@ func TestLimits(t *testing.T) {
 	}
 	if _, e := p.ReadFrame(idle); e != io.EOF {
 		t.Fatal("idle handshake", e)
+	}
+}
+
+func TestFiftyLaunches(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	l := &pipes{make(chan net.Conn), make(chan struct{})}
+	queue := filepath.Join(t.TempDir(), "private", "queue")
+	gate := make(chan struct{})
+	results := make(chan error, 50)
+	for range 50 {
+		go func() {
+			<-gate
+			results <- withOwner(queue, func(s *store.Store) error {
+				return serve(ctx, l, newHub(s, Options{}), 5*time.Second)
+			})
+		}()
+	}
+	close(gate)
+	remaining := 50
+	defer func() {
+		cancel()
+		for range remaining {
+			if err := <-results; err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	for range 49 {
+		select {
+		case err := <-results:
+			remaining--
+			if !errors.Is(err, ErrAlreadyRunning) {
+				t.Fatal("expected one owner", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("multiple owners or stalled launch")
+		}
+	}
+	var clients []net.Conn
+	for range 50 {
+		clients = append(clients, l.connect(t))
+	}
+	for _, c := range clients {
+		exchange(t, c, hello, "session.hello")
 	}
 }

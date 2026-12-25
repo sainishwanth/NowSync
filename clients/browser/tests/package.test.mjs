@@ -21,6 +21,14 @@ test('the extension ID is the same everywhere and documented',()=>{
  const id=createHash('sha256').update(der).digest('hex').slice(0,32).replace(/./g,c=>'abcdefghijklmnop'[parseInt(c,16)]);
  assert.ok(readFileSync('README.md','utf8').includes(id),id);
 });
+test('the popup page has every element that its script uses, and native buttons for the commands',()=>{
+ const html=readFileSync('dist/popup.html','utf8'), script=readFileSync('dist/popup.js','utf8');
+ const buttons=[...script.matchAll(/\bcommand\('([\w-]+)'/g)].map(m=>m[1]);
+ assert.equal(buttons.length,4);
+ for(const id of buttons) assert.match(html,new RegExp(`<button id="${id}">[^<]+</button>`));
+ for(const [,id] of script.matchAll(/\bel\('([\w-]+)'\)/g)) assert.ok(html.includes(`id="${id}"`),id);
+ assert.match(html,/<div id="done" role="status">/);
+});
 test('no page content is ever treated as code or markup',()=>{
  for(const file of readdirSync('dist').filter(name=>name.endsWith('.js')))
   assert.doesNotMatch(readFileSync('dist/'+file,'utf8'),/innerHTML|outerHTML|insertAdjacentHTML|eval\(|new Function/,file);

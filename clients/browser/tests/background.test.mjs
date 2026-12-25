@@ -256,6 +256,18 @@ test('open needs a connected instance and a supported table',async()=>{
   assert.deepEqual(await open(tab,{table:'incident'}),{problem:'unsupported_field'});
   assert.equal(service.sent('field.open').length,0);
 });
+test('a record of another table is not offered to the editor, and neither is a note about its unsaved changes',async()=>{
+  const g_form={getTableName:()=>'incident',getUniqueValue:()=>ids.record,isNewRecord:()=>false,modified:true};
+  const tab=browser.tab('/incident.do?sys_id='+ids.record,{g_form});start();await connected();
+  assert.deepEqual((await state(tab)).look,{servicenow:true,unsaved:false});
+  assert.deepEqual(await open(tab),{problem:'no_record'});
+});
+test('a record opened with a query link can be opened in the editor',async()=>{
+  const g_form={getTableName:()=>'sys_script_include',getUniqueValue:()=>ids.record,isNewRecord:()=>false};
+  const tab=browser.tab('/sys_script_include.do?sysparm_query=name=Greeting',{g_form});start();await connected();
+  assert.deepEqual(await open(tab),{result:opened});
+  assert.deepEqual(service.sent('field.open'),[{...target,field:'script'}]);
+});
 test('a refused open keeps the outcome and the reason',async()=>{
   const tab=browser.tab(form);start();await connected();
   service.answers['field.open']=refuse('field_unavailable',{access:'hidden'});

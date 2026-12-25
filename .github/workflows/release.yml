@@ -1,0 +1,67 @@
+name: Unsigned release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check release tag
+        if: github.event_name == 'push'
+        run: test "$GITHUB_REF_NAME" = "v$(cat packaging/VERSION)"
+      - run: echo "NOWSYNC_ROOT=$(mktemp -d /tmp/ns.XXXXXXXX)" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: go vet ./...
+      - run: go test -race ./...
+      - working-directory: clients/browser
+        run: |
+          npm ci
+          npm test
+      - working-directory: clients/vscode
+        run: |
+          npm ci
+          npm test
+          npm run package
+      - run: git diff --exit-code --quiet
+      - run: test -z "$(git status --porcelain)"
+      - run: go run ./packaging release
+      - working-directory: dist
+        run: sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned
+          path: dist/
+          if-no-files-found: error
+
+  draft:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned
+          path: dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "NowSync $GITHUB_REF_NAME (unsigned)" \
+            --notes "Unsigned, without notarization. Review the changelog and verify SHA256SUMS before distribution." dist/*

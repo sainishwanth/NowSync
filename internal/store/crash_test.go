@@ -2,10 +2,14 @@ package store
 
 import (
 	"bufio"
+	"bytes"
+	"database/sql"
 	"database/sql/driver"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -53,6 +57,15 @@ func TestKillHelper(t *testing.T) {
 		sqlite.MustRegisterScalarFunction("interrupt_migration", 0, func(*sqlite.FunctionContext, []driver.Value) (driver.Value, error) { stop(); return nil, nil })
 		migrations = append(migrations, "CREATE TABLE interrupted(x); SELECT interrupt_migration()")
 	}
+	if point == "backup" {
+		writingBackup = func(partial string) {
+			// SQLite has written a part of the copy only.
+			if e := os.Truncate(partial, 6000); e != nil {
+				t.Fatal(e)
+			}
+			stop()
+		}
+	}
 	s := openTest(t, os.Getenv("QUEUE_PATH"))
 	if point == "future" {
 		if _, e := s.db.Exec("pragma user_version=99"); e != nil {
@@ -73,6 +86,51 @@ func TestKillHelper(t *testing.T) {
 	}
 	_, e := s.Stage("a", u)
 	t.Fatal("stage returned", e)
+}
+
+func TestKillDuringBackup(t *testing.T) {
+	path := pathFor(t)
+	s := openTest(t, path)
+	u := fixture(t, "waiting")
+	id, e := s.Stage("a", u)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.db.Exec("DROP TABLE history; DROP TABLE edits; PRAGMA user_version=3"); e != nil {
+		t.Fatal(e)
+	}
+	s.Close()
+	kill(t, "TestKillHelper", "QUEUE_KILL=backup", "QUEUE_PATH="+path)
+	if list, e := Backups(path); e != nil || len(list) != 0 {
+		t.Fatal("an incomplete copy looks like a backup: ", list, e)
+	}
+
+	s = openTest(t, path)
+	if j, e := s.Job(id); e != nil || j.Update != u {
+		t.Fatal("lost work: ", e)
+	}
+	list, e := Backups(path)
+	if e != nil || len(list) != 1 {
+		t.Fatal(list, e)
+	}
+	if info, e := os.Stat(list[0]); e != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
+		t.Fatal("readable by others: ", e)
+	}
+	copied := &Store{}
+	if copied.db, e = sql.Open("sqlite", fileURI(list[0])); e != nil {
+		t.Fatal(e)
+	}
+	defer copied.Close()
+	sound(t, copied)
+	var text []byte
+	if e = copied.db.QueryRow("SELECT snapshot FROM jobs").Scan(&text); e != nil || !bytes.Equal(text, u.Value.Bytes()) {
+		t.Fatal("the backup lacks the text: ", e)
+	}
+	// The incomplete copy holds script text too.
+	left, e := filepath.Glob(filepath.Join(filepath.Dir(path), "*.partial-*"))
+	if e != nil || len(left) != 0 {
+		t.Fatal("left behind: ", left, e)
+	}
 }
 
 func TestKill(t *testing.T) {

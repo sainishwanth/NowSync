@@ -114,3 +114,33 @@ func TestRedactedStartupFailure(t *testing.T) {
 		t.Fatal(code)
 	}
 }
+
+func TestStatusBackups(t *testing.T) {
+	root := private(t)
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "queue.db.backup-123")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"status"}, {"status", "--json"}} {
+		var out bytes.Buffer
+		if run(args, &out, &out) != 0 || !strings.Contains(out.String(), "queue.db.backup-123") || !strings.Contains(out.String(), "script text") {
+			t.Fatal("missing backup warning")
+		}
+	}
+}
+
+func TestStartingOwner(t *testing.T) {
+	l := rootFor(t)
+	f, err := l.Claim()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var reply struct{ PID int }
+	if json.Unmarshal([]byte(inProcess(t, 0, "status", "--json")), &reply) != nil || reply.PID != os.Getpid() {
+		t.Fatal("missing owner pid")
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	_ "modernc.org/sqlite"
 )
@@ -87,7 +88,8 @@ func initialize(db *sql.DB, path string) error {
 	if err != nil {
 		return err
 	}
-	if version < len(migrations) && info.Size() > 0 {
+	upgrade := version < len(migrations) && info.Size() > 0
+	if upgrade {
 		if err = backup(db, path); err != nil {
 			return err
 		}
@@ -99,17 +101,41 @@ func initialize(db *sql.DB, path string) error {
 	if mode != "wal" {
 		return errors.New("queue requires WAL")
 	}
-	return migrate(db, version, migrations)
+	if err = migrate(db, version, migrations); err != nil {
+		return err
+	}
+	if upgrade {
+		if err = pruneBackups(db, path); err != nil {
+			return err
+		}
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	for _, entry := range entries {
+		if entry.Type().IsRegular() && queueCopy(entry.Name(), filepath.Base(path)+".partial-") {
+			err = errors.Join(err, os.Remove(filepath.Join(filepath.Dir(path), entry.Name())))
+		}
+	}
+	return err
 }
+
+var writingBackup = func(partial string) {} // crash injection in tests
 
 // VACUUM INTO includes committed pages still in the WAL.
 func backup(db *sql.DB, path string) error {
-	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".backup-*")
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".partial-*")
 	if err != nil {
 		return err
 	}
 	if err = f.Close(); err == nil {
+		err = protectBackup(f.Name())
+	}
+	if err == nil {
 		_, err = db.Exec("VACUUM INTO ?", f.Name())
+		if err == nil {
+			writingBackup(f.Name())
+			suffix := strings.TrimPrefix(f.Name(), path+".partial-")
+			err = os.Rename(f.Name(), path+".backup-"+suffix)
+		}
 	}
 	if err != nil {
 		os.Remove(f.Name())

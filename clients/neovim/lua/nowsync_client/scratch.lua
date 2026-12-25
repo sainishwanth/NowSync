@@ -2,10 +2,16 @@
 local api = vim.api
 local M = {}
 
+--- Replaces the lines from first up to last, counted from 0.
+function M.change(buf, first, last, lines)
+  -- Changing a read-only buffer would give a warning.
+  vim.bo[buf].readonly, vim.bo[buf].modifiable = false, true
+  api.nvim_buf_set_lines(buf, first, last, false, lines)
+  vim.bo[buf].readonly, vim.bo[buf].modifiable = true, false
+end
+
 function M.fill(buf, text)
-  vim.bo[buf].modifiable = true
-  api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(text:gsub('\n$', ''), '\n', { plain = true }))
-  vim.bo[buf].modifiable = false
+  M.change(buf, 0, -1, vim.split(text:gsub('\n$', ''), '\n', { plain = true }))
 end
 
 --- Puts a new buffer into the current window. It ends with the window.
@@ -16,14 +22,15 @@ local function create(name, text, bar, format)
   for option, value in pairs(format) do vim.bo[option] = value end
   api.nvim_buf_set_name(buf, 'nowsync-local://' .. buf .. '/' .. name)
   M.fill(buf, text)
-  vim.bo.readonly = true
   -- A winbar can run expressions, and some names come from the instance.
   vim.wo.winbar = bar:gsub('%%', '%%%%')
   return buf
 end
 
 --- Shows lines written by this plugin and returns their buffer.
-function M.page(name, lines) return create(name, table.concat(lines, '\n'), 'NowSync ' .. name, {}) end
+function M.page(name, lines, label)
+  return create(name, table.concat(lines, '\n'), label or 'NowSync ' .. name, {})
+end
 
 --- Shows script text with its line endings and returns its buffer.
 function M.show(name, text, label)

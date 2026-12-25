@@ -1,5 +1,6 @@
 import type {FieldOpenResult,Instance} from '../../../contracts/v1/types.js';
-import {supported} from './contract.js';
+import {isOrigin,supported} from './contract.js';
+import {inspect} from './inspect.js';
 import type {Look} from './page.js';
 import {probe} from './probe.js';
 
@@ -173,8 +174,43 @@ async function connection() {
     finally { open.disabled = false; open.focus(); }
   };
 }
+// The commands ask the page directly, because they have to work without the service and before Connect.
+const done = el('done');
+async function commands() {
+  el('commands').hidden = true;
+  done.textContent = '';
+  const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
+  const tabId = tab?.id, origin = tab?.url && new URL(tab.url).origin;
+  if (tabId == null || !isOrigin(origin)) return;
+  const saved = async ()=>{
+    const page = await inspect(tabId,origin);
+    return page.servicenow ? page.record : undefined;
+  };
+  const record = await saved();
+  if (!record) return;
+  const {table,id} = record;
+  const command = (button:string, run:()=>Promise<unknown>, success:string)=>{
+    el(button).onclick = async ()=>{
+      // An emptied status is read out again when the same command runs twice.
+      done.textContent = '';
+      const now = await saved();
+      if (now?.table !== table || now.id !== id) { done.textContent = 'The page changed. Refresh NowSync.'; return; }
+      try {
+        await run();
+        done.textContent = success;
+      } catch { done.textContent = 'The browser could not do this. Try again.'; }
+    };
+  };
+  const copy = (text:string)=>()=>navigator.clipboard.writeText(text);
+  command('copy-id',copy(id),'Sys ID copied.');
+  command('copy-link',copy(`${origin}/${table}.do?sys_id=${id}`),'Link copied.');
+  command('copy-query',copy('sys_id='+id),'Encoded query copied.');
+  command('open-list',()=>chrome.tabs.create({url:`${origin}/${table}_list.do`}),'List opened in a new tab.');
+  el('table').textContent = table;
+  el('commands').hidden = false;
+}
 async function update() {
-  await Promise.all([read(),connection().catch(()=>{ feedback.textContent = 'Reload the extension and try again.'; })]);
+  await Promise.all([read(),commands().catch(()=>{}),connection().catch(()=>{ feedback.textContent = 'Reload the extension and try again.'; })]);
 }
 refresh.onclick = update;
 void update();
