@@ -23,7 +23,8 @@ import (
 
 func command(bin string, args ...string) *exec.Cmd {
 	cmd := exec.Command(bin, args...)
-	cmd.WaitDelay = 2 * time.Second
+	// A pipe that a service keeps open still fails; a busy test computer does not.
+	cmd.WaitDelay = 15 * time.Second
 	return cmd
 }
 
