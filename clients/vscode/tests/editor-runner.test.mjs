@@ -52,3 +52,14 @@ test('Windows installs the VSIX with literal paths even in a folder with spaces'
   assert.deepEqual(command.args.slice(1), [...folders, '--install-extension', vsix]);
   assert.equal(command.env.ELECTRON_RUN_AS_NODE, '1');
 });
+
+test('the command line is found in the versioned folder of a Windows archive', t => {
+  const fs = require('node:fs');
+  const { join } = require('node:path');
+  const folder = fs.mkdtempSync(join(require('node:os').tmpdir(), 'ns-'));
+  t.after(() => fs.rmSync(folder, { recursive: true }));
+  const app = join(folder, '39d5031f21', 'resources', 'app');
+  fs.mkdirSync(app, { recursive: true });
+  const { installCommand } = require('./editor/launch.js');
+  assert.equal(installCommand(join(folder, 'Code.exe'), [], 'x.vsix', 'win32').args[0], join(app, 'out', 'cli.js'));
+});

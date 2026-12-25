@@ -17,7 +17,8 @@ exports.run = async () => {
     } catch (e) {
       // Assertion diffs and subprocess errors can contain the entire document.
       const location = e?.stack?.match(/(?:[\\/])([\w.-]+\.[cm]?js:\d+:\d+)\)?$/m)?.[1];
-      const reason = e?.message === 'time limit' ? 'time limit' : e instanceof Error ? 'failed' : 'rejected';
+      // Only the names that the tests wait for are safe to show.
+      const reason = e?.message === 'time limit' || e?.message?.startsWith('never happened: ') ? e.message : e instanceof Error ? 'failed' : 'rejected';
       error = location ? reason + ' at ' + location : reason;
       failed++;
     }
