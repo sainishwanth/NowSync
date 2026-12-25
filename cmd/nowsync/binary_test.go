@@ -58,7 +58,17 @@ func rootFor(t *testing.T) paths.Locations {
 	if e != nil {
 		t.Fatal(e)
 	}
-	t.Cleanup(func() { stop(t, l) })
+	t.Cleanup(func() {
+		stop(t, l)
+		// Windows does not delete a file that a starter that lost still has open.
+		for range 200 {
+			if os.RemoveAll(l.Dir) == nil {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Error("a nowsync process still uses " + l.Dir)
+	})
 	return l
 }
 
