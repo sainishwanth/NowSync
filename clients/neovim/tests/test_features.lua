@@ -56,7 +56,7 @@ test('commands mappings and info', function(t)
   local fake = require('fake')
   local client = require('nowsync_client')
   client.setup({ cmd = fake.cmd })
-  local names = { 'conflict', 'diff', 'history', 'info', 'push', 'queue', 'refresh', 'report','start', 'status', 'stop' }
+  local names = { 'conflict', 'diff', 'explorer', 'history', 'info', 'open', 'pull', 'push', 'queue', 'refresh', 'report','start', 'status', 'stop' }
   t.eq(names, vim.fn.getcompletion('NowSyncLocal ', 'cmdline'))
   for _, name in ipairs(names) do
     assert(vim.fn.maparg('<Plug>(NowSyncLocal-' .. name .. ')', 'n') ~= '')
@@ -178,4 +178,19 @@ test('reopening preserves manual folds', function(t)
   vim.cmd('3')
   t.eq({ opened = true }, s:call('editor.open', fake.opening(record)))
   t.eq(1, vim.fn.foldclosed(1))
+end)
+
+test('health reports the executable, connection and protocol even offline', function(t)
+  local notes = {}
+  for _, name in ipairs({ 'ok', 'info', 'warn', 'error', 'start' }) do
+    vim.health[name] = function(line) table.insert(notes, line) end
+  end
+  local health = require('nowsync_client.health')
+  require('nowsync_client').setup({ cmd = { 'nowsync-does-not-exist' } })
+  health.check()
+  t.match('was not found.*stopped.*protocol 1%.1', table.concat(notes, ' '))
+  notes = {}
+  require('fake').connect()
+  health.check()
+  t.match(vim.pesc(vim.fn.exepath(vim.v.progpath)) .. '.*Connected.*protocol 1%.1', table.concat(notes, ' '))
 end)

@@ -19,6 +19,7 @@ local outcomes = {
   provider_outdated = 'the browser extension does not know this operation. Update it',
   provider_read_only = 'the connected browser extension cannot push. Update it',
   push_disabled = 'push is off for this instance. To allow it run nowsync push enable',
+  scope_not_found = 'no scope with this name is visible. Check the technical name and your roles',
   scope_unknown = 'the scope of the session or the record is unknown. Check it in ServiceNow',
   set_changed = 'the current update set is another one than before. Push again to review it',
   set_closed = 'the current update set is not in progress. Choose another one in ServiceNow',

@@ -6,6 +6,7 @@ local rpc = require('nowsync_client.rpc')
 
 local M = {
   cmd = { 'nowsync' },
+  major = 1, minor = 1,
   -- Milliseconds before each new attempt. After the last one the user decides.
   delays = { 1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000 },
   -- What the service may ask, by operation; see rpc.new().
@@ -140,7 +141,7 @@ local function greet(link)
     wanted[#wanted + 1] = { name = name, version = 1 }
   end
   needed[#needed + 1] = 'editor.register'
-  local params = { major = 1, minor = 1, clientId = 'neovim-' .. vim.uv.os_getpid(), kind = 'neovim', wanted = wanted }
+  local params = { major = M.major, minor = M.minor, clientId = 'neovim-' .. vim.uv.os_getpid(), kind = 'neovim', wanted = wanted }
   link.peer:request('session.hello', params, handshake, function(err, hello)
     if current ~= link then
       return
@@ -159,7 +160,7 @@ local function greet(link)
     end
     local enabled = {}
     for _, capability in ipairs(hello.enabled or {}) do
-      enabled[capability.name] = capability.version == 1 and hello.major == 1
+      enabled[capability.name] = capability.version == 1 and hello.major == M.major
     end
     for _, name in ipairs(needed) do
       if not enabled[name] then
@@ -231,23 +232,23 @@ function M.moved()
   end
 end
 
---- Sends one of the calls above. Connects first if the connection was lost, but
---- not after the user has stopped it. Calls done(err, result) once.
+--- Calls done(err) once there is a connection. Connects first if it was lost,
+--- but not after the user has stopped it.
+function M.ready(done)
+  if M.status.state == 'connected' then return done() end
+  if M.status.state == 'stopped' then return done({ outcome = 'not_connected' }) end
+  callers[#callers + 1] = done
+  M.start()
+end
+
+--- Sends one of the calls above when there is a connection. Calls
+--- done(err, result) once.
 function M.request(method, params, done)
-  if M.status.state == 'stopped' then
-    return done({ outcome = 'not_connected' })
-  end
-  if M.status.state ~= 'connected' then
-    callers[#callers + 1] = function(err)
-      if err then
-        return done(err)
-      end
-      M.request(method, params, done)
-    end
-    return M.start()
-  end
-  if not current.enabled[method] then return done({ outcome = 'unsupported' }) end
-  current.peer:request(method, params, calls[method], done)
+  M.ready(function(err)
+    if err then return done(err) end
+    if not current.enabled[method] then return done({ outcome = 'unsupported' }) end
+    current.peer:request(method, params, calls[method], done)
+  end)
 end
 
 return M
