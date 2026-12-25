@@ -21,7 +21,12 @@ let screen;
 let records = 0;
 
 const status = text => until('status ' + text, async () => await screen.status() === 'NowSync: ' + text);
-const note = text => until('notification ' + text, async () => (await screen.notes()).some(item => item.includes(text)));
+// VS Code does not pop up a message that follows several others at once, but lists it.
+const note = text => until('notification ' + text, async () => {
+  if ((await screen.notes()).some(item => item.includes(text))) return true;
+  await vscode.commands.executeCommand('notifications.showList');
+  return false;
+});
 
 // Every test has a record of its own, so none depends on what another one left.
 async function open(name, text) {
@@ -52,7 +57,7 @@ async function edited(name) {
 async function push() {
   await vscode.commands.executeCommand('notifications.clearAll');
   const running = run('push');
-  await until('the review', async () => (await screen.rows()).some(row => row.startsWith('Push to ')));
+  await until('the review', async () => (await screen.rows()).some(row => row.startsWith('Push to ')) && await screen.picking());
   return { running };
 }
 
@@ -143,13 +148,15 @@ exports.tests = {
     await screen.click(rows, 'Listed.script.js');
     await until('the file from the tree', () => active() && relative(active().uri.fsPath, path) === '');
 
-    // A cancelled push stays in the queue.
+    // A cancelled push stays in the list. The file has its text, so the service may end the job.
     await type(active(), 'mine ');
     await active().save();
     const { running } = await push();
     await screen.press('Escape', 27);
     await running;
-    await screen.click(rows, 'Listed held, sys_script_include.script');
+    // The name and the state are separate elements, without a space between them.
+    const job = await until('the job', async () => (await screen.texts(rows)).find(text => /^Listed ?(held|discarded), sys_script_include\.script$/.test(text)));
+    await screen.click(rows, job);
     await until('its details', async () => (await screen.texts(rows)).includes('Update set: Greeting work (in progress)'));
   },
 
