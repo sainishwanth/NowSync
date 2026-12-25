@@ -100,6 +100,26 @@ func TestNearestEditor(t *testing.T) {
 	}
 }
 
+// An editor can connect before the workspace folder exists. It has to know the
+// folder by the same path as the files that are opened later.
+func TestRootBeforeTheFirstFile(t *testing.T) {
+	h := hubFor(t)
+	link := filepath.Join(filepath.Dir(h.options.Workspace), "link")
+	if err := os.Symlink(filepath.Dir(h.options.Workspace), link); err != nil {
+		t.Skip("symbolic links unavailable")
+	}
+	h.options.Workspace = filepath.Join(link, "not", "yet")
+	e := editorFor(t, h, "vscode")
+	r := e.ask("editor.register", `{"surface":"vscode","actions":["open","state"]}`).(*p.EditorRegisterReply)
+	if _, err := os.Stat(h.options.Workspace); !os.IsNotExist(err) {
+		t.Fatal("starting an editor created the folder")
+	}
+	path := browserFor(t, h, userA, "7", "one").open("none").Path
+	if !strings.HasPrefix(path, r.Result.WorkspaceRoot+string(filepath.Separator)) {
+		t.Fatalf("root %s, file %s", r.Result.WorkspaceRoot, path)
+	}
+}
+
 func configure(t *testing.T, h *hub, c config.Config) {
 	t.Helper()
 	if err := config.Save(h.options.Config, c); err != nil {

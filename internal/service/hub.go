@@ -132,6 +132,18 @@ func (h *hub) settings() (config.Config, string, error) {
 	return c, h.options.Workspace, nil
 }
 
+// realPath resolves the part of path that exists. The rest will be created as it is named.
+func realPath(path string) string {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	parent := filepath.Dir(path)
+	if parent == path {
+		return path
+	}
+	return filepath.Join(realPath(parent), filepath.Base(path))
+}
+
 func (h *hub) registerEditor(m *member, q p.EditorRegisterParams) (any, error) {
 	if q.Surface != m.kind || !slices.Contains(q.Actions, "open") || !slices.Contains(q.Actions, "state") {
 		return nil, errParams
@@ -141,9 +153,7 @@ func (h *hub) registerEditor(m *member, q p.EditorRegisterParams) (any, error) {
 		return nil, err
 	}
 	// Starting an editor does not create the folder.
-	if real, e := filepath.EvalSymlinks(root); e == nil {
-		root = real
-	}
+	root = realPath(root)
 	page, err := h.store.Resume(math.MaxUint32)
 	if err != nil {
 		return nil, err
