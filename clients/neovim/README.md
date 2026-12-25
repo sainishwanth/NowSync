@@ -7,6 +7,11 @@ dependencies. On Linux, macOS or Windows, put the binary on PATH or set
 PATH only, never in the current folder. Use a signed-in, connected NowSync browser tab
 for pull, remote open, refresh, diff, conflict, push, report and checking a job. Keep other sync plugins in separate workspaces.
 
+## Install from a release
+
+Unpack `nowsync-<version>-neovim.zip` into a folder that can stay, then use the
+**Manual** method below with that folder.
+
 ## Install from the monorepo
 
 Choose one method. Only `clients/neovim` belongs on the runtime path.

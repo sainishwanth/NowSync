@@ -8,6 +8,7 @@ import (
 	"debug/pe"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,6 +36,7 @@ func clients(t *testing.T, root, browser, vscode string) {
 	t.Helper()
 	write(t, `{"version":"`+browser+`"}`, 0600, root, "clients", "browser", "dist", "manifest.json")
 	write(t, "code", 0600, root, "clients", "browser", "dist", "worker.js")
+	neovim(t, root)
 	vsix := filepath.Join(root, "clients", "vscode", "nowsync.vsix")
 	write(t, "", 0600, vsix)
 	f, err := os.Create(vsix)
@@ -55,6 +57,35 @@ func clients(t *testing.T, root, browser, vscode string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// neovim adds a plugin, with a test that no user needs.
+func neovim(t *testing.T, root string) {
+	t.Helper()
+	for _, name := range []string{"README.md", "doc/help.txt", "lua/client/init.lua", "plugin/client.lua", "tests/run.lua"} {
+		write(t, name, 0600, root, "clients", "neovim", filepath.FromSlash(name))
+	}
+}
+
+// zipped returns the names in a file of dist, and its texts.
+func zipped(t *testing.T, root, name string) ([]string, map[string]string) {
+	t.Helper()
+	z, err := zip.OpenReader(filepath.Join(root, "dist", "nowsync-"+version+"-"+name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer z.Close()
+	var names []string
+	texts := map[string]string{}
+	for _, f := range z.File {
+		b, err := fs.ReadFile(z, f.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, f.Name)
+		texts[f.Name] = string(b)
+	}
+	return names, texts
 }
 
 func text(t *testing.T, path ...string) string {
@@ -178,7 +209,7 @@ func TestReleaseChecksumsCoverEveryFile(t *testing.T) {
 		}
 	}
 	start := "nowsync-" + version + "-"
-	want := []string{"SHA256SUMS", start + "darwin-amd64.zip", start + "darwin-arm64.zip", start + "extension.zip", start + "linux-amd64.zip", start + "linux-arm64.zip", start + "vscode.vsix", start + "windows-amd64.zip"}
+	want := []string{"SHA256SUMS", start + "aur.zip", start + "darwin-amd64.zip", start + "darwin-arm64.zip", start + "extension.zip", start + "linux-amd64.zip", start + "linux-arm64.zip", start + "neovim.zip", start + "vscode.vsix", start + "windows-amd64.zip"}
 	if !slices.Equal(names, want) {
 		t.Fatal(names)
 	}
@@ -335,11 +366,12 @@ func TestNamedPackageCommand(t *testing.T) {
 func TestAllZipsWithoutVSIX(t *testing.T) {
 	root := small(t)
 	write(t, `{"version":"`+version+`"}`, 0600, root, "clients", "browser", "dist", "manifest.json")
+	neovim(t, root)
 	if err := run(root, testCommit, []string{"all"}); err != nil {
 		t.Fatal(err)
 	}
 	sums := text(t, root, "dist", "SHA256SUMS")
-	if strings.Count(sums, ".zip\n") != 6 || !strings.Contains(sums, "-extension.zip") {
+	if strings.Count(sums, ".zip\n") != 7 || !strings.Contains(sums, "-extension.zip") || !strings.Contains(sums, "-neovim.zip") {
 		t.Fatal(sums)
 	}
 	for _, s := range systems {
@@ -361,6 +393,51 @@ func TestAllZipsWithoutVSIX(t *testing.T) {
 		}
 		if !slices.Equal(names, []string{"INSTALL.txt", "extension/manifest.json", s.program(), "SHA256SUMS"}) {
 			t.Error(names)
+		}
+	}
+}
+
+func TestNeovimPluginWithoutItsTests(t *testing.T) {
+	root := small(t)
+	clients(t, root, version, version)
+	if err := release(root, testCommit); err != nil {
+		t.Fatal(err)
+	}
+	if names, _ := zipped(t, root, "neovim.zip"); !slices.Equal(names, []string{"README.md", "doc/help.txt", "lua/client/init.lua", "plugin/client.lua"}) {
+		t.Fatal(names)
+	}
+	if err := os.RemoveAll(filepath.Join(root, "clients", "neovim")); err != nil {
+		t.Fatal(err)
+	}
+	if err := release(root, testCommit); err == nil {
+		t.Fatal("a release without the Neovim plugin")
+	}
+}
+
+// The package names files of this release only, each with its own checksum.
+func TestArchPackageNamesThisRelease(t *testing.T) {
+	root := small(t)
+	clients(t, root, version, version)
+	if err := release(root, testCommit); err != nil {
+		t.Fatal(err)
+	}
+	names, texts := zipped(t, root, "aur.zip")
+	if !slices.Equal(names, []string{"PKGBUILD", "nowsync-bin.install"}) {
+		t.Fatal(names)
+	}
+	pkgbuild := texts["PKGBUILD"]
+	if strings.Contains(pkgbuild, "@") || !strings.Contains(pkgbuild, "\npkgver="+version+"\n") {
+		t.Error(pkgbuild)
+	}
+	for variable, file := range map[string]string{"sha256sums_x86_64": "linux-amd64.zip", "sha256sums_aarch64": "linux-arm64.zip"} {
+		sum := fmt.Sprintf("%x", sha256.Sum256([]byte(text(t, root, "dist", "nowsync-"+version+"-"+file))))
+		if !strings.Contains(pkgbuild, "\n"+variable+"=('"+sum+"')\n") {
+			t.Error(variable, "is not the checksum of", file)
+		}
+	}
+	for _, file := range []string{"neovim.zip", "vscode.vsix"} {
+		if sum := fmt.Sprintf("'%x'", sha256.Sum256([]byte(text(t, root, "dist", "nowsync-"+version+"-"+file)))); !strings.Contains(pkgbuild, sum) {
+			t.Error("no checksum of", file)
 		}
 	}
 }

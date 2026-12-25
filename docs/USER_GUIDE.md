@@ -58,11 +58,22 @@ The toolbar can still preview a Script Include when the service is not running. 
 
 ## Install
 
-Nothing is published, and there is no download. Someone has to give you the zip, or you build an unsigned one from this tree. From the repository root, `go run ./packaging` writes one zip for this computer there, and prints its path. `go run ./packaging release` writes the zips, the extension zip, the VS Code package and `SHA256SUMS` into `dist/`. The steps are in [RELEASING.md](RELEASING.md).
+A release has these files. You need the zip for your computer, and the package of your editor.
+
+| File | Holds |
+|---|---|
+| `nowsync-0.2.0-<system>.zip` | The program and the browser extension |
+| `nowsync-0.2.0-neovim.zip` | The Neovim plugin |
+| `nowsync-0.2.0-vscode.vsix` | The VS Code extension |
+| `nowsync-0.2.0-aur.zip` | The files that build a package for Arch Linux |
+| `nowsync-0.2.0-extension.zip` | Only the browser extension |
+| `SHA256SUMS` | The checksum of each file above |
+
+There is no public release yet. Someone has to give you these files, or you build them from this tree. From the repository root, `go run ./packaging` writes one zip for this computer there, and prints its path. `go run ./packaging release` writes all files of the table into `dist/`. The steps are in [RELEASING.md](RELEASING.md).
 
 Use the zip for your computer. The names use `amd64` for 64-bit Intel and `arm64` for 64-bit ARM: `windows-amd64`, `linux-amd64`, `linux-arm64`, `darwin-amd64`, `darwin-arm64`. A release file is named `nowsync-0.2.0-` plus that system, such as `nowsync-0.2.0-windows-amd64.zip`.
 
-When `SHA256SUMS` sits beside those files, check it before you unpack. It lists the zip files and, when a release wrote one, the `.vsix`. It shows that those files were not damaged. It does not show who made them. It does not list the program inside the zip.
+When `SHA256SUMS` sits beside those files, check it before you unpack. It lists the zip files and the `.vsix`. When you have only some of them, add `--ignore-missing` on Linux or macOS. It shows that those files were not damaged. It does not show who made them. It does not list the program inside the zip.
 
 ```text
 Linux    sha256sum -c SHA256SUMS
@@ -109,6 +120,19 @@ export PATH="$HOME/.local/share/nowsync:$PATH"
 fish: `fish_add_path --move "$HOME/.local/share/nowsync"`
 
 Put that line in the shell file you already use if you want it after a new login. NowSync does not write that file.
+
+### Arch Linux
+
+`nowsync-0.2.0-aur.zip` holds a `PKGBUILD`. It is not in the AUR. Unpack it into an empty folder, and copy the `linux` zip for your computer, the `neovim` zip and the `vsix` into the same folder. In that folder, as your own user:
+
+```sh
+makepkg -si
+nowsync host install --browser brave --extension-id fkkjlbnipecgbggiglbjmjhidjjemmgp
+```
+
+The program is `/usr/bin/nowsync`. The extension, the Neovim plugin and the VS Code package are in `/usr/share/nowsync`. Load `/usr/share/nowsync/extension` in the browser.
+
+Pacman updates and removes this program. Do not run `nowsync install`, because that makes a second copy. After an update run `nowsync stop` and reload the extension. Before you remove the package run `nowsync host remove --browser all`.
 
 ### macOS
 
@@ -311,13 +335,13 @@ The 64 MiB queue limit counts the proposed and previous texts of all jobs except
 
 ## Neovim
 
-Needs Neovim 0.10 or newer and the `nowsync` program. Add `clients/neovim` to the runtime path. One way, from this tree:
+Needs Neovim 0.10 or newer and the `nowsync` program. Unpack `nowsync-0.2.0-neovim.zip` into a folder that can stay, and add that folder to the runtime path in `init.lua`:
 
 ```lua
-vim.opt.runtimepath:prepend("/path/to/NowSync/clients/neovim")
+vim.opt.runtimepath:prepend("/path/to/nowsync-neovim")
 ```
 
-For help tags: `:helptags /path/to/NowSync/clients/neovim/doc`, then `:help nowsync-client`.
+With this tree the folder is `clients/neovim`, and with the Arch package it is `/usr/share/nowsync/neovim`. For help tags: `:helptags /path/to/nowsync-neovim/doc`, then `:help nowsync-client`. Where that folder is read-only, the help stays readable as the file `doc/nowsync-client.txt`.
 
 A UI starts one `nowsync connect` child. To point at a full path, or to start it yourself:
 
@@ -355,7 +379,7 @@ There is no default key map. Each command has a `<Plug>(NowSyncLocal-<command>)`
 
 ## VS Code
 
-Needs VS Code 1.150 or newer. Build `clients/vscode` with `npm ci && npm run package` and install the `.vsix`, or run the extension from this checkout.
+Needs VS Code 1.150 or newer. Install `nowsync-0.2.0-vscode.vsix`: in the Extensions view choose Install from VSIX, or run `code --install-extension nowsync-0.2.0-vscode.vsix`. From this tree, `npm ci && npm run package` in `clients/vscode` makes the same package.
 
 Set NowSync: Binary (`nowsync.binary`) to the program, for this computer. A workspace setting cannot choose it. If a workspace tries, the extension ignores it and says so. In an untrusted workspace the extension stays off.
 
@@ -383,7 +407,7 @@ Saving never pushes. Save As drops the record identity, because the new path is 
 
 Stop the editors or leave them running. Unpack the newer zip and run its `nowsync install`. It stops the service, replaces the program, and keeps the previous one. The new program must start and report its own version. If it does not, the previous program is put back. `install.json` in the program folder records both.
 
-Replace the extension folder with the new one and reload the extension in the browser. Reload the VS Code extension the same way. An older browser extension may still connect but cannot supply the default-set flag required for pushes.
+Replace the extension folder with the new one and reload the extension in the browser. Replace the Neovim plugin folder and restart Neovim, or install the new `.vsix` and reload VS Code. An older browser extension may still connect but cannot supply the default-set flag required for pushes.
 
 On Linux and macOS the program file is replaced in one step. Windows cannot replace a program that is running, so the old file is moved aside as `nowsync-old-*.exe` and deleted by the next update. If the computer stops between those two steps, run `nowsync install --repair` from a copy you trust.
 

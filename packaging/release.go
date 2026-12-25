@@ -3,7 +3,8 @@ package main
 import (
 	"archive/zip"
 	"bytes"
-	_ "embed"
+	"crypto/sha256"
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +21,11 @@ var versionFile string
 
 // version is the version of everything in a release.
 var version = strings.TrimSpace(versionFile)
+
+// aur holds the Arch Linux package. It installs the files of a release.
+//
+//go:embed aur
+var aur embed.FS
 
 type system struct{ goos, goarch, name string }
 
@@ -196,11 +202,58 @@ func allZips(root, commit string, client *zip.Reader) (err error) {
 	if err = writeZip(start+"extension.zip", extension, names); err != nil {
 		return err
 	}
+	if err = neovimZip(start+"neovim.zip", filepath.Join(root, "clients", "neovim")); err != nil {
+		return err
+	}
+	// The Arch package needs the VS Code package too, so only a full release has it.
+	if client != nil {
+		if err = aurZip(start); err != nil {
+			return err
+		}
+	}
 	_, sums, err := checksums(dist)
 	if err != nil {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dist, "SHA256SUMS"), []byte(sums), 0644)
+}
+
+// neovimZip packs the plugin without its tests.
+func neovimZip(out, dir string) error {
+	names, _, err := checksums(dir)
+	if err != nil {
+		return err
+	}
+	return writeZip(out, dir, slices.DeleteFunc(names, func(name string) bool { return strings.HasPrefix(name, "tests/") }))
+}
+
+// aurZip fills the version and checksums into the Arch package. The files whose
+// names begin with start must be finished.
+func aurZip(start string) error {
+	values := []string{"@VERSION@", version}
+	for mark, name := range map[string]string{"@NEOVIM@": "neovim.zip", "@VSCODE@": "vscode.vsix", "@AMD64@": "linux-amd64.zip", "@ARM64@": "linux-arm64.zip"} {
+		b, err := os.ReadFile(start + name)
+		if err != nil {
+			return err
+		}
+		values = append(values, mark, fmt.Sprintf("%x", sha256.Sum256(b)))
+	}
+	dir, err := os.MkdirTemp("", "nowsync-aur")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	names := []string{"PKGBUILD", "nowsync-bin.install"}
+	for _, name := range names {
+		b, err := aur.ReadFile("aur/" + name)
+		if err != nil {
+			return err
+		}
+		if err = os.WriteFile(filepath.Join(dir, name), []byte(strings.NewReplacer(values...).Replace(string(b))), 0644); err != nil {
+			return err
+		}
+	}
+	return writeZip(start+"aur.zip", dir, names)
 }
 
 // checkExtension refuses a build that is unfinished or was left by another version.

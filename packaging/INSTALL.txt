@@ -25,7 +25,11 @@ first command, on Linux and macOS ./nowsync
    folder as an unpacked extension.
    If there is none, build it from the repository and load clients/browser/dist:
    cd clients/browser && npm ci && npm run build
-3. nowsync doctor
+3. Add your editor. Its package is a separate file of the same release.
+   Neovim   Unpack nowsync-<version>-neovim.zip and add that folder to the
+            runtimepath in init.lua. Its README.md shows how.
+   VS Code  code --install-extension nowsync-<version>-vscode.vsix
+4. nowsync doctor
 
 Pushing stays off until: nowsync push enable <origin>
 
@@ -33,7 +37,7 @@ Later
 -----
 Update     Unpack the newer zip and run its nowsync install. It stops the
            service, replaces the program and keeps the previous one. Replace the
-           extension folder too and reload the extension.
+           extension folder and the editor package too, and reload them.
 Go back    nowsync install --rollback
 Repair     Run install --repair from an unpacked zip.
 Remove     nowsync uninstall

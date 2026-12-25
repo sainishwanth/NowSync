@@ -5,14 +5,20 @@
 1. Choose a three-part numeric version in `packaging/VERSION`. Use the same number in `clients/browser/public/manifest.json` and `clients/vscode/package.json`. Refresh the VS Code lockfile's package version. Record user-visible changes in `CHANGELOG.md`.
 2. Work from a clean checkout at the repository root. Use the Go toolchain from `go.mod`, Node 26 and the checked-in npm lockfiles. Use a private test root, for example `export NOWSYNC_ROOT="$(mktemp -d /tmp/ns.XXXXXXXX)"` on Linux. Keep this variable set for all tests and smoke checks. Stop any test service before removing its temporary folder.
 3. Run `go vet ./...` and `go test -race ./...`. The packaging tests compare the built program with both client versions. In each of `clients/browser` and `clients/vscode`, run `npm ci` and `npm test`. In `clients/vscode` also run `npm run package`. Check that `git status --porcelain` is empty.
-4. From the repository root run `go run ./packaging release`. It checks both built clients, replaces previous NowSync outputs in `dist/` and writes five native zips, a standalone browser zip, a VSIX and SHA256SUMS. Save any earlier builds elsewhere first. In `dist/` run `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. In PowerShell compare `Get-FileHash` results with the list.
+4. From the repository root run `go run ./packaging release`. It checks both built clients, replaces previous NowSync outputs in `dist/` and writes five native zips, a standalone browser zip, the Neovim plugin, a VSIX, the Arch package files and SHA256SUMS. Save any earlier builds elsewhere first. In `dist/` run `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. In PowerShell compare `Get-FileHash` results with the list.
 5. Rebuild with identical source, commit, toolchain and client inputs and compare the checksum lists. On each supported machine, extract its zip and check the inner sums. Run the extracted program's `version --json`, `install --browser chrome` and `doctor --json` in a private root. Check the version and commit against the tag and the program entry in `program/install.json`. An isolated root without a running service or editor may report diagnostic problems. Exercise update, repair, rollback and removal with disposable data. Never use a real instance for these checks.
 
 ## Local builds
 
 Run `go run ./packaging` for this machine or pass one or more targets, for example `go run ./packaging windows/amd64 linux/amd64 linux/arm64 darwin/arm64 darwin/amd64`. The zips appear at the repository root and include the browser build when present. The x64 packages use Go's name `amd64`. Check the filename before launching. The OS can reject a foreign binary before the installer runs.
 
-Use `go run ./packaging all` for the six zips and their checksums in `dist/` without a VSIX. It requires a built browser extension. Only `release` prepares the full set. Packaging sets the version and Git revision at link time and marks a modified checkout with `-dirty`. A plain `go build ./cmd/nowsync` reports `dev`.
+Use `go run ./packaging all` for the seven zips and their checksums in `dist/` without the VSIX and the Arch package. It requires a built browser extension. Only `release` prepares the full set. Packaging sets the version and Git revision at link time and marks a modified checkout with `-dirty`. A plain `go build ./cmd/nowsync` reports `dev`.
+
+## Arch Linux package
+
+`packaging/aur` holds a `PKGBUILD` with marks for the version and checksums. `release` fills them in and writes `nowsync-<version>-aur.zip`. Test it by unpacking it beside the other release files and running `makepkg` there; it uses files that are already in the folder.
+
+Do not publish it to the AUR yet. The AUR needs a download that works without signing in, and this repository is private. The project also needs a licence that permits redistribution, and the `license` line has to name it. Then publish the release, generate `.SRCINFO` with `makepkg --printsrcinfo`, and push both files and the install script from the maintainer's own AUR account.
 
 ## Review a draft
 
