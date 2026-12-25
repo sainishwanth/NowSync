@@ -65,7 +65,7 @@ A client may use only enabled operations. Capability versions are all `1`.
 | `service.stop` | cli | → `stopping`. The service answers, then exits. |
 | `job.inspect`, `events.resume` | any | Job state and changes since a cursor. |
 | `job.export` | cli | Job → its text. Held and conflict jobs only. |
-| `job.discard` | cli | Job → `discarded`. Held and conflict jobs only. The text is removed from the job; older database backups may still hold it. |
+| `job.discard` | cli | Job → `discarded`. Held and conflict jobs only. The text is removed from the job and overwritten in the database; older database backups may still hold it. |
 
 ### Service to client
 
@@ -87,6 +87,8 @@ the entry’s own sys_mod_count. Return [] only for known absence. Report inacce
 For provider.update check the supplied account, scope, set and record revision, then PATCH the single allowlisted
 field once. Never retry. Return the updated record metadata. Use update_rejected only for a definite refusal.
 A missing or ambiguous reply means delivery_unknown. Both operations have a 20 second deadline.
+After such a reply `job.reconcile` answers `unknown` for an unchanged record until two minutes after the
+dispatch, and `rejected` with the value `not_saved` only later. Until then the record accepts no other push.
 See fixtures/messages.json for complete request and reply examples. session.describe remains unsupported.
 
 ## Rules for the browser

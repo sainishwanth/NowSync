@@ -19,12 +19,19 @@ import (
 	"unicode/utf8"
 )
 
+// settling is how long after a push without an answer an unchanged record proves
+// nothing. The browser gives up after 18 seconds and the service after 20
+// (waits.read), so the update leaves within that time or never. Nothing here
+// limits how long the instance then works on it, so allow five times as long again.
+const settling = 6 * 20 * time.Second
+
 func stamp(n int64) string { return time.Unix(n, 0).UTC().Format(time.RFC3339) }
 
 type editData struct {
 	Job        p.Job
 	Approval   string
 	Expires    time.Time
+	Settled    time.Time // from then on an unchanged record means that the update did not arrive
 	Production bool
 }
 
@@ -331,12 +338,15 @@ func (h *hub) commit(ctx context.Context, m *member, q p.EditCommitParams) (any,
 	if !h.now().Before(a.Expires) || ctx.Err() != nil {
 		return h.finish(&j, a, d.Hold, "approval_expired")
 	}
-	if e = h.store.SetEntries(j.ID, j.Version, entries); e != nil {
+	j.Update.Entries = entries
+	a.Settled = h.now().Add(settling)
+	raw, e := json.Marshal(a)
+	if e != nil {
 		return nil, e
 	}
 	send, stop := context.WithTimeout(ctx, h.wait.read)
 	defer stop()
-	sent, e := h.store.Dispatch(j.ID, j.Version, func(u d.Update) error {
+	sent, e := h.store.DispatchEdit(j, raw, func(u d.Update) error {
 		if dispatched, err := h.store.Job(j.ID); err == nil {
 			h.changed(dispatched)
 		}
@@ -355,6 +365,8 @@ func (h *hub) commit(ctx context.Context, m *member, q p.EditCommitParams) (any,
 	if e != nil {
 		return h.finish(&j, a, d.Refused, "update_rejected")
 	}
+	// The instance has answered, so it has nothing left to do.
+	a.Settled = h.now()
 	if e = h.move(&j, a, d.Acknowledged); e != nil {
 		return nil, e
 	}
@@ -377,9 +389,10 @@ func (h *hub) verify(ctx context.Context, b *browser.Provider, j *store.Job, a e
 	read, cancel := context.WithTimeout(ctx, 2*h.wait.read)
 	defer cancel()
 	u := j.Update
+	settled := !h.now().Before(a.Settled) // before the read, which can be slow
 	o, err := b.Reconcile(read, u)
 	evidence := o.Evidence(u)
-	if evidence.Value == d.NotChecked {
+	if evidence.Value == d.NotChecked || evidence.Value == d.Unsaved && !settled {
 		return h.unknown(j, a)
 	}
 	value := map[d.Proof]string{d.Matched: "matched", d.Different: "mismatch", d.Unsaved: "not_saved"}[evidence.Value]
@@ -436,6 +449,14 @@ func (h *hub) reconcile(ctx context.Context, m *member, key string) (any, error)
 	b, e := h.provider(m, a.Job.Origin, j.Update.Identity.Principal)
 	if e != nil {
 		return nil, e
+	}
+	// An earlier version did not store the time, but it was before the last change.
+	if a.Settled.IsZero() {
+		a.Settled = time.Unix(j.Updated, 0).Add(settling)
+	}
+	// The clock was set back. Do not block the record until it catches up.
+	if limit := h.now().Add(settling); a.Settled.After(limit) {
+		a.Settled = limit
 	}
 	if abandoned {
 		if e = h.move(&j, a, d.Uncertain); e != nil {
