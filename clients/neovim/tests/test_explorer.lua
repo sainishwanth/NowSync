@@ -1,6 +1,11 @@
 local ui = require('ui')
 local api = vim.api
 
+--- The file of the current buffer. The temporary folder of Windows can have a short name.
+local function current()
+  return vim.fs.normalize(assert(vim.uv.fs_realpath(api.nvim_buf_get_name(0))))
+end
+
 --- Opens the explorer next to the current window and returns its window.
 local function explore(t)
   vim.cmd('NowSyncLocal explorer')
@@ -46,7 +51,7 @@ test('shows the workspace as a tree and reads a folder when it is opened', funct
   press('sys_script_include')
   t.eq({ false, true, '' }, { vim.bo.modifiable, vim.bo.readonly, vim.v.warningmsg })
   press('Greeting.script.js')
-  t.eq(path, vim.fs.normalize(api.nvim_buf_get_name(0)))
+  t.eq(path, current())
   t.eq(2, #api.nvim_tabpage_list_wins(0))
   t.eq(0, ui.sent(t, s, 'field.refresh'))
 end)
@@ -131,9 +136,10 @@ test('shows and opens files with unusual names', function(t)
   for _, request in ipairs(s.requests) do
     assert(not request.params.path or not request.params.path:find('[\n\xfc]'), 'sent a path that the contract does not allow')
   end
-  local text = table.concat(ui.shown(), '\n')
-  local _, unknown = text:gsub('script%.js  no record', '')
-  assert(unknown >= #other, 'no state for a name that cannot be sent')
+  t.wait('a state for the names that cannot be sent', function()
+    local _, unknown = table.concat(ui.shown(), '\n'):gsub('script%.js  no record', '')
+    return unknown >= #other
+  end)
   t.eq({}, t.notes)
 end)
 
@@ -285,7 +291,7 @@ test('completes and opens literal workspace paths one folder at a time', functio
   local matches = vim.fn.getcompletion(cmd .. folder .. '100', 'cmdline')
   t.eq(1, #matches)
   vim.cmd(cmd .. matches[1])
-  t.eq(path, vim.fs.normalize(api.nvim_buf_get_name(0)))
+  t.eq(path, current())
   vim.cmd(cmd .. '../outside')
   t.note('workspace file')
 end)
@@ -335,5 +341,5 @@ test('completes a partially typed file with escaped spaces in a portable workspa
   local files = vim.fn.getcompletion(cmd .. prefix, 'cmdline')
   t.eq(1, #files)
   vim.cmd(cmd .. files[1])
-  t.eq(path, vim.fs.normalize(api.nvim_buf_get_name(0)))
+  t.eq(path, current())
 end)
