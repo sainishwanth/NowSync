@@ -49,7 +49,8 @@ An editor that is already connected is always used first. Otherwise nowsync star
 
 ## Files
 
-Scripts are at `<workspace>/<instance>/<scope>/<table>/<name>.<field>.js`. When two records would share a name, the
+Scripts are at `<workspace>/<instance>/<scope>/<table>/<name>.<field>.js`. The template of a widget ends in
+`.template.html` and its CSS in `.css.css`. When two records would share a name, the
 later one gets part of its sys_id. The database, not the name, decides which record a file belongs to, so a renamed or
 copied file is not connected to a record.
 

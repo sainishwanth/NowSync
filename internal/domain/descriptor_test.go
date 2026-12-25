@@ -1,15 +1,66 @@
 package domain
 
-import "testing"
+import (
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
 
 func TestDescriptors(t *testing.T) {
-	if d, ok := Describe("sys_script_include", "script"); !ok || d.Extension != "js" {
-		t.Fatal("missing the Script Include")
+	want := []Descriptor{
+		{Table: "sys_script_include", Field: "script", Extension: "js", Writable: true},
+		{Table: "sys_script", Field: "script", Extension: "js", Writable: true},
+		{Table: "sys_script_client", Field: "script", Extension: "js", Writable: true},
+		{Table: "sp_widget", Field: "script", Extension: "js", Writable: true},
+		{Table: "sp_widget", Field: "template", Extension: "html", Writable: true},
+		{Table: "sp_widget", Field: "css", Extension: "css", Writable: true},
+		{Table: "sys_ui_script", Field: "script", Extension: "js", Writable: true},
 	}
-	for _, name := range [][2]string{{"sys_user", "script"}, {"sys_script_include", "name"}, {"", ""}} {
+	for _, d := range want {
+		if got, ok := Describe(d.Table, d.Field); !ok || got != d {
+			t.Errorf("%s.%s: got %+v, %t", d.Table, d.Field, got, ok)
+		}
+	}
+	if len(descriptors) != len(want) {
+		t.Errorf("%d descriptors, want %d", len(descriptors), len(want))
+	}
+	for _, name := range [][2]string{{"sys_user", "script"}, {"sys_script_include", "name"}, {"", ""},
+		{"sys_script", "template"}, {"sys_script_client", "css"}, {"sys_ui_script", "name"}, {"sp_widget", "client_script"}, {"sp_widget", "link"}} {
 		if _, ok := Describe(name[0], name[1]); ok {
 			t.Error("allowed", name)
 		}
+	}
+}
+
+// The extension keeps its own list, so that the service alone cannot widen what is read.
+func TestBrowserAllowlist(t *testing.T) {
+	source, err := os.ReadFile("../../clients/browser/src/contract.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, found := strings.Cut(string(source), "export const supported = [")
+	list, _, closed := strings.Cut(list, "];")
+	if !found || !closed {
+		t.Fatal("no list of supported fields in contract.ts")
+	}
+	entry := regexp.MustCompile(`\{table:'([a-z_]+)', field:'([a-z_]+)'\},?`)
+	// Anything that this test cannot read could hide a difference.
+	if rest := strings.TrimSpace(entry.ReplaceAllString(list, "")); rest != "" {
+		t.Fatalf("unreadable entry in contract.ts: %q", rest)
+	}
+	var browser, service []string
+	for _, m := range entry.FindAllStringSubmatch(list, -1) {
+		browser = append(browser, m[1]+"."+m[2])
+	}
+	for _, d := range descriptors {
+		service = append(service, d.Table+"."+d.Field)
+	}
+	slices.Sort(browser)
+	slices.Sort(service)
+	if !slices.Equal(browser, service) {
+		t.Errorf("the lists differ\nbrowser %q\nservice %q", browser, service)
 	}
 }
 

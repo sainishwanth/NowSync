@@ -19,7 +19,7 @@ var advice = map[p.Outcome][2]string{
 	"too_large":             {"the text is too large to transfer", "edit this field in ServiceNow"},
 	"invalid_reply":         {"the browser returned something else than was asked for", "update the extension and nowsync to the same version"},
 	"busy":                  {"too many operations are running", "wait a moment and try again"},
-	"unsupported_field":     {"NowSync does not handle this table and field", "use sys_script_include and script"},
+	"unsupported_field":     {"NowSync does not handle this table and field", "use a table and field from the list in the README"},
 	"not_in_workspace":      {"this file does not belong to a ServiceNow record", "open the field with NowSync first"},
 	"file_unavailable":      {"the file or its folder cannot be read or written, or is not UTF-8", "check that it exists and is not locked by another program"},
 	"invalid_config":        {"the settings file is not valid", "run nowsync config list"},

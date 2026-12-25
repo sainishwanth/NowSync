@@ -1,7 +1,8 @@
 package domain
 
 // Descriptor names one field that NowSync can open. This table is the only place
-// that decides which tables and fields are read and written.
+// that decides which tables and fields are read and written. The extension keeps
+// the same pairs in clients/browser/src/contract.ts.
 type Descriptor struct {
 	Table, Field string
 	Writable     bool
@@ -10,6 +11,12 @@ type Descriptor struct {
 
 var descriptors = []Descriptor{
 	{Table: "sys_script_include", Field: "script", Extension: "js", Writable: true},
+	{Table: "sys_script", Field: "script", Extension: "js", Writable: true},
+	{Table: "sys_script_client", Field: "script", Extension: "js", Writable: true},
+	{Table: "sp_widget", Field: "script", Extension: "js", Writable: true},
+	{Table: "sp_widget", Field: "template", Extension: "html", Writable: true},
+	{Table: "sp_widget", Field: "css", Extension: "css", Writable: true},
+	{Table: "sys_ui_script", Field: "script", Extension: "js", Writable: true},
 }
 
 func Describe(table, field string) (Descriptor, bool) {

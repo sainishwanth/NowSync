@@ -13,7 +13,7 @@ Development ID: `fkkjlbnipecgbggiglbjmjhidjjemmgp`
 
    `brave`, `chromium` and `edge` work the same way. `nowsync host status` shows what is installed.
 3. Open the instance, click the toolbar icon, then Connect. That grants this origin only.
-4. On a saved Script Include, choose Open in editor. Alt+Shift+O opens it in the default editor.
+4. On the form of a saved Script Include, business rule, client script, UI script or widget, choose Open in editor. For a widget, choose the field first: `script`, `template` or `css`. Alt+Shift+O opens the `script` field in the default editor.
 
 The Phase 0 preview still works when the service is not running.
 

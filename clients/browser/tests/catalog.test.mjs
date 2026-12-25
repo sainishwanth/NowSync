@@ -1,0 +1,67 @@
+// Every field beside the Script Include, through the whole worker.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {start} from '../dist/background.js';
+import {Chrome} from './chrome.mjs';
+import {Instance,ids,origin} from './instance.mjs';
+import {Service,opened} from './service.mjs';
+const catalog=[['sys_script','script'],['sys_script_client','script'],['sp_widget','script'],['sp_widget','template'],['sp_widget','css'],['sys_ui_script','script']];
+const exact='\ufeff/* saved λ */\r\n\t<b>\n\n';
+
+async function setup(table,fields) {
+  const remote=new Instance();
+  const row={sys_id:ids.record,name:'Acme greeting',...fields,sys_scope:ids.scope,'sys_scope.scope':'x_acme_app',
+    sys_mod_count:'7',sys_updated_on:'2026-01-02 03:04:05',sys_updated_by:'dev.example'};
+  remote.tables[table]=[row];
+  const browser=globalThis.chrome=new Chrome(remote), service=new Service(browser);
+  const tab=browser.tab(`/${table}.do?sys_id=${ids.record}`,{active:true});
+  const say=m=>new Promise(resolve=>browser.runtime.onMessage.emit(m,{id:browser.runtime.id},resolve));
+  start();
+  browser.granted.add(origin+'/*');
+  await say({do:'connect',origin});
+  const target={origin,table,recordId:ids.record};
+  const change={...target,text:exact+'next',revision:'7',userId:ids.user,scopeId:ids.scope,updateSetId:ids.set,operationId:'op'};
+  return {remote,row,browser,service,tab,say,target,change,patches:()=>remote.calls.filter(c=>c.startsWith('PATCH'))};
+}
+
+for (const [table,field] of catalog) test(`${table}.${field} is opened, read, pushed once and captured per record`,async()=>{
+  const {remote,row,service,tab,say,target,change,patches}=await setup(table,{[field]:exact});
+  const state=await say({do:'state',tabId:tab.id,url:tab.url});
+  assert.deepEqual(state.look.record,{table,id:ids.record});
+  assert.deepEqual(await say({do:'open',tabId:tab.id,...target,field,editor:'none'}),{result:opened});
+  assert.deepEqual(service.sent('field.open'),[{...target,field,preferredEditor:'none'}]);
+
+  const {result}=await service.ask('provider.read',{...target,fields:[field]});
+  assert.deepEqual(result.fields,[{field,access:'present',text:exact}]);
+  assert.equal(result.name,'Acme greeting');assert.deepEqual(result.scope,{id:ids.scope,name:'x_acme_app'});
+
+  assert.equal((await service.ask('provider.update',{...change,field})).result.revision,'8');
+  assert.deepEqual(patches(),[`PATCH /api/now/table/${table}/${ids.record} ${JSON.stringify({[field]:exact+'next'})}`]);
+  assert.equal(row[field],exact+'next');
+
+  const entry={update_set:ids.set,sys_mod_count:'1',sys_updated_on:'2026-01-02 03:05:06',sys_updated_by:'dev.example'};
+  remote.tables.sys_update_xml=[{...entry,sys_id:ids.other,name:`${table}_${ids.record}`},{...entry,sys_id:ids.set,name:`${table}_${ids.other}`}];
+  const captured=await service.ask('provider.capture',{...target,updateSetId:ids.set});
+  assert.deepEqual(captured.result.entries.map(e=>e.id),[ids.other]);
+});
+for (const [table,field] of catalog) test(`${table}.${field}: a lost reply is not sent again`,async()=>{
+  const {remote,service,change,patches}=await setup(table,{[field]:exact});
+  remote.before=(path,method)=>method==='PATCH'?{status:500,type:'text/plain',body:'no'}:undefined;
+  assert.equal((await service.ask('provider.update',{...change,field})).error.data.outcome,'instance_unavailable');
+  assert.equal(patches().length,1);
+});
+for (const [table,field] of [['sys_script','condition'],['sys_script_client','css'],['sp_widget','client_script'],['sp_widget','link'],['sys_ui_script','description'],['sys_ui_page','html']])
+  test(`${table}.${field} is refused without a request`,async()=>{
+    const {remote,service,tab,say,target,change}=await setup(table,{[field]:exact});
+    const calls=remote.calls.length;
+    assert.deepEqual(await say({do:'open',tabId:tab.id,...target,field}),{problem:'unsupported_field'});
+    assert.equal((await service.ask('provider.read',{...target,fields:[field]})).error.data.outcome,'unsupported_field');
+    assert.equal((await service.ask('provider.update',{...change,field})).error.data.outcome,'unsupported_field');
+    assert.equal(service.sent('field.open').length,0);assert.equal(remote.calls.length,calls);
+  });
+test('the keyboard command opens the server script of a widget',async()=>{
+  const {browser,service,tab,target}=await setup('sp_widget',{script:exact});
+  browser.commands.onCommand.emit('open-in-editor',tab);
+  for (let i=0;i<60;i++) await new Promise(setImmediate);
+  assert.deepEqual(service.sent('field.open'),[{...target,field:'script'}]);
+});
