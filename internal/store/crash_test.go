@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,6 +68,14 @@ func TestKillHelper(t *testing.T) {
 		}
 	}
 	s := openTest(t, os.Getenv("QUEUE_PATH"))
+	if step, ok := strings.CutPrefix(point, "erase-"); ok {
+		erasing = func(at string) {
+			if at == step {
+				stop()
+			}
+		}
+		t.Fatal("cleaned ", s.Clean(time.Now()))
+	}
 	if point == "future" {
 		if _, e := s.db.Exec("pragma user_version=99"); e != nil {
 			t.Fatal(e)
@@ -96,7 +105,7 @@ func TestKillDuringBackup(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = s.db.Exec("DROP TABLE history; DROP TABLE edits; PRAGMA user_version=3"); e != nil {
+	if _, e = s.db.Exec("ALTER TABLE projections DROP COLUMN replaced; DROP TABLE history; DROP TABLE edits; PRAGMA user_version=3"); e != nil {
 		t.Fatal(e)
 	}
 	s.Close()
@@ -130,6 +139,27 @@ func TestKillDuringBackup(t *testing.T) {
 	left, e := filepath.Glob(filepath.Join(filepath.Dir(path), "*.partial-*"))
 	if e != nil || len(left) != 0 {
 		t.Fatal("left behind: ", left, e)
+	}
+}
+
+func TestKillWhileErasing(t *testing.T) {
+	for _, step := range []string{"rebuilt", "emptied"} {
+		t.Run(step, func(t *testing.T) {
+			path := pathFor(t)
+			part, live, text := remains(t, path)
+			kill(t, "TestKillHelper", "QUEUE_KILL=erase-"+step, "QUEUE_PATH="+path)
+			s := openTest(t, path)
+			sound(t, s)
+			if e := s.Clean(time.Now()); e != nil {
+				t.Fatal(e)
+			}
+			if onDisk(t, path, part) {
+				t.Fatal("the next start did not finish")
+			}
+			if got, e := s.Export(live); e != nil || got != domain.Freeze([]byte(text)) {
+				t.Fatal("lost a text: ", e)
+			}
+		})
 	}
 }
 

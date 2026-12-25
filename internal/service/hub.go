@@ -82,6 +82,14 @@ func (h *hub) registerProvider(m *member, i p.Instance) (any, error) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	for index, r := range h.registrations {
+		// The user chose another update set or scope, maybe during a review that uses
+		// this connection. An approval compares both, so it does not outlive the change.
+		if r.member == m && r.provider.Choose(i) {
+			h.registrations = append(slices.Delete(h.registrations, index, index+1), r)
+			return p.ProviderRegisterResult{Connection: r.provider.Connection()}, nil
+		}
+	}
 	h.registrations = slices.DeleteFunc(h.registrations, func(r registration) bool {
 		return r.member == m && r.provider.Instance().Origin == i.Origin
 	})
@@ -90,13 +98,42 @@ func (h *hub) registerProvider(m *member, i p.Instance) (any, error) {
 	return p.ProviderRegisterResult{Connection: connection}, nil
 }
 
-// provider finds the browser session to read through. A browser only reaches its
-// own instances. For other callers the account must be clear: principal is the
-// one the file was opened with, or empty.
+// provider finds the one browser session for a push: the newest of the account.
 func (h *hub) provider(m *member, origin, principal string) (*browser.Provider, error) {
+	found, err := h.providers(m, origin, principal)
+	if err != nil {
+		return nil, err
+	}
+	return found[0], nil
+}
+
+// readFrom reads through the newest browser session. When that one has no usable
+// page or connection, it tries the others of the same account. If none works, the
+// result is that of the newest. It never may carry an update: only reading twice
+// is harmless.
+func readFrom[T any](from []*browser.Provider, read func(*browser.Provider) (T, error)) (T, *browser.Provider, error) {
+	result, err := read(from[0])
+	for i, last := 1, err; i < len(from); i++ {
+		switch last {
+		case domain.NotSignedIn, domain.TabUnavailable, domain.ProviderDisconnected, domain.ProviderOutdated:
+		default:
+			return result, from[0], err
+		}
+		var other T
+		if other, last = read(from[i]); last == nil {
+			return other, from[i], nil
+		}
+	}
+	return result, from[0], err
+}
+
+// providers finds the browser sessions to read through, the newest first. A browser
+// only reaches its own instances. For other callers the account must be clear:
+// principal is the one the file was opened with, or empty.
+func (h *hub) providers(m *member, origin, principal string) ([]*browser.Provider, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	var found *browser.Provider
+	var found []*browser.Provider
 	other := false
 	for _, r := range slices.Backward(h.registrations) {
 		i := r.provider.Instance()
@@ -106,10 +143,10 @@ func (h *hub) provider(m *member, origin, principal string) (*browser.Provider, 
 		switch {
 		case principal != "" && i.User.ID != principal:
 			other = true
-		case found == nil:
-			found = r.provider
-		case found.Instance().User.ID != i.User.ID:
+		case len(found) > 0 && found[0].Instance().User.ID != i.User.ID:
 			return nil, domain.AccountAmbiguous
+		default:
+			found = append(found, r.provider)
 		}
 	}
 	if found == nil && other {

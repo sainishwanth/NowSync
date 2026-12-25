@@ -354,7 +354,7 @@ func TestUninstallRefusesWhenItCannotSeeTheJobs(t *testing.T) {
 
 func TestUnresolvedStates(t *testing.T) {
 	var jobs []p.Job
-	for _, state := range []string{"staged", "checking", "awaiting_approval", "ready", "dispatching", "verifying", "verified", "held", "conflict", "unknown", "rejected", "saved"} {
+	for _, state := range []string{"staged", "checking", "awaiting_approval", "ready", "dispatching", "verifying", "verified", "held", "conflict", "unknown", "rejected", "saved", "abandoned"} {
 		jobs = append(jobs, p.Job{JobID: state, State: state})
 	}
 	if got := strings.Join(unresolved(jobs), " "); got != "job dispatching (dispatching) job verifying (verifying) job unknown (unknown)" {

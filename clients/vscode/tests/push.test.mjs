@@ -45,6 +45,15 @@ test('a confirmed push stages the saved file, shows the review and commits that 
   assert.match(w.messages.at(-1).text, /^Verified/);
 });
 
+test('the review names changed line endings beside its question', async t => {
+  let offered;
+  const w = await start(t, { 'edit.review': review({ remote: 'a\r\nb\r\n', local: 'a\nb' }) }, [items => { offered = items.map(item => item.label); }]);
+  await w.run('nowsync.push');
+  const button = offered.findIndex(label => label.startsWith('Push to '));
+  assert.deepEqual(offered.slice(button - 3, button),
+    ['Line endings: instance CRLF, saved LF', 'Final newline: instance yes, saved no [noeol]', 'Whitespace-only change']);
+});
+
 test('a dismissed review is cancelled and nothing is committed', async t => {
   const w = await start(t, {}, [dismiss]);
   await w.run('nowsync.push');

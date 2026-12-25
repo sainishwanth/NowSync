@@ -43,6 +43,7 @@ export class Chrome {
     const fetch=async(url,o)=>{
       const u=new URL(url), r=this.instance.reply(u.pathname+u.search,o.headers['X-UserToken'],o.method,o.body);
       if (r.redirect) return {type:'opaqueredirect'};
+      if (r.timeout) throw new DOMException('secret','TimeoutError'); // as from AbortSignal.timeout
       return new Response(r.body,{status:r.status,headers:{'content-type':r.type}});
     };
     globalThis.window={location:new URL(tab.url),document:{querySelectorAll:()=>[]},frames:[],fetch,g_form:tab.g_form,

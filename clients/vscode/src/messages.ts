@@ -24,7 +24,7 @@ const words: Record<string, string> = {
   invalid_config: 'The NowSync settings file is not valid. Run "nowsync config list".',
   history_not_found: 'This saved version no longer exists.',
   job_not_found: 'This job no longer exists.',
-  queue_full: 'The queue is full. Export or discard held jobs with the nowsync command.',
+  queue_full: 'The queue is full. Export any edits you need, then run "nowsync job discard" on unwanted held, conflict, rejected or abandoned jobs.',
   wrong_state: 'The job is already in another state.',
   no_conflict: 'The instance has not changed since this file was read.',
   unsaved_edits: 'An editor has unsaved text in this file. Save it first.',
@@ -40,6 +40,9 @@ const words: Record<string, string> = {
   set_unknown: 'There is no current update set, or the instance does not show it.',
   set_changed: 'The current update set changed.',
   set_closed: 'The current update set is not in progress.',
+  default_set_unknown: 'Cannot tell whether this is the default update set. Check the browser extension version and read access.',
+  no_text: 'This job no longer holds its text.',
+  not_sent: 'The update did not leave this computer.',
   default_set: 'The current update set is the Default set.',
   stale_base: 'The record changed on the instance.',
   no_change: 'The instance already has this text.',
@@ -79,7 +82,10 @@ export function receipt(job: Job): Message {
     case 'verified':
     case 'saved':
       return say('warning', `Saved, capture not proven: ${what} has the text. Look for its entry in the update set.`);
+    case 'abandoned':
+      return say('warning', `Abandoned: ${what}. Delivery is unknown. The update may still arrive.`);
     case 'rejected':
+      if (job.problems.includes('not_sent')) return say('error', `Not sent: ${what}.`);
       return say('error', `Rejected: ${what} did not take the text.`);
     case 'held':
       return say('warning', `Held: ${what}. Nothing was sent.`);
@@ -91,6 +97,30 @@ export function receipt(job: Job): Message {
       return say('warning', unknown(job.jobId, what));
   }
   return say('warning', `Not finished: ${what} (${job.state.replaceAll('_', ' ')}). See job ${job.jobId} in the queue.`);
+}
+
+// Changes that the diff of the editor hides. The words are those of the Neovim client.
+export function hiddenChanges(instance: string, saved: string): string[] {
+  if (instance === saved) return [];
+  const [from, to] = [lineEnding(instance), lineEnding(saved)];
+  const final = (text: string) => text.endsWith('\n') ? 'yes' : 'no [noeol]';
+  const bare = (text: string) => text.replace(/\s/g, '');
+  return [
+    // With mixed endings on both sides, other lines may have changed theirs.
+    ...(from && to && (from !== to || from === mixed) ? [`Line endings: instance ${from}, saved ${to}`] : []),
+    ...(final(instance) !== final(saved) ? [`Final newline: instance ${final(instance)}, saved ${final(saved)}`] : []),
+    ...(bare(instance) === bare(saved) ? ['Whitespace-only change'] : []),
+  ];
+}
+
+const mixed = 'mixed CRLF and LF';
+
+// Undefined for a text without a line break.
+function lineEnding(text: string): string | undefined {
+  const all = text.split('\n').length - 1;
+  const long = text.split('\r\n').length - 1;
+  if (!all) return undefined;
+  return long === all ? 'CRLF' : long ? mixed : 'LF';
 }
 
 export function unknown(jobId: string, what: string): string {

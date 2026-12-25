@@ -102,7 +102,8 @@ func (w *Workspace) Write(root string, r Remote, blocked func(path string) strin
 		if result.RemoteChanged {
 			result.State = Updated
 		}
-	case disk.exists && !(p.Settled && disk == onDisk{true, false, p.Base}):
+	// After a push the old text is there because the user put it back.
+	case disk.exists && (!p.Settled || p.Replaced || disk != onDisk{true, false, p.Base}):
 		return held(CauseDisk)
 	default:
 		if p.Settled {
@@ -183,12 +184,21 @@ func (w *Workspace) recover(dir *os.Root, p *store.Projection) error {
 	if disk != (onDisk{true, false, p.Next}) {
 		return nil
 	}
-	return w.settle(p)
+	w.boundary("compared")
+	err = w.settle(p)
+	if err == store.ErrMoved {
+		// A refresh, which has the lock of the field, went on in the meantime.
+		*p, err = w.store.ProjectionByID(p.ID)
+	}
+	return err
 }
 
 func (w *Workspace) settle(p *store.Projection) error {
-	if err := w.store.Settle(p.ID); err != nil {
+	if err := w.store.Settle(p.ID, p.NextRevision, p.Next); err != nil {
 		return err
+	}
+	if p.Base != p.Next || p.Revision != p.NextRevision {
+		p.Replaced = false
 	}
 	p.Settled, p.Base, p.Revision = true, p.Next, p.NextRevision
 	return nil
@@ -293,7 +303,7 @@ func (w *Workspace) Local(p store.Projection) (domain.Snapshot, string, error) {
 		return domain.Snapshot{}, Missing, nil
 	case disk.oversized:
 		return domain.Snapshot{}, Modified, domain.TooLarge
-	case disk.text == p.Base:
+	case disk.text == p.Base && !p.Replaced:
 		return disk.text, Synced, nil
 	}
 	return disk.text, Modified, nil
@@ -393,5 +403,5 @@ func (w *Workspace) Rebase(p store.Projection, local, remote domain.Snapshot, re
 			return domain.FileUnavailable
 		}
 	}
-	return w.store.Settle(p.ID)
+	return w.store.Settle(p.ID, revision, remote)
 }

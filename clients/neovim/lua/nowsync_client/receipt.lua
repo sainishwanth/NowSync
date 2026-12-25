@@ -16,6 +16,10 @@ local function summary(job)
       .. ', and ' .. set .. ' has captured it'
   elseif state == 'saved' then
     return 'saved on the instance, capture not proven: it may be missing in ' .. set
+  elseif state == 'rejected' and vim.tbl_contains(job.problems, 'not_sent') then
+    return 'rejected: the update was not sent'
+  elseif state == 'abandoned' then
+    return 'abandoned: you gave up this push, and its text may be on the instance'
   elseif state == 'rejected' then
     return 'rejected: ' .. (job.value == 'not_saved' and 'the instance still has the old text' or 'the text was not saved')
   elseif state == 'conflict' and job.value then

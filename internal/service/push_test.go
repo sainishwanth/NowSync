@@ -3,6 +3,7 @@ package service
 import (
 	"github.com/sainishwanth/NowSync/internal/config"
 	p "github.com/sainishwanth/NowSync/internal/protocol"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -37,7 +38,7 @@ func TestStageDisk(t *testing.T) {
 func pushBrowser(t *testing.T, h *hub) *party {
 	b := connect(t, h, "browser", "provider.read", "provider.identity", "provider.register", "provider.update", "provider.capture")
 	i := instance(userA)
-	i = i[:len(i)-1] + `,"scope":{"id":"global","name":"global"},"updateSet":{"id":"` + userB + `","name":"Work","state":"in progress"}}`
+	i = i[:len(i)-1] + `,"scope":{"id":"global","name":"global"},"updateSet":{"id":"` + userB + `","name":"Work","state":"in progress","isDefault":false}}`
 	b.on("provider.identity", result(i))
 	b.on("provider.read", result(field(userA, "7", "before")))
 	b.ask("provider.register", i)
@@ -60,6 +61,58 @@ func TestReviewPolicy(t *testing.T) {
 	r := review(c, j.JobID)
 	if r.ReviewID != nil || len(r.Preconditions) != 2 || r.Job.State != "held" {
 		t.Fatal(r.Preconditions)
+	}
+}
+
+// The instance decides which set is its default one. The name can be changed, and an
+// extension of an earlier version, or an access rule, can leave the answer out.
+func TestDefaultSetIsNeverPushed(t *testing.T) {
+	const work = `"name":"Work","state":"in progress","isDefault":false`
+	for name, tc := range map[string]struct{ set, problem string }{
+		"renamed":            {`"name":"Default (Acme)","state":"in progress","isDefault":true`, "default_set"},
+		"by name":            {`"name":"Default","state":"in progress","isDefault":false`, "default_set"},
+		"not said":           {`"name":"Work","state":"in progress"`, "default_set_unknown"},
+		"named but unsaid":   {`"name":"Default","state":"in progress"`, "default_set"},
+		"named much like it": {`"name":"Default fixes","state":"in progress","isDefault":false`, ""},
+	} {
+		change := func(b *party) {
+			was := b.answer("provider.identity")
+			b.on("provider.identity", func(q string) string { return strings.Replace(was(q), work, tc.set, 1) })
+		}
+		t.Run(name+" at review", func(t *testing.T) {
+			h, s := hubFor(t), greeting("before")
+			allowPush(t, h)
+			b := s.browser(t, h, false)
+			f := b.openField(s.table, "script")
+			edit(t, f.Path, "after")
+			change(b)
+			// The set of the earlier registration is not the one under review.
+			if _, ok := b.ask("provider.register", strings.TrimPrefix(b.answer("provider.identity")(""), `"result":`)).(*p.ProviderRegisterReply); !ok {
+				t.Fatal("a missing answer is a protocol error")
+			}
+			c := cliFor(t, h)
+			r := review(c, stage(c, f.Handle, "op").JobID)
+			if tc.problem == "" {
+				if r.ReviewID == nil {
+					t.Fatal(r.Preconditions)
+				}
+				return
+			}
+			if r.ReviewID != nil || r.Job.State != "held" || !slices.Equal(r.Preconditions, []string{tc.problem}) {
+				t.Fatal(r.Job.State, r.Preconditions)
+			}
+		})
+		if tc.problem == "" {
+			continue
+		}
+		t.Run(name+" at commit", func(t *testing.T) {
+			h, s := hubFor(t), greeting("before")
+			b, c, r := push(t, h, s, "after")
+			change(b)
+			if j := commit(c, r); j.State != "held" || !slices.Contains(j.Problems, tc.problem) || s.sent() != 0 {
+				t.Fatal(j.State, j.Problems, s.sent())
+			}
+		})
 	}
 }
 

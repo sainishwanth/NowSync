@@ -52,7 +52,7 @@ func (s *Store) StageEdit(client string, u domain.Update, projection int64, meta
 	}
 	var id int64
 	created := false
-	err := write(s.db, func(tx *sql.Tx) error {
+	err := s.write(func(tx *sql.Tx) error {
 		j, err := scanJob(tx.QueryRow(selectJob+"WHERE client=? AND operation=?", client, u.Operation))
 		if err == nil {
 			if projection != 0 {
@@ -72,7 +72,7 @@ func (s *Store) StageEdit(client string, u domain.Update, projection int64, meta
 		var pending int64
 		// Everything counts that Clean will never remove by itself.
 		err = tx.QueryRow(`SELECT coalesce(sum(length(snapshot)+coalesce(length(previous),0)),0) FROM jobs LEFT JOIN edits ON job=id
- WHERE state NOT IN (?,?,?,?)`, domain.Verified, domain.Rejected, domain.Saved, domain.Discarded).Scan(&pending)
+ WHERE state NOT IN (?,?,?)`, domain.Verified, domain.Saved, domain.Discarded).Scan(&pending)
 		if err != nil {
 			return err
 		}
@@ -117,16 +117,30 @@ func (s *Store) Advance(id int64, state domain.State, version int64, event domai
 // Dispatch invokes send once outside the transaction. On provider error the
 // returned job remains dispatching until the owner records the outcome.
 func (s *Store) Dispatch(id, version int64, send func(domain.Update) error) (Job, error) {
+	return s.dispatch(id, version, nil, nil, send)
+}
+
+// DispatchEdit stores data and the entries of the update in the step that makes
+// the job dispatching, so that they are known however it ends.
+func (s *Store) DispatchEdit(j Job, data []byte, send func(domain.Update) error) (Job, error) {
+	return s.dispatch(j.ID, j.Version, data, &j.Update, send)
+}
+
+func (s *Store) dispatch(id, version int64, data []byte, u *domain.Update, send func(domain.Update) error) (Job, error) {
 	if send == nil {
 		return Job{}, domain.InvalidUpdate
 	}
-	j, err := s.advance(id, domain.Ready, version, domain.Dispatch, nil, nil)
+	j, err := s.advance(id, domain.Ready, version, domain.Dispatch, data, u)
 	if err != nil {
 		return Job{}, err
 	}
 	err = send(j.Update)
 	if err == nil {
 		return j, nil
+	}
+	var never domain.NotSent
+	if errors.As(err, &never) {
+		return j, never
 	}
 	var outcome domain.Outcome
 	if errors.As(err, &outcome) {
@@ -153,7 +167,7 @@ func (s *Store) advance(id int64, state domain.State, version int64, event domai
 		return Job{}, err
 	}
 	var j Job
-	err = write(s.db, func(tx *sql.Tx) error {
+	err = s.write(func(tx *sql.Tx) error {
 		var err error
 		j, err = scanJob(tx.QueryRow(selectJob+"WHERE id=?", id))
 		if err != nil {
@@ -170,12 +184,19 @@ func (s *Store) advance(id int64, state domain.State, version int64, event domai
 				return err
 			}
 			if !busy && j.Projection != 0 {
-				if err = remember(tx, j.Projection, j.ID, "replaced", j.Update.Base, j.Update.Before); err != nil {
+				if err = s.remember(tx, j.Projection, j.ID, "replaced", j.Update.Base, j.Update.Before); err != nil {
 					return err
 				}
 			}
 			if busy {
 				return ErrBusy
+			}
+		}
+		// From here on the instance may have the new text, and not the base of the file.
+		// Rejected is the only result that proves the opposite.
+		if next == domain.Dispatching || next == domain.Rejected {
+			if _, err = tx.Exec("UPDATE projections SET replaced=? AND base IS NOT NULL AND base<>? WHERE id=?", next == domain.Dispatching, j.Update.Value.Bytes(), j.Projection); err != nil {
+				return err
 			}
 		}
 		if u != nil {
@@ -236,7 +257,7 @@ func statuses(q interface {
 
 // Recover is for the owner before it accepts work at startup.
 func (s *Store) Recover() error {
-	return write(s.db, func(tx *sql.Tx) error {
+	return s.write(func(tx *sql.Tx) error {
 		jobs, err := statuses(tx)
 		if err != nil {
 			return err
@@ -261,8 +282,4 @@ func (s *Store) StatusContext(ctx context.Context, id int64) (Status, error) {
 	var j Status
 	err := s.db.QueryRowContext(ctx, "SELECT id,state,version FROM jobs WHERE id=?", id).Scan(&j.ID, &j.State, &j.Version)
 	return j, err
-}
-
-func (s *Store) SetEntries(id, version int64, entries string) error {
-	return s.one("UPDATE edits SET entries=? WHERE job=? AND EXISTS(SELECT 1 FROM jobs WHERE id=? AND version=? AND state=?)", entries, id, id, version, domain.Ready)
 }

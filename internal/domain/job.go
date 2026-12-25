@@ -17,8 +17,9 @@ const (
 	Unknown
 	Rejected
 	Discarded
-	Saved // the text is on the instance, but its capture or sole authorship is not proven
-	stateCount
+	Saved      // the text is on the instance, but its capture or sole authorship is not proven
+	Abandoned  // the user gave up an unknown push; the text may be on the instance
+	stateCount // the queue stores these numbers, so add new states above this line only
 )
 
 const StateCount = int(stateCount) - 1
@@ -43,6 +44,7 @@ const (
 	Reconcile
 	Discard
 	Withdraw // drops an edit that was never sent and whose text is kept elsewhere
+	Abandon  // only ever a decision of the user
 	eventCount
 )
 
@@ -54,10 +56,11 @@ var transitions = map[State]map[Event]State{
 	Dispatching:      {Acknowledged: Verifying, Uncertain: Unknown, Cancel: Unknown, Refused: Rejected},
 	Verifying: {ValueAndCaptureProven: Verified, ValuePresentCaptureMissing: Saved, Mismatch: Conflict, NotSaved: Rejected,
 		Uncertain: Unknown, Cancel: Unknown, ValuePresentCaptureUnknown: Unknown},
-	Held:     {Check: Checking, Discard: Discarded, Withdraw: Discarded},
-	Conflict: {Discard: Discarded, Withdraw: Discarded, Cancel: Held},
-	Unknown:  {Reconcile: Verifying},
-	Rejected: {Discard: Discarded},
+	Held:      {Check: Checking, Discard: Discarded, Withdraw: Discarded},
+	Conflict:  {Discard: Discarded, Withdraw: Discarded, Cancel: Held},
+	Unknown:   {Reconcile: Verifying, Abandon: Abandoned},
+	Rejected:  {Discard: Discarded},
+	Abandoned: {Discard: Discarded},
 }
 
 func Transition(s State, e Event) (State, error) {

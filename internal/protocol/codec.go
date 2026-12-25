@@ -146,6 +146,16 @@ func otherMajor(p []byte) (any, error) {
 	return request, err
 }
 
+// EncodeCall is the frame of a request to a client.
+func EncodeCall(id, method string, params any) ([]byte, error) {
+	return json.Marshal(struct {
+		JSONRPC string `json:"jsonrpc"`
+		ID      string `json:"id"`
+		Method  string `json:"method"`
+		Params  any    `json:"params"`
+	}{"2.0", id, method, params})
+}
+
 // DecodeReply uses the method of the outstanding request to select the result schema.
 func DecodeReply(method string, p []byte) (any, error) {
 	op, ok := operations[method]
@@ -208,6 +218,9 @@ func RequestError(b []byte) *Failure {
 	}
 	return reject(-32602, "invalid_params")
 }
+
+// ValidID reports whether an ID is short and plain enough to be sent back.
+func ValidID(id jsontext.Value) bool { return valid(schema.Defs["ID"], id) }
 
 // KnownState and KnownOutcome keep unrecognised peer strings out of traces.
 func KnownState(s State) bool     { return slices.Contains(schema.Defs["State"].Enum, s) }

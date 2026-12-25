@@ -116,7 +116,7 @@ func TestKinds(t *testing.T) {
 	path := b.open("none").Path
 	for method, params := range map[string]string{
 		"field.diff": pathParams(path), "field.refresh": pathParams(path), "workspace.resolve": pathParams(path), "service.stop": `{}`, "service.inspect": `{}`,
-		"job.export": `{"jobId":"1"}`, "job.discard": `{"jobId":"1"}`, "editor.register": `{"surface":"neovim","actions":["open","state"]}`,
+		"job.export": `{"jobId":"1"}`, "job.discard": `{"jobId":"1"}`, "job.abandon": `{"jobId":"1"}`, "editor.register": `{"surface":"neovim","actions":["open","state"]}`,
 		"provider.read":    `{` + target + `,"fields":["script"]}`,
 		"provider.capture": `{` + target + `,"updateSetId":"` + userA + `"}`,
 	} {

@@ -20,18 +20,25 @@ type Projection struct {
 	Base, Next      domain.Snapshot
 	Revision        string
 	NextRevision    string
+	// Replaced tells that a push since Base gave the instance another text, or may
+	// have. A file that equals Base is then an edit that goes back to the old text.
+	Replaced bool
 }
 
 var ErrTaken = errors.New("workspace path belongs to another field")
 
-const selectProjection = `SELECT id,origin,table_name,sys_id,field,root,path,name,principal,base IS NOT NULL,coalesce(base,x''),revision,next,next_revision FROM projections `
+// ErrMoved says that a newer server text was recorded in the meantime.
+var ErrMoved = errors.New("the expected text of the file has changed")
+
+const selectProjection = `SELECT id,origin,table_name,sys_id,field,root,path,name,principal,base IS NOT NULL,coalesce(base,x''),revision,next,next_revision,
+ replaced FROM projections `
 
 func scanProjection(row *sql.Row) (Projection, error) {
 	var p Projection
 	var r domain.Record
 	var field string
 	var base, next []byte
-	err := row.Scan(&p.ID, &r.Origin, &r.Table, &r.SysID, &field, &p.Root, &p.Path, &p.Name, &p.Principal, &p.Settled, &base, &p.Revision, &next, &p.NextRevision)
+	err := row.Scan(&p.ID, &r.Origin, &r.Table, &r.SysID, &field, &p.Root, &p.Path, &p.Name, &p.Principal, &p.Settled, &base, &p.Revision, &next, &p.NextRevision, &p.Replaced)
 	if err != nil {
 		return Projection{}, err
 	}
@@ -89,9 +96,16 @@ func (s *Store) Expect(id int64, name, principal, revision string, text domain.S
 	return s.one("UPDATE projections SET name=?,principal=?,next_revision=?,next=? WHERE id=?", name, principal, revision, text.Bytes(), id)
 }
 
-// Settle confirms that the file holds the expected text.
-func (s *Store) Settle(id int64) error {
-	return s.one("UPDATE projections SET base=next,revision=next_revision WHERE id=?", id)
+// Settle confirms the expected text. An unchanged read cannot rule out late
+// delivery, even after the user abandoned and discarded the job.
+func (s *Store) Settle(id int64, revision string, text domain.Snapshot) error {
+	err := s.one(`UPDATE projections SET base=next,revision=next_revision,
+ replaced=replaced AND next IS base AND next_revision=revision
+ WHERE id=? AND next_revision=? AND next=?`, id, revision, text.Bytes())
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrMoved
+	}
+	return err
 }
 
 func (s *Store) one(query string, args ...any) error {

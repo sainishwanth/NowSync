@@ -28,6 +28,8 @@ var routes = map[string][]domain.Event{
 	"dispatch":        {domain.Check, domain.ChecksPassed, domain.Approve, domain.Dispatch},
 	"refuse":          {domain.Check, domain.ChecksPassed, domain.Approve, domain.Dispatch, domain.Refused},
 	"lose reply":      {domain.Check, domain.ChecksPassed, domain.Approve, domain.Dispatch, domain.Uncertain},
+	"abandon":         {domain.Check, domain.ChecksPassed, domain.Approve, domain.Dispatch, domain.Uncertain, domain.Abandon},
+	"discard it then": {domain.Check, domain.ChecksPassed, domain.Approve, domain.Dispatch, domain.Uncertain, domain.Abandon, domain.Discard},
 	"reconcile":       {domain.Check, domain.ChecksPassed, domain.Approve, domain.Dispatch, domain.Uncertain, domain.Reconcile},
 	"acknowledge":     {domain.Check, domain.ChecksPassed, domain.Approve, domain.Dispatch, domain.Acknowledged},
 	"verify":          {domain.Check, domain.ChecksPassed, domain.Approve, domain.Dispatch, domain.Acknowledged, domain.ValueAndCaptureProven},

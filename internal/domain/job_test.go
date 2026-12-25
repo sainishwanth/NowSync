@@ -20,11 +20,16 @@ func TestTransitions(t *testing.T) {
 		Refused:                    {Dispatching: Rejected},
 		ValuePresentCaptureUnknown: {Verifying: Unknown},
 		Reconcile:                  {Unknown: Verifying},
-		Discard:                    {Held: Discarded, Conflict: Discarded, Rejected: Discarded},
+		Abandon:                    {Unknown: Abandoned},
+		Discard:                    {Held: Discarded, Conflict: Discarded, Rejected: Discarded, Abandoned: Discarded},
 		Withdraw:                   {Staged: Discarded, Checking: Discarded, AwaitingApproval: Discarded, Ready: Discarded, Held: Discarded, Conflict: Discarded},
 	}
-	if len(expected) != int(eventCount)-1 || stateCount != 14 {
+	if len(expected) != int(eventCount)-1 || stateCount != 15 {
 		t.Fatal("update matrix")
+	}
+	// The queue stores these numbers.
+	if Staged != 1 || Unknown != 10 || Discarded != 12 || Saved != 13 || Abandoned != 14 {
+		t.Fatal("renumbered a stored state")
 	}
 	for s := State(1); s < stateCount; s++ {
 		for e := Event(1); e < eventCount; e++ {

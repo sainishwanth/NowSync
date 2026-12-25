@@ -23,11 +23,12 @@ func Run(t *testing.T, p domain.Provider, target domain.Target, operation string
 	if _, err := p.Capture(ctx, u); err != domain.CaptureUnknown {
 		t.Fatal("unexpected prior proof")
 	}
-	if p.GuardedUpdate(ctx, u) != nil {
+	confirmed, err := p.GuardedUpdate(ctx, u)
+	if err != nil {
 		t.Fatal("guarded update failed")
 	}
 	read, err := p.Read(ctx, target)
-	if err != nil || read.Value != u.Value || read.Revision == base.Revision {
+	if err != nil || read.Value != u.Value || read.Revision == base.Revision || read.Revision != confirmed {
 		t.Fatal("readback failed")
 	}
 	proof, err := p.Capture(ctx, u)
@@ -41,7 +42,7 @@ func Run(t *testing.T, p domain.Provider, target domain.Target, operation string
 	stale := u
 	stale.Operation += "-stale"
 	stale.Value = base.Value
-	if p.GuardedUpdate(ctx, stale) != domain.StaleBase {
+	if _, err := p.GuardedUpdate(ctx, stale); err != domain.StaleBase {
 		t.Fatal("stale update not refused")
 	}
 	if after, err := p.Read(ctx, target); err != nil || after != read {

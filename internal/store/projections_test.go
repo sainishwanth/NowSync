@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/sainishwanth/NowSync/internal/domain"
@@ -28,7 +29,16 @@ func TestProjection(t *testing.T) {
 	if got, e := s.Projection("/w", want.Target); e != nil || got != want || got.Settled {
 		t.Fatal("reserved", got, e)
 	}
-	if e = s.Settle(id); e != nil {
+	// Another operation can record a newer text after the file was compared.
+	for _, seen := range []Projection{{NextRevision: "8", Next: want.Next}, {NextRevision: "7", Next: domain.Freeze([]byte("two"))}} {
+		if e = s.Settle(id, seen.NextRevision, seen.Next); !errors.Is(e, ErrMoved) {
+			t.Fatal("confirmed what nobody compared: ", e)
+		}
+		if got, e := s.ProjectionByID(id); e != nil || got != want {
+			t.Fatal("moved the base", got, e)
+		}
+	}
+	if e = s.Settle(id, "7", want.Next); e != nil {
 		t.Fatal(e)
 	}
 	want.Settled, want.Base, want.Revision = true, want.Next, want.NextRevision
@@ -43,6 +53,73 @@ func TestProjection(t *testing.T) {
 	}
 	if roots, e := s.Roots(); e != nil || len(roots) != 1 || roots[0] != "/w" {
 		t.Fatal("roots", roots, e)
+	}
+}
+
+// A queue of the version before did not store the last text that was sent. Its jobs know it.
+func TestUpgradeFindsTheLastSentText(t *testing.T) {
+	for state := domain.Staged; int(state) <= domain.StateCount; state++ {
+		path := pathFor(t)
+		s := openTest(t, path)
+		id, e := s.Reserve(projection(t, "a"))
+		if e == nil {
+			e = s.Settle(id, "7", projection(t, "a").Next)
+		}
+		if e != nil {
+			t.Fatal(e)
+		}
+		u := fixture(t, "op")
+		u.Base, u.Before = "7", projection(t, "a").Next
+		if _, _, e = s.StageEdit("a", u, id, []byte("{}")); e != nil {
+			t.Fatal(e)
+		}
+		sent := state != domain.Rejected && state != domain.Discarded && state != domain.Staged
+		for _, query := range []string{
+			fmt.Sprintf("UPDATE jobs SET state=%d", state),
+			map[bool]string{true: "UPDATE edits SET entries='{}'", false: "SELECT 1"}[state != domain.Staged],
+			"ALTER TABLE projections DROP COLUMN replaced; PRAGMA user_version=4",
+		} {
+			if _, e = s.db.Exec(query); e != nil {
+				t.Fatal(e)
+			}
+		}
+		s.Close()
+		s = openTest(t, path)
+		if p, e := s.ProjectionByID(id); e != nil || p.Replaced != sent {
+			t.Error(state, p.Replaced, e)
+		}
+	}
+}
+
+func TestUpgradeErasesLegacySentCopyButKeepsRollbackGuard(t *testing.T) {
+	path := pathFor(t)
+	s := openTest(t, path)
+	p := projection(t, "a")
+	id, err := s.Reserve(p)
+	if err == nil {
+		err = s.Settle(id, p.NextRevision, p.Next)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Recreate the v5 projection left behind after discarding a sent job.
+	if _, err = s.db.Exec(`ALTER TABLE projections DROP COLUMN replaced;
+		ALTER TABLE projections ADD COLUMN sent BLOB; PRAGMA user_version=5`); err != nil {
+		t.Fatal(err)
+	}
+	text, part := secretText(2, 9000)
+	if _, err = s.db.Exec("UPDATE projections SET sent=?", []byte(text)); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Close(); err != nil || !onDisk(t, path, part) {
+		t.Fatal("legacy copy missing", err)
+	}
+	s = openTest(t, path)
+	if got, err := s.ProjectionByID(id); err != nil || !got.Replaced || got.Base != p.Next {
+		t.Fatal("lost rollback guard or base", err)
+	}
+	if onDisk(t, path, part) {
+		t.Fatal("legacy sent copy remains in the queue")
 	}
 }
 

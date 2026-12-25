@@ -8,7 +8,9 @@ Needs VS Code 1.150 or newer.
 
 Build this folder (`npm ci && npm run package`) and install the `.vsix`, or run the extension from this checkout. The program it talks to is the `nowsync` command from the repository root.
 
-Set **NowSync: Binary** (`nowsync.binary`) to that program. The setting is for this computer. A workspace cannot change it. The extension does not run in an untrusted workspace.
+Set **NowSync: Binary** (`nowsync.binary`) to the full path of that program. The setting is for this computer. A workspace cannot change it. The extension does not run in an untrusted workspace.
+
+A name without a folder, such as the default `nowsync`, is looked up in the absolute folders of PATH only, never in the current or the workspace folder. If it is not there, a message says so and offers the setting.
 
 ## Commands
 
@@ -35,7 +37,7 @@ The status bar shows the connection, the instance, when the file differs from wh
 Push is off for an instance until you turn it on with `nowsync push enable <origin>`, which explains its limit: an edit made on the instance at the same moment can still be overwritten. Production is read-only.
 
 1. Save the file. Unsaved text is refused.
-2. Run **NowSync: Push saved file…**. The changes open as a diff, with a list of the instance, record, user, scope, update set and revision.
+2. Run **NowSync: Push saved file…**. The changes open as a diff, with a list of the instance, record, user, scope, update set and revision. The list also names what a diff can hide: different line endings (`LF`, `CRLF` or `mixed CRLF and LF`), an added or removed final newline (`[noeol]` means there is none), and a whitespace-only change.
 3. Choose **Push to …** in that list. Escape or **Cancel** cancels the review, and nothing is sent.
 
 The review ends when the connection changes, and expires after five minutes. The confirmed text is sent once and never repeated.
@@ -56,28 +58,31 @@ The review ends when the connection changes, and expires after five minutes. The
 ## Sidebar
 
 - **Files**: the workspace by instance, scope, table and file. A folder is read when you open it.
-- **Job queue**: every push with its instance, user, scope, update set and result, newest first. An unknown job has a **Check the result** button. It only reads the instance. Nothing checks or repeats a job by itself.
+- **Job queue**: every push with its instance, user, scope, update set and result, newest first. An unknown job has a **Check the result** button. It only reads the instance. While the old text is still there, the job stays unknown for two minutes after the push, because the instance may still be saving. Nothing checks or repeats a job by itself.
 
 ## Limits
 
 - One `nowsync connect` process per window.
-- A dirty document is not reloaded.
+- A dirty document is not reloaded. A file opened through a link counts as the file behind it. While the real path of an unsaved document cannot be read, its text counts as unsaved for every file, so a refresh leaves files as they are.
+- Commands work through a linked folder. A link to the file itself is refused by the service: open the file in the NowSync folder instead.
 - Save As drops the record identity, because the new path is not the projected file.
 - Line-ending settings are left as you set them. If a save changes the bytes because of those settings, the status bar still says the file differs.
 - The status bar knows a file once NowSync has opened it in this window. A file opened from the sidebar can be pushed, compared and resolved, but its status is not shown.
-- Held and conflict jobs are exported or discarded with the `nowsync job` command.
+- Use `nowsync job export` for any job that still holds text. `nowsync job discard` removes text from held, conflict, rejected or abandoned jobs. Abandoning an unknown job does not stop an update already in flight.
 - The file tree lists what was opened before. Records are opened from the browser extension; the client cannot browse a scope on the instance.
 
 ## Tests
 
 `npm test` runs the extension against a small stand-in for the `vscode` module and for the service. Every message is checked against `contracts/v1/schema.json`.
 
-`npm run test:editor` packages the extension and installs it into two temporary VS Code profiles.
+`npm run test:editor` packages the extension and installs it into four temporary VS Code profiles.
 It exercises the installed VSIX in trusted and restricted workspaces, including the sidebar,
-review picker and diff tabs. It builds the repository's Go program offline and connects a fake
+Save As, review picker and diff tabs. Two profiles open the same folder against one service to
+check routing and preservation of unsaved edits. It builds the repository's Go program offline and connects a fake
 browser through native messaging. No signed-in browser or running service is needed.
 
 Use Node 24.5 or newer, the repository's Go toolchain and a populated Go module cache.
-The first run downloads the minimum version in `engines.vscode` into `.vscode-test/`. Later runs use that copy.
+For an offline run, set `NOWSYNC_TEST_CODE` to the absolute path of the VS Code 1.150.0 desktop
+executable (on Linux, the actual Electron binary, not the CLI script). Otherwise the first run downloads the minimum version in `engines.vscode` into `.vscode-test/`. Later runs use that copy.
 On headless Linux use `xvfb-run -a npm run test:editor`. The test environment must permit local
 IPC and a loopback connection to the temporary editor's DevTools port.

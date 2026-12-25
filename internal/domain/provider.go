@@ -41,6 +41,11 @@ const (
 	SetUnknown           Outcome = "set_unknown"
 )
 
+// NotSent is the error of an update that certainly never reached the instance.
+type NotSent struct{ Reason Outcome }
+
+func (NotSent) Error() string { return "not_sent" }
+
 type Access uint8
 
 const (
@@ -131,6 +136,13 @@ func follows(base, revision string) bool {
 	return err == nil && e == nil && b == a+1
 }
 
+// Older tells that a record had revision before it had the other one.
+func Older(revision, than string) bool {
+	a, err := strconv.ParseUint(revision, 10, 64)
+	b, e := strconv.ParseUint(than, 10, 64)
+	return err == nil && e == nil && a < b
+}
+
 func (o Observation) Event(u Update) Event {
 	e := o.Evidence(u)
 	switch {
@@ -152,7 +164,8 @@ type Provider interface {
 	Describe(context.Context) (Identity, error)
 	Read(context.Context, Target) (Field, error)
 	Capture(context.Context, Update) (Capture, error)
-	GuardedUpdate(context.Context, Update) error
+	// GuardedUpdate returns the revision with which the instance confirmed the update.
+	GuardedUpdate(context.Context, Update) (revision string, err error)
 	// Reconcile only observes field and capture evidence, even after ambiguous delivery.
 	Reconcile(context.Context, Update) (Observation, error)
 }

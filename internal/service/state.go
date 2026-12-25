@@ -19,4 +19,5 @@ var states = map[domain.State]protocol.State{
 	domain.Unknown:          "unknown",
 	domain.Rejected:         "rejected",
 	domain.Discarded:        "discarded",
+	domain.Abandoned:        "abandoned",
 }

@@ -3,6 +3,7 @@ package service
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -331,7 +332,152 @@ func TestTwoBrowsers(t *testing.T) {
 	c.refused("field.refresh", pathParams(path), "identity_changed")
 }
 
-// waitFor polls a condition that another goroutine is about to make true.
+func TestReregisteredBrowserIsNewestWithoutChangingConnection(t *testing.T) {
+	h := hubFor(t)
+	a := connect(t, h, "browser", "provider.register", "provider.read", "provider.identity")
+	a.on("provider.read", result(field(userA, "8", "from a")))
+	a.on("provider.identity", result(instance(userA)))
+	register := func() string {
+		return a.ask("provider.register", instance(userA)).(*p.ProviderRegisterReply).Result.Connection
+	}
+	connection := register()
+	browserFor(t, h, userA, "7", "from b")
+	c := cliFor(t, h)
+	path := c.open("none").Path
+	if text(t, path) != "from b" {
+		t.Fatal("expected B before A registered again")
+	}
+	if got := register(); got != connection {
+		t.Fatalf("connection changed from %q to %q", connection, got)
+	}
+	if got := c.refresh(path); got.State != "updated" || text(t, path) != "from a" {
+		t.Fatalf("expected A after re-registration, refresh state %q", got.State)
+	}
+}
+
+// The same user has a second browser, which connected last and cannot help.
+func TestReadsUseAnotherBrowserOfTheUser(t *testing.T) {
+	reads := []string{"provider.read", "provider.identity", "provider.capture", "provider.scope", "provider.updates"}
+	for _, outcome := range []string{"not_signed_in", "tab_unavailable", "method_not_found"} {
+		var at clock
+		h, s := at.set(hubFor(t)), greeting("before")
+		first := s.browser(t, h, false)
+		first.on("provider.scope", result(scopeReply("")))
+		first.on("provider.updates", entries(1, 1))
+		allowPush(t, h)
+		f := first.openField(s.table, "script")
+		c := connect(t, h, "cli", "scope.list", "field.open", "field.refresh", "field.diff", "field.compare", "conflict.resolve",
+			"report.updates", "edit.stage", "edit.review", "edit.commit", "job.reconcile")
+		edit(t, f.Path, "after")
+		job := stage(c, f.Handle, "op").JobID
+		save := first.answer("provider.update")
+		first.on("provider.update", refuse("timeout"))
+		if j := commit(c, review(c, job)); j.State != "unknown" {
+			t.Fatal(j.State)
+		}
+		first.on("provider.update", save)
+		at.pass(settling)
+
+		second := s.browser(t, h, false)
+		for _, method := range reads {
+			second.on(method, refuse(outcome))
+		}
+		q := pathParams(f.Path)
+		s.set("script", "theirs")
+		for method, params := range map[string]string{
+			"field.refresh": q, "field.diff": q, "field.compare": compareParams(f.Path, "origin", origin),
+			"field.open": openParams(s.table, "script"), "scope.list": listAcme, "report.updates": reportAcme,
+			"job.reconcile": `{"jobId":"` + job + `"}`,
+		} {
+			if refused, ok := c.ask(method, params).(*p.Failure); ok {
+				t.Error(outcome, method, refused.Error.Data.Outcome)
+			}
+		}
+		if j, err := h.store.Job(1); err != nil || j.State != domain.Conflict {
+			t.Error(outcome, "reconciled as", j.State, err)
+		}
+		c.ask("field.diff", q)
+		if _, ok := c.ask("conflict.resolve", q[:len(q)-1]+`,"keep":"local","remoteRevision":"8"}`).(*p.ConflictResolveReply); !ok {
+			t.Error(outcome, "conflict.resolve")
+		}
+
+		// A push goes through the browser that connected last, or not at all.
+		want := map[bool]string{true: "provider_outdated", false: outcome}[outcome == "method_not_found"]
+		next := stage(c, f.Handle, "next").JobID
+		c.refused("edit.review", `{"jobId":"`+next+`"}`, want)
+		if s.sent() != 0 {
+			t.Fatal("pushed through another browser")
+		}
+		first.on("provider.read", refuse("tab_unavailable"))
+		c.refused("field.refresh", q, want)
+	}
+}
+
+// Another account is never used instead, and an answer of the instance is final.
+func TestReadsStayWithTheAccount(t *testing.T) {
+	h := hubFor(t)
+	browserFor(t, h, userB, "7", "from b")
+	a := browserFor(t, h, userA, "7", "from a")
+	path := a.open("none").Path
+	a.on("provider.read", refuse("not_signed_in"))
+	c := cliFor(t, h)
+	c.refused("field.refresh", pathParams(path), "not_signed_in")
+	browserFor(t, h, userA, "7", "from a").on("provider.read", refuse("instance_unavailable"))
+	a.on("provider.read", result(field(userA, "8", "newer")))
+	c.refused("field.refresh", pathParams(path), "instance_unavailable")
+}
+
+// The user chooses another update set or scope. The extension then registers again,
+// often in the middle of a review.
+func TestSetChangeKeepsTheConnection(t *testing.T) {
+	for name, tc := range map[string]struct{ old, new, problem string }{
+		"update set": {`"updateSet":{"id":"` + userB, `"updateSet":{"id":"` + setA, "set_changed"},
+		"set closed": {`"in progress"`, `"complete"`, "set_closed"},
+		"scope":      {`"scope":{"id":"` + userB, `"scope":{"id":"` + setA, "wrong_scope"},
+	} {
+		h, s := hubFor(t), greeting("before")
+		b, c, r := push(t, h, s, "after")
+		was := b.answer("provider.identity")("")
+		i := strings.TrimPrefix(strings.Replace(was, tc.old, tc.new, 1), `"result":`)
+		h.mu.Lock()
+		before := h.registrations[0]
+		h.mu.Unlock()
+		b.on("provider.identity", result(i))
+		again, ok := b.ask("provider.register", i).(*p.ProviderRegisterReply)
+		h.mu.Lock()
+		kept := len(h.registrations) == 1 && h.registrations[0] == before
+		h.mu.Unlock()
+		if !ok || !kept || again.Result.Connection == "" {
+			t.Fatal(name, ": connected again")
+		}
+		// What was approved is not what would happen now.
+		if j := commit(c, r); j.State != "held" || !slices.Contains(j.Problems, tc.problem) || s.sent() != 0 {
+			t.Fatal(name, j.State, j.Problems, s.sent())
+		}
+		if tc.problem != "set_changed" {
+			continue
+		}
+		if r = review(c, "1"); r.ReviewID == nil || r.UpdateSet.ID != setA {
+			t.Fatal(name, r.Preconditions)
+		}
+		if commit(c, r); s.sent() != 1 || s.updates[0].UpdateSetID != setA {
+			t.Fatal(name, s.updates)
+		}
+	}
+	// Another user or kind of instance is a new session.
+	h, s := hubFor(t), greeting("before")
+	b := s.browser(t, h, false)
+	was := strings.TrimPrefix(b.answer("provider.identity")(""), `"result":`)
+	connection := b.ask("provider.register", was).(*p.ProviderRegisterReply).Result.Connection
+	for _, change := range [][2]string{{userA, setA}, {`"production":false`, `"production":true`}} {
+		next := b.ask("provider.register", strings.Replace(was, change[0], change[1], 1)).(*p.ProviderRegisterReply).Result.Connection
+		if next == connection {
+			t.Fatal("kept the connection of another session")
+		}
+	}
+}
+
+// waitFor polls a conditionthat another goroutine is about to make true.
 func waitFor(t *testing.T, done func() bool) {
 	t.Helper()
 	for end := time.Now().Add(10 * time.Second); !done(); time.Sleep(time.Millisecond) {
@@ -354,7 +500,9 @@ func TestJobText(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := cliFor(t, h)
-	c.refused("job.export", `{"jobId":"1"}`, "job_active")
+	if exported(c, "1") != "keep me" {
+		t.Fatal("a staged text cannot be saved")
+	}
 	c.refused("job.discard", `{"jobId":"1"}`, "job_active")
 	c.refused("job.discard", `{"jobId":"2"}`, "job_not_found")
 	c.refused("job.discard", `{"jobId":"x"}`, "job_not_found")
@@ -367,4 +515,5 @@ func TestJobText(t *testing.T) {
 	if r, ok := c.ask("job.discard", `{"jobId":"1"}`).(*p.JobDiscardReply); !ok || r.Result.State != "discarded" {
 		t.Fatalf("%+v", r)
 	}
+	c.refused("job.export", `{"jobId":"1"}`, "no_text")
 }

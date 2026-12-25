@@ -9,7 +9,7 @@ export class Instance {
     sys_user_preference:[
       {name:'sys_update_set',value:ids.set,user:ids.user},{name:'apps.current_app',value:ids.scope,user:ids.user},
       {name:'sys_update_set',value:ids.other,user:ids.other}],
-    sys_update_set:[{sys_id:ids.set,name:'Greeting work',state:'in progress'}],
+    sys_update_set:[{sys_id:ids.set,name:'Greeting work',state:'in progress',is_default:'false'}],
     sys_scope:[{sys_id:ids.scope,name:'Acme App',scope:'x_acme_app'}],
     sys_properties:[{name:'glide.installation.production',value:'false'}],
     sys_script_include:[{sys_id:ids.record,name:'Greeting',script:'// saved\r\nvar λ = "<b>";',sys_scope:ids.scope,'sys_scope.scope':'x_acme_app',

@@ -2,9 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -93,6 +95,92 @@ func TestDiffHistory(t *testing.T) {
 	}
 	noDiff(t, tool(t, bin, 9, "diff", file, "--history", id))
 	noDiff(t, tool(t, bin, 9, "diff", filepath.Join(t.TempDir(), "x.js"), "--history", id))
+}
+
+// onTerminal runs one command in this process as if a person saw its output.
+func onTerminal(t *testing.T, code int, args ...string) string {
+	t.Helper()
+	was := terminal
+	terminal = func(io.Writer) bool { return true }
+	defer func() { terminal = was }()
+	return inProcess(t, code, args...)
+}
+
+// Escape sequences in a script must not hide a line from the person who reads it.
+func TestHiddenCharacters(t *testing.T) {
+	bin := binary(t)
+	rootFor(t)
+	tool(t, bin, 0, "host", "install", "--browser", "chrome", "--extension-id", extension)
+	b := talk(t, true, bin, "chrome-extension://"+extension+"/", "--parent-window=0")
+	const inSet = `{"origin":"` + origin + `","user":{"id":"` + devUser + `","name":"Dev Example"},"production":false,"scope":{"id":"global","name":"Global"},"updateSet":{"id":"33333333333333333333333333333333","name":"Work","state":"in progress","isDefault":false}}`
+	b.answer("provider.read", stored("7", "// one\r\n"))
+	b.answer("provider.identity", inSet)
+	b.ask("session.hello", hello("browser", "provider.register", "provider.read", "provider.identity", "provider.update", "provider.capture", "field.open"))
+	b.ask("provider.register", inSet)
+	file := b.ask("field.open", strings.Replace(openInNeovim, "neovim", "none", 1)).(*p.FieldOpenReply).Result.Path
+	write := func(text string) {
+		t.Helper()
+		if e := os.WriteFile(file, []byte(text), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	const hidden, shown = "// one\r\nevil();\x1b[1A\x1b[2K\u202e\r\n", "+evil();<U+001B>[1A<U+001B>[2K<U+202E>\r\n"
+	visible := func(what, out string) {
+		t.Helper()
+		if !strings.Contains(out, shown) || strings.ContainsAny(out, "\x1b\u202e") {
+			t.Errorf("%s: %q", what, out)
+		}
+	}
+
+	write(hidden)
+	visible("diff", onTerminal(t, 1, "diff", file))
+	if out := tool(t, bin, 1, "diff", file); !strings.HasSuffix(out, "+evil();\x1b[1A\x1b[2K\u202e\r\n") {
+		t.Errorf("a redirected diff is no patch: %q", out)
+	}
+	if out := onTerminal(t, 1, "diff", file, "--json"); out != tool(t, bin, 1, "diff", file, "--json") || strings.Contains(out, "<U+") {
+		t.Errorf("changed JSON: %q", out)
+	}
+	tool(t, bin, 0, "push", "enable", origin, "--yes")
+	visible("push", onTerminal(t, 9, "push", file))
+	visible("push into a pager", tool(t, bin, 9, "push", file))
+
+	write("// one\n")
+	if out := onTerminal(t, 1, "diff", file); !strings.HasSuffix(out, "-// one<U+000D>\n+// one\n") {
+		t.Errorf("hides a changed line ending: %q", out)
+	}
+
+	write(hidden)
+	b.answer("provider.read", stored("8", "// two\r\n"))
+	visible("conflict", tool(t, bin, 0, "conflict", file, "--keep", "remote"))
+	id, _, _ := strings.Cut(tool(t, bin, 0, "history", file), " ")
+	if out := onTerminal(t, 0, "history", file, "--show", id); out != "// one\r\n"+shown[1:] {
+		t.Errorf("history: %q", out)
+	}
+	if out := tool(t, bin, 0, "history", file, "--show", id); out != hidden {
+		t.Errorf("a saved copy is not exact: %q", out)
+	}
+}
+
+func TestTerminal(t *testing.T) {
+	f, e := os.Create(filepath.Join(t.TempDir(), "out"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer f.Close()
+	if terminal(f) || terminal(io.Discard) {
+		t.Fatal("takes redirected output for a terminal")
+	}
+	if runtime.GOOS != "linux" {
+		return
+	}
+	screen, e := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
+	if e != nil {
+		t.Skip("no terminals here")
+	}
+	defer screen.Close()
+	if !terminal(screen) {
+		t.Fatal("does not recognise a terminal")
+	}
 }
 
 func TestDiffWith(t *testing.T) {

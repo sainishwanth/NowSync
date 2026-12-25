@@ -10,16 +10,17 @@ import { fileURLToPath } from 'node:url';
 const client = fileURLToPath(new URL('../../', import.meta.url));
 const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 const windows = process.platform === 'win32';
-const scenarios = { trusted: ['--disable-workspace-trust'], untrusted: [] };
+const batches = [['trusted', 'untrusted'], ['primary', 'secondary']];
+const group = name => ['primary', 'secondary'].includes(name) ? 'pair' : name;
 const limit = 180000;
 
 const oldest = JSON.parse(readFileSync(join(client, 'package.json'))).engines.vscode.replace(/^\^/, '');
-const code = await downloadAndUnzipVSCode({ version: oldest, cachePath: join(client, '.vscode-test') });
+const code = process.env.NOWSYNC_TEST_CODE || await downloadAndUnzipVSCode({ version: oldest, cachePath: join(client, '.vscode-test') });
 console.log('Testing VS Code ' + oldest);
 // Socket paths are limited to about 104 bytes, and the temporary folder of macOS is long.
 const base = realpathSync(mkdtempSync(join(windows ? tmpdir() : '/tmp', 'ns-')));
 const bin = join(base, 'nowsync.exe');
-const rootOf = name => join(base, name, 'r');
+const rootOf = name => join(base, group(name), 'r');
 const running = new Set();
 
 function endTree(child) {
@@ -33,9 +34,12 @@ function stopService(name) {
   return spawnSync(bin, ['stop'], { env: { ...process.env, NOWSYNC_ROOT: rootOf(name) }, stdio: 'ignore', timeout: 20000 }).status === 0;
 }
 
-// One window with folders of its own, so that the scenarios can run side by side.
-async function scenario(name, args) {
+// Separate profiles force two VS Code processes even when the workspace is shared.
+async function scenario(name) {
+  const args = name === 'untrusted' ? [] : ['--disable-workspace-trust'];
   const at = Object.fromEntries(['home', 'user', 'extensions', 'workspace', 'host'].map(part => [part, join(base, name, part)]));
+  const shared = join(base, group(name));
+  at.workspace = join(shared, 'workspace');
   for (const path of Object.values(at)) mkdirSync(path, { recursive: true });
   const results = join(base, name, 'results');
   mkdirSync(join(at.user, 'User'));
@@ -44,6 +48,7 @@ async function scenario(name, args) {
     'security.workspace.trust.startupPrompt': 'never',
     // The tests cannot see dialogs of the system.
     'window.dialogStyle': 'custom',
+    'files.simpleDialog.enable': true,
     'workbench.startupEditor': 'none',
     'telemetry.telemetryLevel': 'off',
     'update.mode': 'none',
@@ -56,7 +61,8 @@ async function scenario(name, args) {
 
   const env = {
     ...process.env, HOME: at.home, USERPROFILE: at.home, NOWSYNC_ROOT: rootOf(name),
-    NOWSYNC_TEST_BINARY: bin, NOWSYNC_TEST_RESULTS: results, NOWSYNC_TEST_USER: at.user, NOWSYNC_TEST_SCENARIO: name,
+    NOWSYNC_TEST_BINARY: bin, NOWSYNC_TEST_RESULTS: results, NOWSYNC_TEST_USER: at.user, NOWSYNC_TEST_SCENARIO: group(name),
+    NOWSYNC_TEST_WINDOW: name, NOWSYNC_TEST_SHARED: shared,
   };
   // These lead to the user's folders, or make VS Code run as plain Node.
   for (const key of Object.keys(env)) if (/^(XDG_.*_(HOME|DIR)|VSCODE_.*|ELECTRON_.*)$/.test(key)) delete env[key];
@@ -102,7 +108,7 @@ async function scenario(name, args) {
 
 function clean() {
   for (const child of running) endTree(child);
-  for (const name of Object.keys(scenarios)) if (!stopService(name)) {
+  for (const name of new Set(batches.flat().map(group))) if (!stopService(name)) {
     console.error(name + ': nowsync could not be stopped.');
     process.exitCode = 1;
   }
@@ -117,12 +123,15 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 
 let passed = false;
 try {
-  const build = spawnSync('go', ['build', '-o', bin, './cmd/nowsync'], {
+  const build = spawnSync('go', ['build', '-p', '2', '-o', bin, './cmd/nowsync'], {
     cwd: repo, encoding: 'utf8', env: { ...process.env, NOWSYNC_ROOT: join(base, 'build'), GOPROXY: 'off', GOTOOLCHAIN: 'local', CGO_ENABLED: '0' },
   });
-  if (build.status !== 0) throw new Error('nowsync was not built: ' + (build.error?.code ?? build.stderr));
-  const all = await Promise.all(Object.entries(scenarios).map(([name, args]) => scenario(name, args)));
-  passed = all.every(Boolean);
+  if (build.status !== 0) throw new Error('nowsync was not built: ' + (build.error?.code ?? build.status));
+  passed = true;
+  for (const batch of batches) {
+    const results = await Promise.all(batch.map(scenario));
+    if (!results.every(Boolean)) passed = false;
+  }
 } finally {
   clean();
 }

@@ -70,12 +70,7 @@ func (c *peer) Call(ctx context.Context, method string, params any) (any, error)
 		delete(c.waiting, id)
 		c.mu.Unlock()
 	}()
-	wire, err := json.Marshal(struct {
-		JSONRPC string `json:"jsonrpc"`
-		ID      string `json:"id"`
-		Method  string `json:"method"`
-		Params  any    `json:"params"`
-	}{"2.0", id, method, params})
+	wire, err := p.EncodeCall(id, method, params)
 	if err != nil {
 		return nil, err
 	}

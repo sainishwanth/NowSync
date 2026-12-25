@@ -2,11 +2,13 @@
 
 Edit a saved ServiceNow script in your own editor. NowSync reads and writes through a browser tab you are already signed in to. It does not need an application registry, an OAuth setup, or any other change on the instance.
 
-The session cookie and the user token stay in the page. The script text crosses only the private connection between the browser and a service running on your computer.
+The browser uses your existing session without passing the cookie or user token to the local service. Script text travels between the instance, the browser and your computer.
+
+New users: [docs/USER_GUIDE.md](docs/USER_GUIDE.md). When something fails, [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ## What you can do
 
-- Connect one instance at a time from the browser extension. The grant is that origin only.
+- Connect multiple instances from the browser extension. Grant access separately for each origin.
 - Open a saved script, or one field of a widget, into a file under `~/NowSync`, or a folder you choose.
 - Refresh it. Local edits, including unsaved text in an editor, are kept and reported. They are never overwritten.
 - Compare the file with the instance.
@@ -34,7 +36,7 @@ You need Go and Node.js.
 
 ```sh
 go build -o nowsync ./cmd/nowsync
-cd clients/browser && npm ci && npm test && npm run build
+(cd clients/browser && npm ci && npm test && npm run build)
 ```
 
 The commands below use that program. Run `./nowsync` from this directory, or put it on your PATH and call it `nowsync`.
@@ -64,7 +66,9 @@ Use `brave`, `chromium` or `edge` instead of `chrome` if that is the browser you
 
 The same steps work inside an editor. In Neovim use `:NowSyncLocal push`, `conflict`, `history`, `queue` and `report`. `explorer` in Neovim lists the workspace files, and `pull <origin> <scope>` reads a whole scope. The browser popup can copy a record's sys_id, link or query and open its table list without the service. In VS Code use the NowSync commands and sidebar. A push shows a review first and is sent once, after you confirm it. Saving a file never pushes.
 
-To keep the program outside this folder, run `./nowsync install`. It copies the program into a folder of your own, registers it in the browsers it finds, and prints what to add to your PATH. Run `install` of a newer build to update, `nowsync install --rollback` to go back, and `nowsync uninstall` to remove it. Your files, queue and settings stay.
+To keep the program outside this folder, run `./nowsync install`. It copies the program into a folder of your own, registers it in the browsers it finds, and prints what to add to your PATH. Run `install` of a newer build to update, and `nowsync uninstall` to remove it. Your files, queue and settings stay.
+
+This build upgrades the queue to schema version 6. Programs that only understand earlier schemas cannot open it. `nowsync install --rollback` swaps programs, not databases. If the old program cannot open your queue, switch back to the newer build.
 
 The service starts when a command needs it. `nowsync status` does not start it unless you pass `--start`.
 
@@ -74,12 +78,16 @@ Settings live in `nowsync config`. `default-editor` is `neovim`, `vscode`, `ask`
 
 The documented Table API cannot say "save only if nobody else changed this". NowSync does not call a push atomic.
 
+Use an in-progress update set that is neither marked as default nor named `Default`. Update and reload the browser extension: without a readable `is_default` flag, review is blocked.
+
 1. It reads the record again immediately before the update and stops if the revision, text, user, scope or update set differs from the review.
 2. It sends one update for the reviewed field. It does not send that update again, including when the page goes away after the request. A failure after the request is unknown, not a clean refusal.
 3. It reads the record back. The text must match and the revision must have moved by one. Anything else is a possible overlap.
-4. It looks for a new update-set entry for that record. Without one, the result is "saved, capture not proven", not verified.
+4. It looks for a new or changed update-set entry attributable to the push for that record. Without one, the result is "saved, capture not proven", not verified.
 
 Someone else can still change the record between the check and the update. The previous text stays in local history. Run `nowsync push enable` only after you accept that.
+
+For an uncertain push, run `nowsync job reconcile <id>` rather than sending again. `nowsync job export <id> <FILE>` saves any remaining job text. For an unresolved job, `nowsync job abandon <id>` unblocks the record but cannot stop a late update. Rejected and abandoned jobs count toward the 64 MiB limit until discarded. See [job recovery](docs/USER_GUIDE.md#recover-or-remove-job-text).
 
 Every REST call the extension makes is listed in [clients/browser/README.md](clients/browser/README.md).
 
@@ -106,6 +114,8 @@ CI runs all of them on Linux, Windows and macOS. They use a fake instance and do
 | `clients/neovim` | The Neovim client (`:NowSyncLocal`) |
 | `clients/vscode` | The VS Code client |
 | `packaging` | An unsigned zip of the program, checksums and, when built, the extension |
+| `docs/USER_GUIDE.md` | Install, first script, push, editors, and where files are kept |
+| `docs/TROUBLESHOOTING.md` | The program name, the service, install and removal, push states, and exit codes |
 | `docs/planning` | Scope, architecture and the roadmap |
 
 Set `NOWSYNC_ROOT` to a private absolute folder when you want a trial kept apart from your real queue. On Linux and macOS keep that path short. A socket path is limited to about 104 bytes.

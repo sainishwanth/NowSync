@@ -7,7 +7,7 @@ const origin = 'https://acmedev.service-now.com';
 const table = 'sys_script_include';
 const user = { id: '2'.repeat(32), name: 'Dev Example' };
 const scope = { id: 'global', name: 'global' };
-const identity = { origin, production: false, user, scope, updateSet: { id: '3'.repeat(32), name: 'Greeting work', state: 'in progress' } };
+const identity = { origin, production: false, user, scope, updateSet: { id: '3'.repeat(32), name: 'Greeting work', state: 'in progress', isDefault: false } };
 const changed = { updatedOn: '2026-01-02 03:04:05', updatedBy: 'dev.example' };
 
 class Browser {

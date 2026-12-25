@@ -70,10 +70,11 @@ For Australia, evaluate an approved desktop OAuth authorization-code flow with P
 ```text
 staged → checking → awaiting approval → ready → dispatching → verifying → verified
               ↘ held / conflict                 ↘ unknown → reconcile
-                                                  ↘ rejected (definite refusal)
+                                                  ↘   ↘ abandoned (user decision only)
+                                                  ↘ rejected (definite refusal, or proof that nothing was sent)
 ```
 
-Persist `dispatching` before network I/O. Anything interrupted after that boundary is uncertain, even if it might never have left the machine. No automatic replay. Read back first. Equal value and proven capture can close the job; equal value alone means “value present, capture unknown.” A different value needs comparison; a matching old base is still not permission to retry. Cancel after dispatch cancels waiting, not the server action. A no-op never claims a new capture. A batch is a list of jobs, not one transaction. No silent rollback.
+Persist `dispatching` before network I/O. Anything interrupted after that boundary is uncertain, even if it might never have left the machine. Only an answer that cannot follow the PATCH, or a local limit that stopped the message, proves that nothing was sent. Such a job ends as rejected and is never dispatched again. An acknowledged revision is kept, and a read with an older one proves nothing. The user can give up an unknown job; it is recorded as abandoned, not as rejected, and the next push reads the instance first. No automatic replay. Read back first. Equal value and proven capture can close the job; equal value alone means “value present, capture unknown.” A different value needs comparison; a matching old base is still not permission to retry. Cancel after dispatch cancels waiting, not the server action. A no-op never claims a new capture. A batch is a list of jobs, not one transaction. No silent rollback.
 
 ### Minimal protocol and data model
 
@@ -98,12 +99,12 @@ Illustrative request after pairing, not a live API response:
 
 Operation IDs deduplicate local submissions. Reusing an ID with other content is an error. Bind reviews to principal, connection generation, target, scope, set, base and candidate. Do not assume a local identifier gives exactly-once delivery on a remote server. Return structured outcomes such as `stale_base`, `wrong_scope`, `unsupported_guard`, `identity_changed`, `approval_expired`, `capture_unknown` and `delivery_unknown`.
 
-SQLite on **local disk**, one daemon writer, WAL and durable commits. Use transactions for job metadata, content blobs and the event outbox. Encrypt retained sensitive snapshots with OS-protected keys via established libraries. Ordinary working files remain readable by the owner; disclose that. Do not sync secrets or cache raw records in team storage. Keep pending bytes until resolved or explicitly exported and discarded. Purge resolved backups on configurable retention. Never log script text, auth headers or query bodies.
+SQLite on **local disk**, one daemon writer, WAL and durable commits. Use transactions for job metadata, content blobs and the event outbox. Encrypt retained sensitive snapshots with OS-protected keys via established libraries. Ordinary working files remain readable by the owner; disclose that. Do not sync secrets or cache raw records in team storage. Keep pending bytes until resolved or explicitly exported and discarded. Rejected and abandoned texts have no expiry either, and a history entry, which has one, is not a safe copy. Purge resolved backups on configurable retention. Never log script text, auth headers or query bodies.
 
 | Entity | Keys / invariant |
 |---|---|
 | Connection | Approved origin + principal + domain + generation; invalidation removes grants and quarantines old jobs |
-| Projection | Workspace + connection + table + record + field → unique normalized relative path, base revision, exact byte fingerprint |
+| Projection | Workspace + connection + table + record + field → unique normalized relative path, base revision, exact byte fingerprint. The last text sent is stored apart from the base until the base moves, so going back to the base text is an edit |
 | Snapshot | Immutable bytes, encoding, line ending, trailing newline, base and creation time |
 | Lease | Field handle, editor session, monotonic epoch and expiry. A stale owner may stage a draft but cannot publish. |
 | Job and receipt | Unique client operation, snapshot, review, policy version, attempt state, expected and observed capture |
@@ -132,3 +133,5 @@ Use a private root per connection. The logical address is authoritative; display
 5. A feature manifest declares ID, schema, operations, minimum version, permissions and effects. Prove reuse with a read-only update-set report in browser, CLI and both editors. Begin with declarative packages; isolated executable workers later. No direct file, token or network grants to third-party modules. Team sync is optional and cannot dispatch local writes. Keep LSP/search indexes scoped by identity; clear on revocation. SDK jobs are a separate adapter and require explicit Git-aware approval.
 
 **Initial budgets to measure, not benchmark results:** test 10,000 projections across three instances, two editors, 50 concurrent launches, 1,000 duplicate event deliveries and a 1,000-item offline queue. Aim for p95 below 250 ms for a warm local open after data is available and below 100 ms to acknowledge a 100 KiB local stage on reference SSD hardware. Measure provider time separately. Start with four reads per origin, one dispatch per record and a single mutating lane per identity while session selection is shared. Respect Retry-After on safe reads; pause background indexing under pressure. Bound queue bytes, stop accepting new work before disk exhaustion and expose backlog, oldest job age, latency, holds and reconciliation counts. A full disk must never produce a successful staging receipt.
+
+The [local measurement procedure](QUALIFICATION.md#running-the-performance-harness) uses the built executable and simulated clients. It separates the warm interval after the fixture sends its read reply from the time spent preparing and sending that reply. Three independent daemons share the projection workload at one fictional origin. Contention between three different origins inside a single daemon remains unmeasured.

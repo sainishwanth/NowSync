@@ -3,12 +3,14 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 
 	_ "modernc.org/sqlite"
 )
@@ -18,7 +20,10 @@ type Store struct {
 	db            *sql.DB
 	limit         int64
 	path          string
+	removed       atomic.Bool // the log may still hold text that a transaction removed
 }
+
+const busyTimeout = 5000 // milliseconds
 
 func (s *Store) Close() error { return s.db.Close() }
 
@@ -34,16 +39,17 @@ func Open(path string) (*Store, error) {
 	if err = checkVersion(path); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", fileURI(path)+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)&_pragma=synchronous(FULL)")
+	db, err := sql.Open("sqlite", fmt.Sprintf("%s?_pragma=busy_timeout(%d)&_pragma=foreign_keys(ON)&_pragma=synchronous(FULL)&_pragma=secure_delete(ON)", fileURI(path), busyTimeout))
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if err = initialize(db, path); err != nil {
+	s := &Store{db: db, limit: 64 << 20, path: path}
+	if err = s.initialize(); err != nil {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db, limit: 64 << 20, path: path}, nil
+	return s, nil
 }
 
 func preparePath(path string) error {
@@ -76,7 +82,8 @@ func preparePath(path string) error {
 	return f.Close()
 }
 
-func initialize(db *sql.DB, path string) error {
+func (s *Store) initialize() error {
+	db, path := s.db, s.path
 	var version int
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
@@ -105,6 +112,11 @@ func initialize(db *sql.DB, path string) error {
 		return err
 	}
 	if upgrade {
+		// Migrations can remove script text. Flush the old pages as for Discard;
+		// if a reader prevents that, the next write retries.
+		if _, err = s.emptyLog(); err != nil {
+			return err
+		}
 		if err = pruneBackups(db, path); err != nil {
 			return err
 		}

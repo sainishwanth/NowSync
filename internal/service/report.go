@@ -5,19 +5,22 @@ import (
 
 	"github.com/sainishwanth/NowSync/internal/domain"
 	p "github.com/sainishwanth/NowSync/internal/protocol"
+	"github.com/sainishwanth/NowSync/internal/providers/browser"
 )
 
 // reportUpdates lists the records in the current update set of the signed-in user.
 // It only reads. A page that fails fails the report, so a partial one is never shown.
 func (h *hub) reportUpdates(ctx context.Context, m *member, origin string) (any, error) {
-	from, err := h.provider(m, origin, "")
+	browsers, err := h.providers(m, origin, "")
 	if err != nil {
 		return nil, err
 	}
 	// The user may have chosen another update set since the browser registered.
-	reading, cancel := context.WithTimeout(ctx, h.wait.identity)
-	_, err = from.Describe(reading)
-	cancel()
+	_, from, err := readFrom(browsers, func(b *browser.Provider) (domain.Identity, error) {
+		reading, cancel := context.WithTimeout(ctx, h.wait.identity)
+		defer cancel()
+		return b.Describe(reading)
+	})
 	if err != nil {
 		return nil, err
 	}

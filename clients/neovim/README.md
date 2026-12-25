@@ -3,7 +3,8 @@
 Open projected ServiceNow fields, save locally, compare with the browser's
 current read and push after a review. Requires Neovim 0.10+ and the Go `nowsync` executable. No Lua
 dependencies. On Linux, macOS or Windows, put the binary on PATH or set
-`cmd` to its absolute path. Use a signed-in, connected NowSync browser tab
+`cmd` to its absolute path. A bare name is looked up in the absolute folders of
+PATH only, never in the current folder. Use a signed-in, connected NowSync browser tab
 for pull, remote open, refresh, diff, conflict, push, report and checking a job. Keep other sync plugins in separate workspaces.
 
 ## Install from the monorepo
@@ -85,6 +86,11 @@ program, connection and negotiated protocol version (client version offline).
 differs from its stored base. Use `:w` before diff to include your latest
 edits. Close the explorer with `:close` and comparison tabs with `:tabclose`.
 
+**Modelines are ignored in the workspace,** because they are text from the
+instance. This also holds before the plugin has connected, but the plugin must
+be loaded before the file is read: do not load it lazily. Files elsewhere keep
+your `modeline` setting.
+
 ### Browse and pull
 
 Run `:NowSyncLocal explorer`. Enter expands or closes a folder and opens a
@@ -127,13 +133,18 @@ The text is sent once and never again by itself. The result is one of
 | --- | --- |
 | verified | The instance has the text and the update set has captured it |
 | saved, capture not proven | The instance has the text. Check the update set |
-| rejected | The instance did not save the text |
+| rejected | The instance did not save the text, or the update never left the browser. The reason follows |
 | held | Nothing was sent. The reason follows |
 | conflict | The text on the instance is another one. Run `conflict` |
 | unknown | The update may or may not have arrived. Run `queue` before you push again |
 
 In the queue press Enter on an unknown job to check it. This only reads.
-Held and conflict jobs stay until `nowsync job discard <id>`.
+While the old text is still there, the job stays unknown for two minutes after
+the push, because the instance may still be saving. Check it again after that.
+If it can never be settled, `nowsync job abandon <id>` gives it up; the queue
+then shows it as abandoned, and the record can be pushed again.
+Held, conflict, rejected and abandoned jobs stay until
+`nowsync job discard <id>`. `nowsync job export <id> <FILE>` saves their text.
 
 ### Conflict
 

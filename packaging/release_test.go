@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -271,6 +272,34 @@ func TestTheCommitOfTheSource(t *testing.T) {
 	write(t, "package main\n", 0600, root, "cmd", "nowsync", "new.go")
 	if got, err := commitOf(root); err != nil || got != head+"-dirty" {
 		t.Fatal(got, err)
+	}
+}
+
+// A moved tag must not change the code that runs with our token.
+func TestWorkflowActionsPinned(t *testing.T) {
+	dir := filepath.Join("..", ".github", "workflows")
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uses := regexp.MustCompile(`(?i)(?:^|[-{,])\s*["']?uses["']?\s*:\s*`)
+	pinned := regexp.MustCompile(`^[^@\s#"']+@[0-9a-fA-F]{40}$`)
+	for _, file := range files {
+		if ext := filepath.Ext(file.Name()); ext != ".yml" && ext != ".yaml" {
+			continue
+		}
+		for i, line := range strings.Split(text(t, dir, file.Name()), "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "#") {
+				continue
+			}
+			for _, match := range uses.FindAllStringIndex(line, -1) {
+				value, _, _ := strings.Cut(line[match[1]:], "#")
+				if !pinned.MatchString(strings.Trim(strings.TrimSpace(value), `"'`)) {
+					t.Errorf("%s:%d: pin action to a full commit SHA", file.Name(), i+1)
+				}
+			}
+		}
 	}
 }
 

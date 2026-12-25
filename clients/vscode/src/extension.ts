@@ -4,8 +4,9 @@ import { StringDecoder } from 'string_decoder';
 import { editorHandlers, greet, type OpenRequest } from './client';
 import { offerResolve, resolveActive } from './conflict';
 import type { Difference, Resolved } from './contract';
-import { binaryPath, reloadPath, sameFile, statusText, workspaceOverrode } from './decisions';
+import { binaryPath, fileState, realFile, reloadPath, sameFile, statusText, workspaceOverrode } from './decisions';
 import { plain } from './messages';
+import { findProgram } from './program';
 import { push, reconcile } from './push';
 import { history, report } from './reading';
 import { Peer } from './rpc';
@@ -13,7 +14,8 @@ import { activeFile, fail, say, wait, type Session } from './session';
 import { FilesTree, JobsTree, type JobNode } from './trees';
 import { Versions } from './versions';
 
-const tracked = new Map<string, OpenRequest>();
+// By the path that the service named, with the real path at that time.
+const tracked = new Map<string, { request: OpenRequest; real: string | undefined }>();
 const versions = new Versions();
 // The peer exists from the start of the process, the link only after the greeting.
 let current: Peer | undefined;
@@ -70,7 +72,7 @@ export function activate(context: vscode.ExtensionContext) {
   command('workspace', () => root && vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(root), { forceNewWindow: false }));
   context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(() => paint()));
   context.subscriptions.push(vscode.workspace.onDidChangeTextDocument(event => {
-    if (record(event.document.uri.fsPath)) paint();
+    if (event.document.uri.scheme === 'file' && record(event.document.uri.fsPath)) paint();
   }));
   // Saving, Save All and autosave all end here. They only change what the status bar says.
   context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(doc => {
@@ -88,7 +90,11 @@ export function deactivate() {
 }
 
 function record(path: string): OpenRequest | undefined {
-  return [...tracked.values()].find(item => sameFile(item.path, path));
+  const named = tracked.get(path);
+  if (named || !tracked.size) return named?.request;
+  // Runs while the user types, so the disk is asked about this one path only.
+  const real = realFile(path);
+  return real === undefined ? undefined : [...tracked.values()].find(item => item.real === real)?.request;
 }
 
 function setting() {
@@ -112,12 +118,15 @@ async function start() {
   current?.close();
   child?.kill();
   connected(undefined);
-  const program = setting();
+  const name = setting();
+  const program = findProgram(name);
+  if (!program) return missing(`${name} was not found in PATH. Set nowsync.binary to the full path of the program.`);
+  const failed = `NowSync cannot start ${program}.`;
   let proc: ChildProcessWithoutNullStreams;
   try {
     proc = spawn(program, ['connect'], { shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   } catch {
-    return missing(program);
+    return missing(failed);
   }
   child = proc;
   let stderr = '';
@@ -125,10 +134,7 @@ async function start() {
   const decode = new StringDecoder('utf8');
   const peer = new Peer(line => proc.stdin.write(line), editorHandlers({
     open: request => open(request),
-    state: path => {
-      const doc = vscode.workspace.textDocuments.find(item => item.uri.scheme === 'file' && sameFile(item.uri.fsPath, path));
-      return { open: doc != null, unsaved: doc?.isDirty === true };
-    },
+    state: path => fileState(openFiles().map(doc => ({ path: doc.uri.fsPath, dirty: doc.isDirty })), path),
     // The list is read again, so a missed or repeated event does no harm.
     jobChanged: () => jobs.refresh(),
   }));
@@ -140,7 +146,7 @@ async function start() {
   proc.on('error', () => {
     started = false;
     peer.close();
-    if (mine === generation) missing(program);
+    if (mine === generation) missing(failed);
   });
   proc.on('exit', () => {
     peer.close();
@@ -163,18 +169,23 @@ async function start() {
   if (stderr.trim()) void vscode.window.showWarningMessage('NowSync: ' + stderr.trim().split('\n').pop());
 }
 
-function missing(program: string) {
+function missing(text: string) {
   connected(undefined);
-  void vscode.window.showErrorMessage(`NowSync cannot start ${program}.`, 'Open settings').then(choice => {
+  void vscode.window.showErrorMessage(text, 'Open settings').then(choice => {
     if (choice) void vscode.commands.executeCommand('workbench.action.openSettings', 'nowsync.binary');
   });
 }
 
+function openFiles(): vscode.TextDocument[] {
+  return vscode.workspace.textDocuments.filter(doc => doc.uri.scheme === 'file');
+}
+
 async function open(request: OpenRequest): Promise<{ opened: boolean }> {
-  const existing = vscode.workspace.textDocuments.find(doc => doc.uri.scheme === 'file' && sameFile(doc.uri.fsPath, request.path));
-  const doc = existing ?? await vscode.workspace.openTextDocument(vscode.Uri.file(request.path));
+  // A file can be open under several paths. The one with unsaved text comes first.
+  const existing = openFiles().filter(doc => sameFile(doc.uri.fsPath, request.path));
+  const doc = existing.find(doc => doc.isDirty) ?? existing[0] ?? await vscode.workspace.openTextDocument(vscode.Uri.file(request.path));
   await vscode.window.showTextDocument(doc, { preview: false });
-  tracked.set(request.path, request);
+  tracked.set(request.path, { request, real: realFile(request.path) });
   paint();
   files.refresh();
   return { opened: true };
@@ -203,7 +214,7 @@ async function reload(doc: vscode.TextDocument) {
   // so it is not used when the user has moved to another file.
   if (doc.isDirty) return;
   const active = vscode.window.activeTextEditor?.document;
-  if (!active || !sameFile(active.uri.fsPath, doc.uri.fsPath) || active.isDirty) return;
+  if (active?.uri.toString() !== doc.uri.toString() || active.isDirty) return;
   await vscode.commands.executeCommand('workbench.action.files.revert');
 }
 

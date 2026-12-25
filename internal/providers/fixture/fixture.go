@@ -181,8 +181,8 @@ func (p *Provider) check(u domain.Update) domain.Outcome {
 	return OK
 }
 
-func (p *Provider) GuardedUpdate(ctx context.Context, u domain.Update) error {
-	return p.run(ctx, Update, func(f Fault) domain.Outcome {
+func (p *Provider) GuardedUpdate(ctx context.Context, u domain.Update) (revision string, err error) {
+	err = p.run(ctx, Update, func(f Fault) domain.Outcome {
 		switch f {
 		case Unsupported:
 			return domain.UnsupportedGuard
@@ -211,6 +211,7 @@ func (p *Provider) GuardedUpdate(ctx context.Context, u domain.Update) error {
 			return domain.DeliveryUnknown
 		}
 		if f == Omit {
+			revision = p.field.Revision
 			return OK
 		}
 		p.field.Value = u.Value
@@ -226,8 +227,10 @@ func (p *Provider) GuardedUpdate(ctx context.Context, u domain.Update) error {
 		if f == LostAfter {
 			return domain.DeliveryUnknown
 		}
+		revision = p.field.Revision
 		return OK
 	})
+	return
 }
 
 func (p *Provider) Capture(ctx context.Context, u domain.Update) (c domain.Capture, err error) {
