@@ -1,10 +1,10 @@
 # NowSync for Neovim
 
-Open projected ServiceNow fields, save locally and compare with the browser's
-current read. Requires Neovim 0.10+ and the Go `nowsync` executable. No Lua
+Open projected ServiceNow fields, save locally, compare with the browser's
+current read and push after a review. Requires Neovim 0.10+ and the Go `nowsync` executable. No Lua
 dependencies. On Linux, macOS or Windows, put the binary on PATH or set
 `cmd` to its absolute path. Use a signed-in, connected NowSync browser tab
-for open, refresh and diff. Keep other sync plugins in separate workspaces.
+for open, refresh, diff, conflict, push, report and checking a job. Keep other sync plugins in separate workspaces.
 
 ## Install from the monorepo
 
@@ -68,12 +68,49 @@ browser. Use Tab to complete commands.
 | `:NowSyncLocal status` | Show connection, workspace and current file state |
 | `:NowSyncLocal refresh` | Read again, preserving local and unsaved edits |
 | `:NowSyncLocal diff` | Compare base, local disk and remote in a disposable tab |
+| `:NowSyncLocal push` | Review the saved text, then send it once after a yes |
+| `:NowSyncLocal conflict` | Show base, local and remote, then keep local or remote |
+| `:NowSyncLocal history` | Pick a saved version and view it read-only |
+| `:NowSyncLocal queue` | List the jobs and check one with an unknown result |
+| `:NowSyncLocal report` | List the records in the current update set |
 | `:NowSyncLocal stop` | Stop this editor's child and retries |
 | `:NowSyncLocal start` | Connect or retry immediately |
 
-**Writes stay local.** A modified file differs from its stored base.
-Use `:w` before diff to include your latest edits. Close the comparison with
-`:tabclose`. No push, staging or queue management is included.
+**Writes stay local.** `:w`, `:wa` and autosave never push. A modified file
+differs from its stored base. Use `:w` before diff to include your latest
+edits. Close any view with `:tabclose`.
+
+### Push
+
+Allow it once per instance with `nowsync push enable <origin>`, which explains
+the limit of the check. Production instances stay read-only.
+
+1. Save the file and run `:NowSyncLocal push`.
+2. Read the review. It shows the instance, user, scope, update set, revision
+   and both texts. A blocked push says why and cannot be sent.
+3. Press Enter in the upper window and choose yes. Any other answer cancels
+   the push, and so does closing one of its windows or leaving Neovim.
+
+The text is sent once and never again by itself. The result is one of
+
+| Result | Meaning |
+| --- | --- |
+| verified | The instance has the text and the update set has captured it |
+| saved, capture not proven | The instance has the text. Check the update set |
+| rejected | The instance did not save the text |
+| held | Nothing was sent. The reason follows |
+| conflict | The text on the instance is another one. Run `conflict` |
+| unknown | The update may or may not have arrived. Run `queue` before you push again |
+
+In the queue press Enter on an unknown job to check it. This only reads.
+Held and conflict jobs stay until `nowsync job discard <id>`.
+
+### Conflict
+
+Press Enter in the upper window to choose. Keep local leaves the file as it
+is and makes the text on the instance its new base, so that you can push it.
+Keep remote replaces the file and saves your text in the history. Closing the
+comparison changes nothing.
 
 No default shortcuts. Each command has a normal-mode
 `<Plug>(NowSyncLocal-<command>)` mapping. For example
