@@ -1,12 +1,15 @@
 package store
 
 import (
+	"bytes"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,6 +64,263 @@ func finish(t *testing.T, s *Store, op string, last domain.Event) int64 {
 		t.Fatal(e)
 	}
 	return j.ID
+}
+
+// onDisk reports whether the queue or its log holds text, also in unused space.
+func onDisk(t *testing.T, path, text string) bool {
+	t.Helper()
+	for _, suffix := range []string{"", "-wal", "-journal"} {
+		b, e := os.ReadFile(path + suffix)
+		if e != nil && !os.IsNotExist(e) {
+			t.Fatal(e)
+		}
+		if bytes.Contains(b, []byte(text)) {
+			return true
+		}
+	}
+	return false
+}
+
+// held stages a text that only the queue has, and holds it.
+func held(t *testing.T, s *Store, text string) int64 {
+	t.Helper()
+	u := fixture(t, text[:len("operation number 000000")])
+	u.Value = domain.Freeze([]byte(text))
+	id, e := s.Stage("a", u)
+	if e == nil {
+		_, e = s.Advance(id, domain.Staged, 1, domain.Cancel)
+	}
+	if e != nil {
+		t.Fatal(e)
+	}
+	return id
+}
+
+// secretText is searched for by its middle, which no other column holds.
+func secretText(n, size int) (text, part string) {
+	part = fmt.Sprintf("<secret %06d>", n)
+	return fmt.Sprintf("operation number %06d ", n) + strings.Repeat(part, 1+size/len(part)), part
+}
+
+func TestDiscardedTextLeavesTheDisk(t *testing.T) {
+	path := pathFor(t)
+	s := openTest(t, path)
+	kept := map[int64]string{}
+	// Rows of every size, so that pages split, merge and overflow.
+	for n := range 120 {
+		text, part := secretText(n, []int{1, 200, 1500, 9000, 100000}[n%5])
+		id := held(t, s, text)
+		if n%3 == 0 {
+			kept[id] = text
+			continue
+		}
+		if !onDisk(t, path, part) {
+			t.Fatal("the test looks in the wrong place")
+		}
+		if e := s.Discard(id); e != nil {
+			t.Fatal(e)
+		}
+		if onDisk(t, path, part) {
+			t.Fatal("still on disk: ", n)
+		}
+	}
+	for id, text := range kept {
+		if got, e := s.Export(id); e != nil || got != domain.Freeze([]byte(text)) {
+			t.Fatal("lost another text: ", id, e)
+		}
+	}
+	sound(t, s)
+}
+
+func TestCleanedTextLeavesTheDisk(t *testing.T) {
+	path := pathFor(t)
+	s := openTest(t, path)
+	id, e := stageFor(t, s, "op", "<text before>", "<text after>")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.db.Exec("UPDATE jobs SET state=?", domain.Verified); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Remember(1, id, "server", "8", domain.Freeze([]byte("<text in the history>"))); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Clean(time.Now().Add(100 * 24 * time.Hour)); e != nil {
+		t.Fatal(e)
+	}
+	for _, text := range []string{"<text before>", "<text after>", "<text in the history>"} {
+		if onDisk(t, path, text) {
+			t.Error("still on disk: ", text)
+		}
+	}
+}
+
+func TestReplacedHistoryLeavesTheDisk(t *testing.T) {
+	path := pathFor(t)
+	s := openTest(t, path)
+	for i := range 51 {
+		if e := s.Remember(1, 0, "local", "7", domain.Freeze(fmt.Appendf(nil, "<version %02d>", i))); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if onDisk(t, path, "<version 00>") || !onDisk(t, path, "<version 01>") {
+		t.Fatal("the version that fell out is on disk, or another one is not")
+	}
+}
+
+// Another program that reads the queue delays the erasing, never the user.
+func TestDiscardWhileTheQueueIsRead(t *testing.T) {
+	path := pathFor(t)
+	s := openTest(t, path)
+	text, part := secretText(1, 9000)
+	id := held(t, s, text)
+	db, e := sql.Open("sqlite", fileURI(path))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+	reader, e := db.Begin()
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer reader.Rollback()
+	var jobs int
+	if e = reader.QueryRow("SELECT count(*) FROM jobs").Scan(&jobs); e != nil || jobs != 1 {
+		t.Fatal(jobs, e)
+	}
+	start := time.Now()
+	if e = s.Discard(id); e != nil {
+		t.Fatal("the reader made it fail: ", e)
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatal("waited for the reader: ", took)
+	}
+	if j, e := s.Job(id); e != nil || j.State != domain.Discarded {
+		t.Fatal(j.State, e)
+	}
+	if e = reader.Rollback(); e != nil {
+		t.Fatal(e)
+	}
+	// The next change of any kind catches up.
+	if _, e = s.Stage("a", fixture(t, "next")); e != nil {
+		t.Fatal(e)
+	}
+	if onDisk(t, path, part) {
+		t.Fatal("never erased")
+	}
+	var wait int
+	if e = s.db.QueryRow("PRAGMA busy_timeout").Scan(&wait); e != nil || wait != 5000 {
+		t.Fatal("changed how long other work waits: ", wait, e)
+	}
+}
+
+// remains puts a queue in the state in which earlier versions left it: the text
+// of a discarded job is in unused space. It returns that text and a live job.
+func remains(t *testing.T, path string) (part string, live int64, text string) {
+	t.Helper()
+	s := openTest(t, path)
+	text, _ = secretText(1, 9000)
+	live = held(t, s, text)
+	gone, part := secretText(2, 9000)
+	id := held(t, s, gone)
+	for _, query := range []string{
+		"PRAGMA application_id=0", "PRAGMA secure_delete=OFF",
+		fmt.Sprintf("UPDATE jobs SET snapshot=x'',state=%d WHERE id=%d", domain.Discarded, id),
+	} {
+		if _, e := s.db.Exec(query); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if e := s.Close(); e != nil {
+		t.Fatal(e)
+	}
+	if !onDisk(t, path, part) {
+		t.Fatal("nothing left to erase")
+	}
+	return part, live, text
+}
+
+func TestEarlierRemainsAreErasedOnce(t *testing.T) {
+	path := pathFor(t)
+	part, live, text := remains(t, path)
+	copies := fakeBackups(t, path, 1)
+	if e := os.WriteFile(copies[0], []byte(part), 0600); e != nil {
+		t.Fatal(e)
+	}
+	runs := 0
+	erasing = func(string) { runs++ }
+	defer func() { erasing = func(string) {} }()
+	for range 2 {
+		s := openTest(t, path)
+		if e := s.Clean(time.Now()); e != nil {
+			t.Fatal(e)
+		}
+		if onDisk(t, path, part) {
+			t.Fatal("still on disk")
+		}
+		if got, e := s.Export(live); e != nil || got != domain.Freeze([]byte(text)) {
+			t.Fatal("lost a text: ", e)
+		}
+		sound(t, s)
+		s.Close()
+	}
+	if runs != 2 {
+		t.Fatal("steps in all: ", runs)
+	}
+	if b, e := os.ReadFile(copies[0]); e != nil || string(b) != part {
+		t.Fatal("changed a backup: ", e)
+	}
+}
+
+// Rebuilding a damaged queue could lose what is still readable.
+func TestDamagedQueueIsNotRebuilt(t *testing.T) {
+	path := pathFor(t)
+	part, _, _ := remains(t, path)
+	s := openTest(t, path)
+	if _, e := s.db.Exec("PRAGMA foreign_keys=OFF; INSERT INTO outbox(job_id,state,version) VALUES(99,1,1); PRAGMA foreign_keys=ON"); e != nil {
+		t.Fatal(e)
+	}
+	if e := s.Clean(time.Now()); e == nil {
+		t.Error("no error")
+	}
+	if !onDisk(t, path, part) {
+		t.Fatal("rebuilt")
+	}
+	if _, e := s.db.Exec("DELETE FROM outbox WHERE job_id=99"); e != nil {
+		t.Fatal(e)
+	}
+	if e := s.Clean(time.Now()); e != nil || onDisk(t, path, part) {
+		t.Fatal("not erased after the repair: ", e)
+	}
+}
+
+func TestReaderPostponesTheErasing(t *testing.T) {
+	path := pathFor(t)
+	part, _, _ := remains(t, path)
+	s := openTest(t, path)
+	db, e := sql.Open("sqlite", fileURI(path))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+	reader, e := db.Begin()
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer reader.Rollback()
+	var jobs int
+	if e = reader.QueryRow("SELECT count(*) FROM jobs").Scan(&jobs); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Clean(time.Now()); e != nil {
+		t.Fatal("the reader made it fail: ", e)
+	}
+	if e = reader.Rollback(); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Clean(time.Now()); e != nil || onDisk(t, path, part) {
+		t.Fatal("never erased: ", e)
+	}
 }
 
 // The instance refused the text, so the queue may hold the only copy.

@@ -3,12 +3,14 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 
 	_ "modernc.org/sqlite"
 )
@@ -18,7 +20,10 @@ type Store struct {
 	db            *sql.DB
 	limit         int64
 	path          string
+	removed       atomic.Bool // the log may still hold text that a transaction removed
 }
+
+const busyTimeout = 5000 // milliseconds
 
 func (s *Store) Close() error { return s.db.Close() }
 
@@ -34,7 +39,7 @@ func Open(path string) (*Store, error) {
 	if err = checkVersion(path); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", fileURI(path)+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)&_pragma=synchronous(FULL)")
+	db, err := sql.Open("sqlite", fmt.Sprintf("%s?_pragma=busy_timeout(%d)&_pragma=foreign_keys(ON)&_pragma=synchronous(FULL)&_pragma=secure_delete(ON)", fileURI(path), busyTimeout))
 	if err != nil {
 		return nil, err
 	}

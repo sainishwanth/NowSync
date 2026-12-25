@@ -68,6 +68,20 @@ test('identity: another domain works and counts as production unless the propert
   remote.tables.sys_properties=[];
   assert.equal((await identity(at)).production,true);
 });
+for (const [name,reply] of [
+  ['a timeout',{timeout:true}],['a server error',{status:500,type:'application/json',body:'{"error":{"message":"secret"}}'}],
+  ['too many requests',{status:429,type:'text/plain',body:'secret'}],['an error in a good reply',{status:200,type:'application/json',body:'{"error":{"message":"secret"},"status":"failure"}'}],
+  ['a reply without a list',{status:200,type:'application/json',body:'{"result":{}}'}],
+]) test('identity: an instance counts as production when its property cannot be read: '+name,async()=>{
+  remote.before=path=>path.includes('/sys_properties?')?reply:undefined;
+  assert.equal((await identity(origin)).production,true);
+});
+test('identity: the name decides when the property is refused or not there',async()=>{
+  remote.denied.add('sys_properties');
+  assert.equal((await identity(origin)).production,false);
+  remote.denied.clear();remote.tables.sys_properties=[];
+  assert.equal((await identity(origin)).production,false);
+});
 for (const [name,reply] of [['401',undefined],['a login page',html],['a redirect',{redirect:true}]])
   test('not signed in: '+name,async()=>{
     if (reply) remote.before=()=>reply; else remote.signedIn=false;

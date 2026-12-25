@@ -29,6 +29,51 @@ func TestUnified(t *testing.T) {
 	}
 }
 
+func TestVisible(t *testing.T) {
+	for name, tc := range map[string]struct{ text, want string }{
+		"ordinary text":        {"\tvar λ = '字 😀';\n", "\tvar λ = '字 😀';\n"},
+		"erase a line":         {"evil();\x1b[2K\x1b[1Aok();\n", "evil();<U+001B>[2K<U+001B>[1Aok();\n"},
+		"C0 and DEL":           {"a\x00\x07\b\v\f\x7fb", "a<U+0000><U+0007><U+0008><U+000B><U+000C><U+007F>b"},
+		"C1":                   {"a\u0085b\u009b2K", "a<U+0085>b<U+009B>2K"},
+		"bare CR":              {"evil();\rok();  \n", "evil();<U+000D>ok();  \n"},
+		"CR at the end":        {"a\r", "a<U+000D>"},
+		"CR before CRLF":       {"a\r\r\n", "a<U+000D>\r\n"},
+		"CRLF":                 {"a\r\nb\r\n", "a\r\nb\r\n"},
+		"both line endings":    {"a\r\nb\n", "a<U+000D>\nb\n"},
+		"bidirectional":        {"\u061c\u200e\u200f\u202a\u202e\u2066\u2069", "<U+061C><U+200E><U+200F><U+202A><U+202E><U+2066><U+2069>"},
+		"zero width":           {"a\u200bb\u200c\u200d\u2060\ufeffc", "a<U+200B>b<U+200C><U+200D><U+2060><U+FEFF>c"},
+		"hidden tag":           {"a\U000e0041", "a<U+E0041>"},
+		"Unicode line breaks":  {"a\u2028b\u2029", "a<U+2028>b<U+2029>"},
+		"bytes without UTF-8":  {"a\x9b2K\xff", "a<0x9B>2K<0xFF>"},
+		"the replacement sign": {"a\ufffdb", "a\ufffdb"},
+	} {
+		if got := Visible(tc.text); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+func TestReadable(t *testing.T) {
+	for name, tc := range map[string]struct{ a, b, want string }{
+		"same":               {"a\x1b\n", "a\x1b\n", ""},
+		"hidden change":      {"a();\n", "a();\x1b[1A\x1b[2K\n", "@@ -1 +1 @@\n-a();\n+a();<U+001B>[1A<U+001B>[2K\n"},
+		"in the context":     {"\u202ea\nb\n", "\u202ea\nc\n", "@@ -1,2 +1,2 @@\n <U+202E>a\n-b\n+c\n"},
+		"CRLF":               {"a\r\n", "b\r\n", "@@ -1 +1 @@\n-a\r\n+b\r\n"},
+		"to LF":              {"a\r\n", "a\n", "@@ -1 +1 @@\n-a<U+000D>\n+a\n"},
+		"to CRLF":            {"a\nb\n", "a\r\nb\r\n", "@@ -1,2 +1,2 @@\n-a\n-b\n+a<U+000D>\n+b<U+000D>\n"},
+		"an LF among CRLF":   {"a\r\nb\r\n", "a\r\nb\n", "@@ -1,2 +1,2 @@\n a<U+000D>\n-b<U+000D>\n+b\n"},
+		"half a line ending": {"a\r", "a\r\n", "@@ -1 +1 @@\n-a<U+000D>\n\\ No newline at end of file\n+a\r\n"},
+	} {
+		want := tc.want
+		if want != "" {
+			want = "--- old<U+202E>\n+++ new<U+009B>\n" + want
+		}
+		if got := Readable("old\u202e", "new\u009b", tc.a, tc.b); got != want {
+			t.Errorf("%s:\n%q\nwant:\n%q", name, got, want)
+		}
+	}
+}
+
 // apply rebuilds the new text, which proves that a patch is complete.
 func apply(t *testing.T, a, patch string) string {
 	old := strings.SplitAfter(a, "\n")

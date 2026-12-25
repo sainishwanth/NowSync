@@ -10,7 +10,7 @@ type History struct {
 	Source, Revision string
 }
 
-func remember(tx *sql.Tx, projection, job int64, source, revision string, value domain.Snapshot) error {
+func (s *Store) remember(tx *sql.Tx, projection, job int64, source, revision string, value domain.Snapshot) error {
 	// A job that stays unknown can be read back many times. Its copies must not
 	// push older texts out.
 	_, err := tx.Exec(`INSERT INTO history SELECT NULL,?1,?2,?3,?4,unixepoch(),?5 WHERE ?5=0 OR NOT EXISTS
@@ -18,12 +18,18 @@ func remember(tx *sql.Tx, projection, job int64, source, revision string, value 
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`DELETE FROM history WHERE saved<unixepoch('now','-90 days') OR id IN
+	result, err := tx.Exec(`DELETE FROM history WHERE saved<unixepoch('now','-90 days') OR id IN
  (SELECT id FROM history WHERE projection=? ORDER BY id DESC LIMIT -1 OFFSET 50)`, projection)
-	return err
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n > 0 {
+		s.removed.Store(true)
+	}
+	return nil
 }
 func (s *Store) Remember(projection, job int64, source, revision string, value domain.Snapshot) error {
-	return write(s.db, func(tx *sql.Tx) error { return remember(tx, projection, job, source, revision, value) })
+	return s.write(func(tx *sql.Tx) error { return s.remember(tx, projection, job, source, revision, value) })
 }
 func (s *Store) History(projection int64) ([]History, error) {
 	rows, e := s.db.Query("SELECT id,job,saved,source,revision FROM history WHERE projection=? AND saved>=unixepoch('now','-90 days') ORDER BY id DESC", projection)

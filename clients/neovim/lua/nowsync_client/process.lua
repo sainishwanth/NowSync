@@ -2,6 +2,50 @@
 -- cannot replace the environment in every supported Neovim version.
 local M = {}
 
+--- The file to run for a configured program, or '' when there is none. A path
+--- is taken as configured. A bare name is looked up in the absolute folders of
+--- PATH only: on Windows, exepath() of Neovim 0.11 also finds a program in the
+--- current folder, which may hold files of somebody else.
+---@param name string
+---@param system {windows: boolean, path: string?, pathext: string?, executable: fun(path: string): boolean}? for tests
+function M.program(name, system)
+  name = vim.fs.normalize(name)
+  system = system or {
+    windows = vim.fn.has('win32') == 1,
+    path = vim.env.PATH,
+    pathext = vim.env.PATHEXT,
+    executable = function(path) return vim.fn.executable(path) == 1 end,
+  }
+  if name:find(system.windows and '[/\\]' or '/') then
+    return vim.fn.exepath(name)
+  end
+  local names = { name }
+  if system.windows then
+    local pathext = system.pathext and system.pathext ~= '' and system.pathext or '.com;.exe;.bat;.cmd'
+    local extensions = vim.split(pathext:lower(), ';', { trimempty = true })
+    local own = name:lower():match('%.[^.]*$')
+    if not vim.tbl_contains(extensions, own) then
+      names = vim.tbl_map(function(extension) return name .. extension end, extensions)
+    end
+  end
+  for _, folder in ipairs(vim.split(system.path or '', system.windows and ';' or ':', { plain = true })) do
+    local absolute = folder:sub(1, 1) == '/'
+    if system.windows then
+      folder = folder:gsub('"', ''):gsub('\\', '/')
+      -- A drive or a share. "\bin" and "C:bin" depend on the current folder.
+      absolute = folder:find('^%a:/') ~= nil or folder:find('^//[^/]') ~= nil
+    end
+    if absolute then
+      folder = folder:gsub('/+$', '')
+      for _, file in ipairs(names) do
+        local path = folder .. '/' .. file
+        if system.executable(path) then return path end
+      end
+    end
+  end
+  return ''
+end
+
 ---@param argv string[]
 ---@param env table<string, string>
 ---@param on {stdout: fun(chunk: string), stderr: fun(chunk: string), exit: fun(code: integer)}

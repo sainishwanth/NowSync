@@ -55,6 +55,19 @@ function M.read(path)
   return text
 end
 
+--- Puts a program into the current folder and leaves only PATH entries that
+--- are not absolute folders. Returns the file the program writes when it runs.
+function M.planted(name)
+  local windows = vim.fn.has('win32') == 1
+  local folder, ran = M.dir .. '/here', M.dir .. '/ran'
+  local program = folder .. '/' .. name .. (windows and '.cmd' or '')
+  M.write(program, windows and ('@echo off\r\ntype nul > "%s"\r\n'):format(ran) or ("#!/bin/sh\n: > '%s'\n"):format(ran))
+  assert(vim.uv.fs_chmod(program, tonumber('755', 8)))
+  vim.cmd.cd(folder)
+  vim.env.PATH = table.concat({ '', '.', '../here' }, windows and ';' or ':')
+  return ran
+end
+
 vim.notify = function(text) table.insert(M.notes, text) end
 
 -- nvim -l does not load plugins.

@@ -17,6 +17,12 @@ import (
 	"github.com/sainishwanth/NowSync/internal/config"
 )
 
+// terminal reports whether a person sees what is written to w.
+var terminal = func(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	return ok && (isatty.IsTerminal(f.Fd()) || isatty.IsCygwinTerminal(f.Fd()))
+}
+
 func (a app) confirm() bool {
 	if a.yes {
 		return true
@@ -109,7 +115,12 @@ func (a app) pushCommand(ctx context.Context, c *client.Client) int {
 			if e != nil {
 				return a.failed(e)
 			}
-			if _, e = io.WriteString(a.out, v.(*p.HistoryReadReply).Result.Text); e != nil {
+			text := v.(*p.HistoryReadReply).Result.Text
+			// Redirected, this is how a saved version becomes a file again.
+			if terminal(a.out) {
+				text = diff.Visible(text)
+			}
+			if _, e = io.WriteString(a.out, text); e != nil {
 				return 1
 			}
 			return 0
@@ -127,7 +138,8 @@ func (a app) pushCommand(ctx context.Context, c *client.Client) int {
 		if e != nil {
 			return a.failed(e)
 		}
-		if _, e = io.WriteString(a.out, diff.Unified("server "+r.RemoteRevision, path, r.Remote, r.Local)); e != nil {
+		// A person decides by this and by the review of a push, also through a pager.
+		if _, e = io.WriteString(a.out, diff.Readable("server "+r.RemoteRevision, path, r.Remote, r.Local)); e != nil {
 			return 1
 		}
 		v, e := call("conflict.resolve", p.ConflictResolveParams{Path: path, Keep: a.action, RemoteRevision: r.RemoteRevision})
@@ -159,7 +171,7 @@ func (a app) pushCommand(ctx context.Context, c *client.Client) int {
 	if r.UpdateSet != nil {
 		set = r.UpdateSet.Name + " " + r.UpdateSet.ID + " " + r.UpdateSet.State
 	}
-	_, e = fmt.Fprintf(a.out, "Checked push %s %s/%s.%s revision %s\nUser: %s %s\nScope: %s\nUpdate set: %s\nProduction: %t\n%s", r.Job.Origin, r.Job.Table, r.Job.RecordID, r.Job.Field, r.RemoteRevision, r.User.Name, r.User.ID, scope, set, r.Production, diff.Unified("server "+r.RemoteRevision, path, r.Remote, r.Local))
+	_, e = fmt.Fprintf(a.out, "Checked push %s %s/%s.%s revision %s\nUser: %s %s\nScope: %s\nUpdate set: %s\nProduction: %t\n%s", r.Job.Origin, r.Job.Table, r.Job.RecordID, r.Job.Field, r.RemoteRevision, r.User.Name, r.User.ID, scope, set, r.Production, diff.Readable("server "+r.RemoteRevision, path, r.Remote, r.Local))
 	if e != nil {
 		return 1
 	}

@@ -182,10 +182,32 @@ other version, lines with `+` are the file. Equal texts print nothing and exit w
 `--with` needs the full origin, such as `https://acmedevtest.service-now.com`, and a browser that is connected to it.
 It never searches by name: a script that has another sys_id there is reported as missing. The two flags cannot be combined.
 
+### Hidden characters
+
+A script can hold characters that hide or reorder lines on a terminal. nowsync shows them by their code, such as
+`<U+001B>` for escape or `<U+202E>` for a right-to-left override: control characters, a carriage return without a line
+feed, bidirectional and zero-width characters, and Unicode line separators. Tabs and line endings stay as they are. When
+the shown texts use both CRLF and LF, each CRLF appears as `<U+000D>` at the end of its line, so a line whose ending is
+all that changed does not look the same twice.
+
+| Output | On a terminal | Redirected to a file or a program |
+| --- | --- | --- |
+| `diff`, `history --show` | Codes | The exact bytes, because this is a patch or a copy of a saved version |
+| Review of `push`, comparison of `conflict` | Codes | Codes, because a person decides by it, even through a pager |
+
+So `nowsync diff <file> | less -R` can still show control characters as they are. `--json` output, files, exports and pushed
+texts always hold the exact text.
+
 ## Clean-up
 
 At startup the service deletes finished jobs older than 30 days and all but the three newest database backups.
 Held and conflict jobs stay until `nowsync job discard <id>`. Add `--export FILE` to save the text to a new file first.
+
+A discarded or cleaned text is also overwritten in `queue.db`, and the log beside it (`queue.db-wal`) is emptied. If another
+program is reading the database at that moment, the job is discarded all the same and the log is emptied at the next change
+or start. Earlier versions left such texts in unused space: the first start of this version rebuilds the database once to
+remove them. A damaged database is not rebuilt. Copies elsewhere stay: the history of a file, the `queue.db.backup-*` files,
+your own backups, and what the disk or file system keeps of deleted blocks.
 
 ## Exit codes
 

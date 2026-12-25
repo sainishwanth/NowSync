@@ -182,7 +182,7 @@ end
 
 function connect()
   drop()
-  local program = vim.fn.exepath(vim.fs.normalize(M.cmd[1]))
+  local program = process.program(M.cmd[1])
   if program == '' then
     return fail('the program ' .. M.cmd[1] .. ' was not found. Install nowsync, or set cmd to its full path')
   end

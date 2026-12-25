@@ -34,7 +34,7 @@ func openTest(t *testing.T, path string) *Store {
 
 func TestSettings(t *testing.T) {
 	s := openTest(t, pathFor(t))
-	for k, v := range map[string]string{"journal_mode": "wal", "synchronous": "2", "foreign_keys": "1", "busy_timeout": "5000"} {
+	for k, v := range map[string]string{"journal_mode": "wal", "synchronous": "2", "foreign_keys": "1", "busy_timeout": "5000", "secure_delete": "1"} {
 		var got string
 		if err := s.db.QueryRow("PRAGMA " + k).Scan(&got); err != nil || got != v {
 			t.Fatalf("%s got %s %v", k, got, err)

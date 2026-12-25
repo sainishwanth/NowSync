@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -33,7 +34,7 @@ func (s *Store) Export(id int64) (domain.Snapshot, error) {
 }
 
 func (s *Store) Discard(id int64) error {
-	return write(s.db, func(tx *sql.Tx) error {
+	return s.write(func(tx *sql.Tx) error {
 		j, err := scanJob(tx.QueryRow(selectJob+"WHERE id=?", id))
 		if err != nil {
 			return err
@@ -41,15 +42,91 @@ func (s *Store) Discard(id int64) error {
 		if !discardable(j.State) {
 			return ErrActive
 		}
-		return discard(tx, &j.Status)
+		return s.discard(tx, &j.Status)
 	})
 }
 
-func discard(tx *sql.Tx, j *Status) error {
+func (s *Store) discard(tx *sql.Tx, j *Status) error {
+	s.removed.Store(true)
 	if err := change(tx, j, domain.Discarded); err != nil {
 		return err
 	}
 	_, err := tx.Exec("UPDATE jobs SET snapshot=x'' WHERE id=?", j.ID)
+	return err
+}
+
+// write runs a transaction. If it removed text, or an earlier one did and a
+// reader was in the way, it empties the log. A failure of that is not a failure
+// of the transaction, which is committed.
+func (s *Store) write(fn func(*sql.Tx) error) error {
+	err := write(s.db, fn)
+	if err == nil && s.removed.Load() {
+		s.emptyLog()
+	}
+	return err
+}
+
+// emptyLog moves the log into the database, where secure_delete has overwritten
+// what was removed, and cuts the log to nothing. It reports false when another
+// program that reads the queue prevents it; the next write tries again.
+func (s *Store) emptyLog() (bool, error) {
+	// Only a transaction sets this, and it has the one connection until it ends.
+	// So whatever is set from here on is seen by its own call.
+	s.removed.Store(false)
+	busy, err := checkpoint(s.db)
+	if err != nil || busy {
+		s.removed.Store(true)
+	}
+	return err == nil && !busy, err
+}
+
+func checkpoint(db *sql.DB) (busy bool, err error) {
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer conn.Close()
+	// Everything else waits for this connection, so do not wait for a reader.
+	if _, err = conn.ExecContext(ctx, "PRAGMA busy_timeout=50"); err != nil {
+		return false, err
+	}
+	var logged, moved int
+	err = conn.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logged, &moved)
+	_, restored := conn.ExecContext(ctx, fmt.Sprintf("PRAGMA busy_timeout=%d", busyTimeout))
+	return busy, errors.Join(err, restored)
+}
+
+// erased marks a queue without remains of removed texts. It is no schema
+// version, so an earlier nowsync can still open the queue.
+const erased = 0x4e6f7753
+
+// eraseRemains rebuilds a queue of an earlier version once, because that one left
+// removed texts in unused space. The mark comes last: until the old pages and the
+// log are gone, every start does it again. Backups are not touched.
+func (s *Store) eraseRemains() error {
+	var mark int
+	if err := s.db.QueryRow("PRAGMA application_id").Scan(&mark); err != nil || mark == erased {
+		return err
+	}
+	// Rebuilding a damaged queue could lose what is still readable.
+	if err := intact(s.db); err != nil {
+		return err
+	}
+	// The rebuilt copy has script text, which must not go to a shared folder.
+	if _, err := s.db.Exec("PRAGMA temp_store=MEMORY"); err != nil {
+		return err
+	}
+	_, err := s.db.Exec("VACUUM")
+	if _, e := s.db.Exec("PRAGMA temp_store=DEFAULT"); err != nil || e != nil {
+		return errors.Join(err, e)
+	}
+	erasing("rebuilt")
+	if done, err := s.emptyLog(); err != nil || !done {
+		return err
+	}
+	erasing("emptied")
+	_, err = s.db.Exec(fmt.Sprintf("PRAGMA application_id=%d", erased))
 	return err
 }
 
@@ -62,7 +139,7 @@ func (s *Store) Withdraw(j Job, inFile bool) (Job, error) {
 	if _, err := domain.Transition(j.State, domain.Withdraw); err != nil {
 		return Job{}, err
 	}
-	err := write(s.db, func(tx *sql.Tx) error {
+	err := s.write(func(tx *sql.Tx) error {
 		kept := inFile
 		if !kept {
 			err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM history WHERE projection=? AND body=? AND saved>=unixepoch('now','-90 days'))", j.Projection, j.Update.Value.Bytes()).Scan(&kept)
@@ -73,7 +150,7 @@ func (s *Store) Withdraw(j Job, inFile bool) (Job, error) {
 		if !kept {
 			return ErrOnlyCopy
 		}
-		return discard(tx, &j.Status)
+		return s.discard(tx, &j.Status)
 	})
 	if err != nil {
 		return Job{}, err
@@ -86,9 +163,13 @@ const (
 	keepBackups  = 2
 )
 
+var erasing = func(step string) {} // crash injection in tests
+
 // Clean removes ordinary leftovers. Unfinished jobs are never touched.
 func (s *Store) Clean(now time.Time) error {
-	err := write(s.db, func(tx *sql.Tx) error {
+	err := s.write(func(tx *sql.Tx) error {
+		// Always, because the process may have ended before it emptied the log.
+		s.removed.Store(true)
 		if _, err := tx.Exec("DELETE FROM history WHERE saved<?", now.Add(-90*24*time.Hour).Unix()); err != nil {
 			return err
 		}
@@ -113,7 +194,7 @@ func (s *Store) Clean(now time.Time) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(pruneBackups(s.db, s.path), removeInspections(s.path))
+	return errors.Join(pruneBackups(s.db, s.path), removeInspections(s.path), s.eraseRemains())
 }
 
 // removeInspections deletes the copies that checkVersion left behind when it was
@@ -174,19 +255,26 @@ func pruneBackups(db *sql.DB, path string) error {
 	if len(backups) <= keepBackups {
 		return nil
 	}
-	if _, err = db.Exec("PRAGMA ignore_check_constraints=OFF"); err != nil {
+	if err = intact(db); err != nil {
 		return err
-	}
-	var check string
-	if err = db.QueryRow("PRAGMA integrity_check").Scan(&check); err != nil || check != "ok" {
-		return errors.New("queue integrity check failed")
-	}
-	var broken bool
-	if err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)").Scan(&broken); err != nil || broken {
-		return errors.New("queue reference check failed")
 	}
 	for _, name := range backups[keepBackups:] {
 		err = errors.Join(err, os.Remove(name))
 	}
 	return err
+}
+
+func intact(db *sql.DB) error {
+	if _, err := db.Exec("PRAGMA ignore_check_constraints=OFF"); err != nil {
+		return err
+	}
+	var check string
+	if err := db.QueryRow("PRAGMA integrity_check").Scan(&check); err != nil || check != "ok" {
+		return errors.New("queue integrity check failed")
+	}
+	var broken bool
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)").Scan(&broken); err != nil || broken {
+		return errors.New("queue reference check failed")
+	}
+	return nil
 }

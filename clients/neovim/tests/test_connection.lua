@@ -46,6 +46,51 @@ test('reports a missing program once and does not retry', function(t)
   t.eq({ 'failed', 1 }, { client().status.state, #t.notes })
 end)
 
+test('never runs a program of the current folder for a bare name', function(t)
+  local ran = t.planted('nowsync')
+  client().delays = { 1 }
+  client().start()
+  t.eq('failed', client().status.state)
+  t.match('was not found', t.note('nowsync'))
+  t.eq(nil, vim.uv.fs_stat(ran))
+  -- The same folder given in full is a place to look.
+  vim.env.PATH = t.dir .. '/here'
+  t.match('/here/nowsync', require('nowsync_client.process').program('nowsync'))
+end)
+
+--- Looks for a program on a computer that has only the file named in there.
+local function search(name, system, there)
+  local probed = {}
+  system.executable = function(path)
+    probed[#probed + 1] = path
+    return path == there
+  end
+  return require('nowsync_client.process').program(name, system), probed
+end
+
+test('looks a bare name up in absolute PATH folders only', function(t)
+  local unix = { windows = false, path = ':.:..:bin:./bin:/usr/bin::/opt/bin/' }
+  t.eq({ '/opt/bin/nowsync', { '/usr/bin/nowsync', '/opt/bin/nowsync' } }, { search('nowsync', unix, '/opt/bin/nowsync') })
+  t.eq({ '', {} }, { search('nowsync', { windows = false, path = ':.:bin' }, 'bin/nowsync') })
+end)
+
+test('looks a bare name up in absolute PATH folders only on Windows', function(t)
+  local function windows(path, pathext) return { windows = true, path = path, pathext = pathext } end
+  -- No current folder, and nothing that depends on the current folder or drive.
+  local relative = ';.;..;bin;.\\bin;C:;C:bin;\\bin;/bin;"."'
+  t.eq({ '', {} }, { search('nowsync', windows(relative, '.EXE'), './nowsync.exe') })
+  local path = relative .. ';C:\\Tools;"D:\\Program Files\\NowSync\\";\\\\server\\share'
+  t.eq({ '//server/share/nowsync.cmd', {
+    'C:/Tools/nowsync.exe', 'C:/Tools/nowsync.cmd',
+    'D:/Program Files/NowSync/nowsync.exe', 'D:/Program Files/NowSync/nowsync.cmd',
+    '//server/share/nowsync.exe', '//server/share/nowsync.cmd',
+  } }, { search('nowsync', windows(path, '.EXE;.CMD'), '//server/share/nowsync.cmd') })
+  -- A name with an extension of PATHEXT is complete, and PATHEXT may be unset.
+  t.eq({ 'C:/nowsync.EXE', { 'C:/nowsync.EXE' } }, { search('nowsync.EXE', windows('C:\\', '.exe'), 'C:/nowsync.EXE') })
+  t.eq({ 'C:/nowsync.cmd', { 'C:/nowsync.com', 'C:/nowsync.exe', 'C:/nowsync.bat', 'C:/nowsync.cmd' } },
+    { search('nowsync', windows('C:/'), 'C:/nowsync.cmd') })
+end)
+
 for side, advice in pairs({ client = 'Update this plugin', server = 'nowsync stop' }) do
   test('explains that the ' .. side .. ' is too old', function(t)
     local fake = require('fake')

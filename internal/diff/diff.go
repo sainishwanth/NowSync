@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -19,8 +21,56 @@ type line struct {
 	text string
 }
 
-// Unified returns an empty string when both texts are equal.
+// Unified returns an empty string when both texts are equal. It keeps every byte
+// of them, so the result is a patch.
 func Unified(oldName, newName, a, b string) string {
+	return unified(oldName, newName, a, b, func(text string) string { return text })
+}
+
+// Readable is Unified for a person: it shows what Visible shows. When the two
+// texts use both line endings, it marks every CRLF. Otherwise a line that changed
+// only its ending would look the same twice.
+func Readable(oldName, newName, a, b string) string {
+	marked := mixed(a, b)
+	return unified(Visible(oldName), Visible(newName), a, b, func(text string) string { return visible(text, marked) })
+}
+
+// Visible shows characters that could hide or reorder text on a terminal by their
+// code, such as <U+001B>. Tabs and line endings stay. The CR of a CRLF is shown
+// only in a text that also has lines without it.
+func Visible(text string) string { return visible(text, mixed(text)) }
+
+func mixed(texts ...string) bool {
+	lines, long := 0, 0
+	for _, text := range texts {
+		lines += strings.Count(text, "\n")
+		long += strings.Count(text, "\r\n")
+	}
+	return long > 0 && long < lines
+}
+
+func visible(text string, markCRLF bool) string {
+	var out strings.Builder
+	for i := 0; i < len(text); {
+		r, size := utf8.DecodeRuneInString(text[i:])
+		switch {
+		case r == utf8.RuneError && size == 1:
+			// A terminal may still understand a single byte as a control.
+			fmt.Fprintf(&out, "<0x%02X>", text[i])
+		case r == '\n', r == '\t', r == '\r' && !markCRLF && strings.HasPrefix(text[i+1:], "\n"):
+			out.WriteRune(r)
+		// Cf holds the bidirectional and zero-width controls.
+		case unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp):
+			fmt.Fprintf(&out, "<U+%04X>", r)
+		default:
+			out.WriteRune(r)
+		}
+		i += size
+	}
+	return out.String()
+}
+
+func unified(oldName, newName, a, b string, show func(string) string) string {
 	if a == b {
 		return ""
 	}
@@ -46,7 +96,7 @@ func Unified(oldName, newName, a, b string) string {
 			}
 		}
 		end = min(end+context, len(lines))
-		writeHunk(&out, lines[i:end], &oldAt, &newAt)
+		writeHunk(&out, lines[i:end], &oldAt, &newAt, show)
 		i = end
 	}
 	return out.String()
@@ -56,7 +106,7 @@ func changeWithin(lines []line, n int) bool {
 	return slices.ContainsFunc(lines[:min(n+1, len(lines))], func(l line) bool { return l.kind != ' ' })
 }
 
-func writeHunk(out *strings.Builder, lines []line, oldAt, newAt *int) {
+func writeHunk(out *strings.Builder, lines []line, oldAt, newAt *int, show func(string) string) {
 	oldLines, newLines := 0, 0
 	for _, l := range lines {
 		if l.kind != '+' {
@@ -69,7 +119,7 @@ func writeHunk(out *strings.Builder, lines []line, oldAt, newAt *int) {
 	fmt.Fprintf(out, "@@ -%s +%s @@\n", span(*oldAt, oldLines), span(*newAt, newLines))
 	for _, l := range lines {
 		out.WriteByte(l.kind)
-		out.WriteString(l.text)
+		out.WriteString(show(l.text))
 		if !strings.HasSuffix(l.text, "\n") {
 			out.WriteString("\n\\ No newline at end of file\n")
 		}

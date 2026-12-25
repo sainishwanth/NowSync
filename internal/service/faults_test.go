@@ -379,9 +379,141 @@ func TestLostAfterSave(t *testing.T) {
 	}
 }
 
-// An unknown result blocks every other push to the record, of any field and client.
+// clock lets a test move the time of a hub.
+type clock struct{ ahead atomic.Int64 }
+
+func (c *clock) set(h *hub) *hub {
+	h.now = func() time.Time { return time.Now().Add(time.Duration(c.ahead.Load())) }
+	return h
+}
+func (c *clock) pass(d time.Duration) { c.ahead.Add(int64(d)) }
+
+// lostPush commits an edit whose reply is lost before the instance has saved it.
+// The returned function is the instance finishing its work.
+func lostPush(t *testing.T, h *hub, s *saved) (c *party, late func()) {
+	t.Helper()
+	b, c, r := push(t, h, s, "after")
+	save := b.answer("provider.update")
+	sent := make(chan string, 1)
+	b.on("provider.update", func(q string) string { sent <- q; return refuse("timeout")("") })
+	if j := commit(c, r); j.State != "unknown" {
+		t.Fatal(j.State)
+	}
+	b.on("provider.update", save)
+	q := <-sent
+	return c, func() { save(q) }
+}
+
+// The old text proves nothing while the instance may still be at work.
+func TestLateUpdateIsFound(t *testing.T) {
+	var at clock
+	h, s := at.set(hubFor(t)), greeting("before")
+	c, late := lostPush(t, h, s)
+	if j := reconciled(c, "1"); j.State != "unknown" || *j.Value != "unknown" || !slices.Equal(j.Problems, []string{"delivery_unknown"}) {
+		t.Fatal(j.State, *j.Value, j.Problems)
+	}
+	late()
+	if j := reconciled(c, "1"); j.State != "verified" || s.sent() != 1 {
+		t.Fatal(j.State, j.Problems, s.sent())
+	}
+}
+
+// The instance may finish between a slow read and the end of the wait.
+func TestReadBeforeSettlingProvesNothing(t *testing.T) {
+	var at clock
+	h, s := at.set(hubFor(t)), greeting("before")
+	b, c, r := push(t, h, s, "after")
+	b.on("provider.update", refuse("timeout"))
+	if j := commit(c, r); j.State != "unknown" {
+		t.Fatal(j.State)
+	}
+	at.pass(settling - 10*time.Second)
+	read := b.answer("provider.read")
+	b.on("provider.read", func(q string) string {
+		reply := read(q)
+		at.pass(20 * time.Second)
+		return reply
+	})
+	if j := reconciled(c, "1"); j.State != "unknown" {
+		t.Fatal(j.State)
+	}
+	if j := reconciled(c, "1"); j.State != "rejected" {
+		t.Fatal(j.State, j.Problems)
+	}
+}
+
+func TestSettlingOutlivesTheService(t *testing.T) {
+	var at clock
+	h, s := at.set(hubFor(t)), greeting("before")
+	lostPush(t, h, s)
+	at.pass(settling / 2)
+	h = at.set(restart(t, h))
+	s.browser(t, h, false)
+	c := cliFor(t, h)
+	if j := reconciled(c, "1"); j.State != "unknown" {
+		t.Fatal("forgot when it was sent: ", j.State)
+	}
+	// Checking must not start the wait again.
+	at.pass(settling / 2)
+	if j := reconciled(c, "1"); j.State != "rejected" || *j.Value != "not_saved" {
+		t.Fatal(j.State, j.Problems)
+	}
+}
+
+// A clock that was set back must not block the record for good.
+func TestSettlingAfterTheClockWasSetBack(t *testing.T) {
+	var at clock
+	h, s := at.set(hubFor(t)), greeting("before")
+	at.pass(1000 * settling)
+	c, _ := lostPush(t, h, s)
+	at.pass(-1000 * settling)
+	if j := reconciled(c, "1"); j.State != "unknown" {
+		t.Fatal(j.State)
+	}
+	at.pass(settling)
+	if j := reconciled(c, "1"); j.State != "rejected" {
+		t.Fatal(j.State, j.Problems)
+	}
+}
+
+// Earlier versions did not store when they sent a job.
+func TestSettlingOfAnEarlierJob(t *testing.T) {
+	var at clock
+	h, s := at.set(hubFor(t)), greeting("before")
+	c, _ := lostPush(t, h, s)
+	database(t, h, "UPDATE edits SET metadata=CAST(json_remove(CAST(metadata AS TEXT),'$.Settled') AS BLOB)")
+	if j := reconciled(c, "1"); j.State != "unknown" {
+		t.Fatal(j.State)
+	}
+	at.pass(settling)
+	if j := reconciled(c, "1"); j.State != "rejected" {
+		t.Fatal(j.State, j.Problems)
+	}
+}
+
+// After an answer to the update the instance has nothing left to do.
+func TestAcknowledgedPushNeedsNoSettling(t *testing.T) {
+	h, s := hubFor(t), greeting("before")
+	b, c, r := push(t, h, s, "after")
+	read := b.answer("provider.read")
+	b.on("provider.update", func(string) string {
+		b.on("provider.read", refuse("timeout"))
+		return `"result":{` + target + `,"revision":"8","updatedOn":"2026-01-01 00:00:00","updatedBy":"Dev"}`
+	})
+	if j := commit(c, r); j.State != "unknown" {
+		t.Fatal(j.State)
+	}
+	b.on("provider.read", read)
+	if j := reconciled(c, "1"); j.State != "rejected" || *j.Value != "not_saved" {
+		t.Fatal(j.State, j.Problems)
+	}
+}
+
+// An unknown result blocks every other push to the record, of any field and client,
+// until an unchanged record proves that the update did not arrive.
 func TestUnknownBlocksTheRecord(t *testing.T) {
-	h := hubFor(t)
+	var at clock
+	h := at.set(hubFor(t))
 	allowPush(t, h)
 	s := &saved{table: "sp_widget", revision: 7, fields: map[string]string{"script": "a", "css": "b"}}
 	b := s.browser(t, h, false)
@@ -396,8 +528,20 @@ func TestUnknownBlocksTheRecord(t *testing.T) {
 		t.Fatal(j.State)
 	}
 	b.on("provider.update", save)
-	if j := commit(e, second); j.State != "held" || !slices.Equal(j.Problems, []string{"unresolved_push"}) || s.sent() != 0 {
-		t.Fatal(j.State, j.Problems, s.sent())
+	blocked := func(r p.EditReviewResult) {
+		t.Helper()
+		if j := commit(e, r); j.State != "held" || !slices.Equal(j.Problems, []string{"unresolved_push"}) || s.sent() != 0 {
+			t.Fatal(j.State, j.Problems, s.sent())
+		}
+	}
+	blocked(second)
+	// The record is unchanged, but the update may still be on its way.
+	for range 3 {
+		if j := reconciled(e, first.Job.JobID); j.State != "unknown" || *j.Value != "unknown" {
+			t.Fatal(j.State, j.Problems)
+		}
+		blocked(review(e, second.Job.JobID))
+		at.pass(settling/2 - 5*time.Second)
 	}
 	if j := reconciled(e, first.Job.JobID); j.State != "rejected" || *j.Value != "not_saved" {
 		t.Fatal(j.State, j.Problems)
