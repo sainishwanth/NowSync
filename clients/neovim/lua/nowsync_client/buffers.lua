@@ -42,10 +42,32 @@ local function track(buf, record)
   end
 end
 
+-- A modeline in a script is text from the instance. It must not set options here.
+local modelines = {} -- by buffer: the option of the user, while it is turned off
+local named -- the workspace that the service last named
+
+local function ignore_modelines(buf)
+  if modelines[buf] == nil then modelines[buf] = vim.bo[buf].modeline end
+  vim.bo[buf].modeline = false
+end
+
+--- Runs before Neovim looks for modelines, also while there is no connection.
+local function guard(buf)
+  local name = api.nvim_buf_get_name(buf)
+  if name == '' then return end
+  local path = key(name)
+  for _, root in ipairs({ named or false, require('nowsync_client.workspace').folder() or false }) do
+    if root and vim.startswith(path, key(root) .. '/') then return ignore_modelines(buf) end
+  end
+  if modelines[buf] ~= nil then
+    vim.bo[buf].modeline, modelines[buf] = modelines[buf], nil
+  end
+end
+
 local function remember(buf)
   local bo = vim.bo[buf]
   bo.fixeol = false
-  bo.modeline = false
+  ignore_modelines(buf)
   formats[buf] = { fileformat = bo.fileformat, endofline = bo.endofline,
     bomb = bo.bomb, fileencoding = 'utf-8', fixeol = false }
 end
@@ -83,9 +105,12 @@ end
 
 function M.setup(group)
   connection.connected = function()
+    named = connection.status.root
     for _, buf in ipairs(api.nvim_list_bufs()) do resolve(buf) end
   end
+  api.nvim_create_autocmd('BufReadPre', { group = group, callback = function(ev) guard(ev.buf) end })
   api.nvim_create_autocmd('BufReadPost', { group = group, callback = function(ev)
+    guard(ev.buf) -- again, because a filetype plugin may have set the option
     if not reading then resolve(ev.buf) end
   end })
   api.nvim_create_autocmd('BufWritePost', { group = group, callback = function(ev)
@@ -103,6 +128,7 @@ function M.setup(group)
   end })
   api.nvim_create_autocmd({ 'BufFilePost', 'BufWipeout' }, { group = group, callback = function(ev)
     formats[ev.buf], records[ev.buf] = nil, nil
+    if ev.event == 'BufWipeout' then modelines[ev.buf] = nil end
   end })
 end
 
