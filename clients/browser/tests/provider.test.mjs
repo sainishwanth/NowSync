@@ -28,6 +28,12 @@ test('identity: the global scope needs no lookup',async()=>{
   assert.deepEqual((await identity(origin)).scope,{id:'global',name:'Global'});
   assert.ok(!remote.calls.some(c=>c.includes('/sys_scope/')));
 });
+test('identity: a user who never chose an application works in global',async()=>{
+  remote.tables.sys_user_preference=remote.tables.sys_user_preference.filter(p=>p.name!=='apps.current_app');
+  assert.deepEqual((await identity(origin)).scope,{id:'global',name:'Global'});
+  remote.tables.sys_user_preference.push({name:'apps.current_app',value:'',user:ids.user});
+  assert.equal((await identity(origin)).scope,undefined);
+});
 for (const [name,change] of [
   ['no preferences',()=>{remote.tables.sys_user_preference=[]}],
   ['preferences refused',()=>remote.denied.add('sys_user_preference')],
@@ -46,6 +52,7 @@ test('identity: a user without a readable name keeps the login name, then the ID
   assert.equal((await identity(origin)).user.name,ids.user);
 });
 for (const [host,property,production] of [
+  ['dev12345','true',false],['dev123','true',true],['acmedev12345','true',true],['dev12345-acme','true',true],
   ['acmedev','true',true],['acme','false',false],['acmedev',undefined,false],['dev12345',undefined,false],['acme-test2',undefined,false],
   ['acmeuat',undefined,false],['acme',undefined,true],['contest',undefined,true],['devices',undefined,true],['acmedev','maybe',false],
 ]) test(`identity: production is ${production} for ${host} with property ${property}`,async()=>{

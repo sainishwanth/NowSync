@@ -141,6 +141,8 @@ async function sessionScope(fetch:Fetch, id:unknown): Promise<Scope|undefined> {
 const development = /(dev|uat|sandbox)\d*$|(^|-)(test|tst|qa|sit|stage|staging|train|training|demo)\d*$/;
 
 function isProduction(origin:string, properties:Row[]|undefined) {
+  // Personal developer instances ship with the property set to true. ServiceNow names them dev and a number.
+  if (/^https:\/\/dev\d{5,}\.service-now\.com$/.test(origin)) return false;
   const value = properties?.length === 1 ? properties[0].value : undefined;
   if (value === 'true' || value === 'false') return value === 'true';
   const name = origin.match(/^https:\/\/([a-z0-9-]+)\.service-now\.com$/)?.[1];
@@ -157,8 +159,11 @@ export async function identity(origin:string): Promise<Instance> {
       const values = new Set(preferences?.filter(p => p.name === name).map(p => p.value));
       return values.size === 1 ? [...values][0] : undefined;
     };
+    // Without a saved choice the session works in global. An empty list proves nothing: access rules may have hidden the rows.
+    const chosen = preferences?.some(p => p.name === 'sys_update_set') && preferences.every(p => p.name === 'sys_update_set')
+      ? 'global' : preference('apps.current_app');
     const [set,scope] = await Promise.all([
-      optional(updateSet(fetch, preference('sys_update_set'))), optional(sessionScope(fetch, preference('apps.current_app')))]);
+      optional(updateSet(fetch, preference('sys_update_set'))), optional(sessionScope(fetch, chosen))]);
     return {origin, user, ...(scope && {scope}), ...(set && {updateSet:set}), production:isProduction(origin, properties)};
   });
 }
