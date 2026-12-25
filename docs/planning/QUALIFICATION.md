@@ -96,3 +96,26 @@ other two systems have to be read from CI.
 | 50 concurrent launches, 1000 duplicate events | Partly | `TestFiftyLaunches` checks one queue owner, 49 lock refusals and 50 handshakes over in-memory connections. `TestDuplicateEvents` repeats one stage 1000 times and checks one notification and one outbox entry per transition. `TestBinary/fifty` still needs a passing run with real local IPC |
 | Upgrade tests cover one prior supported client | Partly | `TestMajorOnTheWire`, `TestNewerMinorHello`, `TestBinary/protocol-1.0`. A released older client is not proven, because none has been released |
 | No unresolved data loss, wrong target, credential disclosure or false success | Not proven | A review of open issues at release time |
+
+### Running the performance harness
+
+Run from a short, writable checkout on an idle reference SSD machine with the Go toolchain and dependencies already cached. Use a private temporary `NOWSYNC_ROOT` for the invoking shell command. The harness creates its own private directories under the checkout, builds `cmd/nowsync` offline with `-p 2` and removes its children and directories after each run. Local IPC must be allowed.
+
+```sh
+go test -p 2 -count=1 -timeout 0 -v -run '^TestBudgets$' ./internal/perf -args -budget-rounds=1
+```
+
+Increase the round count for repeated independent samples, especially for recovery and queue listing (one each per round). Ordinary `go test -p 2 ./internal/perf` exercises the same path with six files, two launches, two retries and three queued edits. No measurement here qualifies a release.
+
+The table and the single JSON line after `JSON` give sample counts, nearest-rank p50 and p95, maxima, OS, CPU architecture and logical count, Go version and Git HEAD (unknown without Git metadata). Record checkout changes and hardware separately. Times are in milliseconds. Keep the full output and check the test exit status.
+
+| Sample | Boundary and checks per full round |
+|---|---|
+| Cold | Three fresh roots. Start a foreground daemon, probe readiness, register the simulated browser and both editors, deliver the first open and check the file. Excludes build and host installation. OS caches stay intact. |
+| Projection | 10,000 distinct records including the first opens, distributed round-robin over three running daemons. Time each browser request through a delivered, newly created projection. Alternate Neovim and VS Code. All roots use only `https://acmedev.service-now.com`. This cannot exercise three origin identities sharing one daemon. |
+| Warm and provider fixture | Reopen an existing record 20 times per root. Compare the interval from sending the read response through open acknowledgement with the 250 ms p95 target. The fixture row times callback handling through response write for every read. It cannot measure real provider latency or editor rendering. |
+| 100 KiB stage | 20 distinct UTF-8 snapshots over the editor proxy, from request encoding to a staged job acknowledgement. Compare p95 with 100 ms. |
+| Duplicate and offline stage | Restart without a browser. Time each of 1,000 distinct small edits on one projection. Retry the first operation 1,000 times, timing each retry and checking one job ID, notification and outbox transition. This models duplicate submissions as in `TestDuplicateEvents`. It does not inject duplicate server notifications into real editors. |
+| Queue list and recovery | List and validate all 1,000 staged IDs. Separately time a hard kill through restart, readiness, editor registration and verification of the same waiting IDs. No in-flight remote writes. |
+| Launch | Release 50 foreground daemon attempts together against a stopped root. Time each through its own passive CLI status handshake. Require one owner and 49 lock refusals. This isolates ownership and startup from the detached `status --start` path covered by `TestBinary/fifty`. |
+| Resident memory | Sample daemon RSS in KiB after warm opens on each root and after filling the queue. Linux uses per-PID `VmRSS` in procfs. Other systems or unavailable counters report unsupported. The maximum covers these snapshots only. |
