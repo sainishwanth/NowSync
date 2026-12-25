@@ -98,7 +98,7 @@ try {
  }
  const evaluate=async expression=>(await send('Runtime.evaluate',{expression,returnByValue:true,userGesture:true})).result.value;
  const ready=()=>until(()=>evaluate(`!document.querySelector('#refresh')?.disabled && document.querySelector('#status')?.textContent !== 'Checking…' && document.body?.innerText`));
- assert.ok(/GET 200/.test(await ready()));
+ assert.match(await ready(),/GET 200/);
  assert.ok(await evaluate('document.querySelector("pre").textContent')===source,'literal preview');
  assert.equal(await evaluate('document.querySelector("pre").childElementCount'),0);
  assert.deepEqual(calls,[['GET','/api/now/table/sys_script_include/'+sys_id,true]]);
