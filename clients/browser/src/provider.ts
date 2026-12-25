@@ -143,7 +143,9 @@ const development = /(dev|uat|sandbox)\d*$|(^|-)(test|tst|qa|sit|stage|staging|t
 function isProduction(origin:string, properties:Row[]|undefined) {
   // Personal developer instances ship with the property set to true. ServiceNow names them dev and a number.
   if (/^https:\/\/dev\d{5,}\.service-now\.com$/.test(origin)) return false;
-  const value = properties?.length === 1 ? properties[0].value : undefined;
+  // The read failed, so the property could say true. A refused read or a missing property arrives as a list.
+  if (!properties) return true;
+  const value = properties.length === 1 ? properties[0].value : undefined;
   if (value === 'true' || value === 'false') return value === 'true';
   const name = origin.match(/^https:\/\/([a-z0-9-]+)\.service-now\.com$/)?.[1];
   return !name || !development.test(name);
