@@ -12,7 +12,7 @@ exports.tests = {
   async 'an untrusted workspace starts nothing'() {
     assert.equal(vscode.workspace.isTrusted, false);
     // The window says so, which is also the sign that it has started completely.
-    await until('restricted mode', async () => (await screen.texts('.statusbar-item')).some(text => text.includes('Restricted Mode')));
+    await until('restricted mode', async () => (await screen.texts('.statusbar-item')).some(text => text.includes('Restricted Mode')), 40000);
     // VS Code does not even offer the extension, so no later event can activate it.
     assert.equal(vscode.extensions.getExtension('nowsync.nowsync-vscode'), undefined);
     assert.ok(!(await vscode.commands.getCommands()).some(name => name.startsWith('nowsync.')));

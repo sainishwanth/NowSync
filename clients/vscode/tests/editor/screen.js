@@ -65,7 +65,9 @@ class Screen {
 
   async status() { return (await this.texts('.statusbar-item')).find(text => text.startsWith('NowSync:')); }
   rows() { return this.texts('.quick-input-widget .monaco-list-row'); }
-  notes() { return this.texts('.notifications-toasts .notification-list-item-message'); }
+  notes() { return this.texts('.notification-list-item-message'); }
+  // Keys only reach the list once it has the focus.
+  picking() { return this.page(() => document.activeElement?.closest('.quick-input-widget') != null); }
   dialogs() { return this.texts('.monaco-dialog-box'); }
 
   async click(selector, text) {
