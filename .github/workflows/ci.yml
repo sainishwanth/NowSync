@@ -110,4 +110,6 @@ jobs:
         with:
           neovim: true
           version: stable
+      # One test builds nowsync without network access.
+      - run: go mod download
       - run: nvim -l clients/neovim/tests/run.lua
