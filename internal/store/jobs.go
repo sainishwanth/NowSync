@@ -67,12 +67,18 @@ func (s *Store) StageEdit(client string, u domain.Update, projection int64, meta
 			return err
 		}
 		var pending int64
-		err = tx.QueryRow("SELECT coalesce(sum(length(snapshot)),0) FROM jobs WHERE state NOT IN (?,?,?,?)", domain.Verified, domain.Rejected, domain.Conflict, domain.Discarded).Scan(&pending)
+		// Everything counts that Clean will never remove by itself.
+		err = tx.QueryRow(`SELECT coalesce(sum(length(snapshot)+coalesce(length(previous),0)),0) FROM jobs LEFT JOIN edits ON job=id
+ WHERE state NOT IN (?,?,?,?)`, domain.Verified, domain.Rejected, domain.Saved, domain.Discarded).Scan(&pending)
 		if err != nil {
 			return err
 		}
 		blob := u.Value.Bytes()
-		if int64(len(blob)) > s.limit-pending {
+		size := int64(len(blob))
+		if projection != 0 {
+			size += int64(len(u.Before.Bytes()))
+		}
+		if size > s.limit-pending {
 			return &LimitError{Limit: s.limit, Pending: pending}
 		}
 		r, i := u.Target.QueueKey(), u.Identity

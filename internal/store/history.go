@@ -11,7 +11,10 @@ type History struct {
 }
 
 func remember(tx *sql.Tx, projection, job int64, source, revision string, value domain.Snapshot) error {
-	_, err := tx.Exec("INSERT INTO history VALUES(NULL,?,?,?,?,unixepoch(),?)", projection, source, revision, value.Bytes(), job)
+	// A job that stays unknown can be read back many times. Its copies must not
+	// push older texts out.
+	_, err := tx.Exec(`INSERT INTO history SELECT NULL,?1,?2,?3,?4,unixepoch(),?5 WHERE ?5=0 OR NOT EXISTS
+ (SELECT 1 FROM history WHERE projection=?1 AND source=?2 AND revision=?3 AND body=?4 AND job=?5)`, projection, source, revision, value.Bytes(), job)
 	if err != nil {
 		return err
 	}

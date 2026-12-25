@@ -1,0 +1,98 @@
+# Qualification for the public beta
+
+This table lists every public beta gate of [ROADMAP.md](ROADMAP.md) with the test that proves it, or what is still needed.
+
+- **Automated**: a test in this repository fails when the property is lost. It uses fictional data, a fake browser and temporary folders.
+- **Partly**: a test covers the part that is named; the rest is not proven.
+- **Not proven**: needs a real machine, browser, editor or instance, or a test that does not exist yet.
+
+An automated result says nothing about ServiceNow itself, Chrome, or a packaged editor. Go tests are in `internal/` and `cmd/nowsync/`; run them with
+`go test ./...`. CI is configured to run them on Linux, Windows and macOS. While this table was written they ran on Linux only, so results for the
+other two systems have to be read from CI.
+
+## Clean-machine matrix
+
+| Gate | Status | Evidence, or what is needed |
+|---|---|---|
+| Windows 11 x64, Ubuntu LTS x64, Arch family x64, macOS arm64 and Intel | Not proven | A clean installation of each, with the exact OS, browser, editor and build versions recorded |
+| Chrome stable with packaged VS Code and Neovim on every target | Not proven | The same machines. `TestEndToEnd` uses the real `nowsync` program, but a fake browser and a fake editor |
+| Clean install, uninstall, reinstallation | Not proven | The installers on clean machines. `TestInstall` and `TestForeign` cover only the browser host registration |
+| Upgrade with queued work | Partly | `TestKillDuringMigration` upgrades every earlier queue schema with a waiting edit, `TestUpgrade` checks the backup. An upgrade from a released package is not proven |
+| Crash recovery | Partly | Killed processes: see data fidelity. Power loss is not proven: it needs a machine that is really switched off |
+| Lock screen, suspend | Not proven | Real machines, with an open push during suspend |
+| Rollback | Not proven | A rehearsal. An older program refuses a newer queue and leaves it unchanged (`TestFuture`, `TestKill/future`); it cannot read it, so a rollback has to restore a backup |
+
+## Data fidelity
+
+| Gate | Status | Evidence, or what is needed |
+|---|---|---|
+| Empty and missing are different | Automated | `TestEmptyIsNotMissing`, `TestExactPush` (to and from empty), `TestChangedSinceReview/field_hidden`, `TestUnavailableField` |
+| CRLF, LF, no final newline, Unicode | Automated | `TestExactTexts` (disk), `TestExactPush` (disk to the update request, and history). What an instance does with these texts is not proven |
+| Case collisions | Automated | `TestCollisions`, `TestProjectionCollision`, `TestSameDisplayName`. The branch of `TestSaveAsIsAnotherFile` for a disk that ignores case runs only on such a disk |
+| Same display name | Automated | `TestSameDisplayName` |
+| Long paths | Automated | `TestLongPath` (over 400 characters). Whether each editor opens such a path is not proven |
+| Reserved Windows names | Automated | `TestSafeNames`, `TestReservedNames` |
+| Locked files | Automated | `TestLockedFile`, `TestLockedFirstWrite`, `TestStageLockedFile` with file permissions on Linux and macOS; `TestFileInUse` with an unshared handle on Windows. Delays by virus scanners are not proven |
+| Save As | Partly | `TestSaveAsIsAnotherFile` for the service, "local save and rename" for Neovim, "another file name is not the same record" for VS Code. Not proven in a running VS Code |
+| Kill before and after each state transition | Automated | `TestKillAtEveryTransition` kills a real process inside the transaction and after the commit. `TestKill` does it for staging and during the send |
+| Kill during recovery, cleanup and migration | Automated | `TestKillDuringRecovery`, `TestKillDuringClean`, `TestKillDuringMigration`. A kill while the backup before a migration is written is not proven; it can leave an incomplete backup file |
+| Kill between file and queue | Automated | `TestCrash`, `TestCrashWhileReplacingAnEdit` (the process is simulated, the files and the queue are real) |
+| SQLite integrity | Automated | `integrity_check` and `foreign_key_check` after every kill above |
+| Every acknowledged text is recoverable | Partly | The tests above find it in the queue after every kill. `job.export` gives out only held and conflict jobs, so the text of a `rejected` job stays in the queue for 30 days but no command returns it |
+| A full or failing disk never acknowledges | Automated | `TestFull`, `TestFailedCommit`, `TestDispatchCommitFailure`, `TestQueueFailsAfterTheUpdate` |
+
+## Multi-editor
+
+| Gate | Status | Evidence, or what is needed |
+|---|---|---|
+| Dirty file and a browser click | Automated | `TestOpenInEditor`, `TestRefresh`, `TestUnsavedEditor`, `TestEditDuringWrite` |
+| Both clients on the same base | Automated | `TestTwoEditorsOneBase`. Two real editors on one file are not proven |
+| Delayed responses | Automated | `TestDeadlineAndLateReply`, `TestRefresh` (an editor that does not answer) |
+| Duplicate and reordered messages | Automated | `TestReorderedReads`, `TestDuplicateAndReorderedReplies` (replies that nobody waits for), `TestStage` and `TestStageDisk` (repeated submission) |
+| Multiple windows | Partly | `TestNearestEditor`. Not proven with real windows |
+| Launch while offline | Partly | `TestLaunch`, `TestLaunchedEditor`, `TestPendingOpenExpires`, `TestRestartBeforeClaim`. Not proven with a packaged editor |
+| One action yields at most one dispatch | Automated | `TestCommitTwice`, `TestLostAfterSave`, `TestKillAtEveryTransition`, `TestUnknownBlocksTheRecord` |
+| Never discard either version | Automated | `TestTwoEditorsOneBase`, `TestReadBack`, `TestResolveReviewed`, `TestLocalChanges` |
+
+## Security
+
+| Gate | Status | Evidence, or what is needed |
+|---|---|---|
+| Second OS account denied | Partly | `TestPrivateEndpoint` and `TestPeer` check the folder mode and the comparison of user IDs. A connection from a real second account is not proven on any system |
+| Unknown extension | Partly | `TestAllows`, `TestHostRefusesStrangers`. Not proven with an extension in Chrome |
+| Remote pipe client | Not proven | A second Windows machine that tries to open the pipe |
+| Untrusted workspace | Partly | "a workspace cannot choose the program". The check that keeps VS Code off in an untrusted folder has no test |
+| Expired principal | Automated | `TestChangedSinceReview` (user, signed out), `TestTwoBrowsers`. Not proven with a session that really expires |
+| Wrong origin | Automated | `TestUntrustedReplies`, `TestOtherOrigin`, `TestUnavailableField` |
+| Stale review | Automated | `TestStaleReview`, `TestExpiredReview`, `TestChangedSinceReview` |
+| Blocked field | Automated | `TestCatalogRefusesOthers`, `TestKinds` |
+| Production target | Automated | `TestCatalogPushStaysOff`, `TestChangedSinceReview/production`. Whether a real production instance is recognised is not proven |
+| Redaction in diagnostics | Automated | `TestEndToEnd` (doctor and refresh), `TestRedactedStartupFailure`, `TestProviderRedaction` |
+| Redaction in backups | Not proven | Backups are full copies of the queue and contain script text, protected only by file permissions. Needs a decision: encrypt, or tell the user |
+| Redaction in exported traces | Not proven | There is no trace export yet |
+
+## Provider
+
+| Gate | Status | Evidence, or what is needed |
+|---|---|---|
+| Read denial is not blank data | Automated | `TestAccess`, `TestUnavailableField`, and "read: missing, hidden and denied differ" in the extension |
+| Server normalization | Automated | `TestReadBack/normalized`: a conflict, with both texts kept |
+| Lost response after the save | Automated | `TestLostAfterSave`: browser gone, caller gone, error instead of an answer, service restarted |
+| Silent field omission | Automated | `TestReadBack/left_out` |
+| Update set, scope or user changes between review and commit | Automated | `TestChangedSinceReview`, and "update: another update set is refused before anything is sent" in the extension |
+| Concurrent edits | Automated | `TestChangedSinceReview/revision` before the update, `TestReadBack/concurrent_edit` after it. An edit between the last check and the update is found afterwards, not prevented: see [BROWSER_PROVIDER.md](BROWSER_PROVIDER.md) |
+| Partial batch failure | Partly | `TestPullNamesEveryFailure`, `TestScopeListProblems` for reads. There is no batch push |
+| No automatic replay | Automated | `TestLostAfterSave`, `TestKillAtEveryTransition`, and "a lost reply is not sent again" in the extension |
+| Independent proof for the shipped provider | Not proven | The checks above on an authorized development instance with throwaway records, confirmed in a second session |
+
+## Performance
+
+| Gate | Status | Evidence, or what is needed |
+|---|---|---|
+| Cold and warm p50 and p95, memory, recovery duration | Not proven | Measurements on the reference hardware against the budgets in [ARCHITECTURE.md](ARCHITECTURE.md) |
+| Queue depth | Partly | `TestLongQueue`: 3000 waiting edits are listed in one message with room for as many again. `TestLimit*`: at most 64 MiB of unfinished text. `TestResume`: at most 1024 events. `TestHistoryStaysBounded`: 50 versions per field. The number of jobs has no limit of its own; a list over 8 MiB is refused as `too_large` |
+| Large scope | Partly | `TestLargeScope`: 15000 fields, pages of at most 1000 records, one request at a time. `TestPullReadsFourAtATime`. The budget of 10000 files is not proven |
+| Bounded work per client | Automated | `TestBusy`, `TestCallLimit`, `TestLimits` |
+| 50 concurrent launches, 1000 duplicate events | Not proven | `TestBinary/twenty` starts 20 at once. The larger numbers have no test |
+| Upgrade tests cover one prior supported client | Partly | `TestMajorOnTheWire`, `TestNewerMinorHello`, `TestBinary/protocol-1.0`. A released older client is not proven, because none has been released |
+| No unresolved data loss, wrong target, credential disclosure or false success | Not proven | A review of open issues at release time |

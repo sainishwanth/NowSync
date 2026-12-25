@@ -125,6 +125,8 @@ func fileURI(path string) string {
 	return u.String()
 }
 
+const inspection = ".inspect-"
+
 func checkVersion(path string) error {
 	info, err := os.Stat(path)
 	if err != nil || info.Size() == 0 {
@@ -135,7 +137,7 @@ func checkVersion(path string) error {
 	uri := fileURI(path) + "?immutable=1"
 	for _, suffix := range []string{"-wal", "-journal"} {
 		if f, e := os.Stat(path + suffix); e == nil && f.Size() > 0 {
-			dir, e := os.MkdirTemp(filepath.Dir(path), ".inspect-*")
+			dir, e := os.MkdirTemp(filepath.Dir(path), inspection+"*")
 			if e != nil {
 				return e
 			}
