@@ -25,6 +25,8 @@ go build -o nowsync ./cmd/nowsync
 cd clients/browser && npm ci && npm test && npm run build
 ```
 
+The commands below use that program. Run `./nowsync` from this directory, or put it on your PATH and call it `nowsync`.
+
 Load `clients/browser/dist` as an unpacked extension in Chrome, Brave, Chromium or Edge. This development build has a fixed id, `fkkjlbnipecgbggiglbjmjhidjjemmgp`. Point the browser at the program you built:
 
 ```sh
@@ -42,9 +44,9 @@ Use `brave`, `chromium` or `edge` instead of `chrome` if that is the browser you
 | `nowsync open <origin> <sys_id>` | Read the script and open the file |
 | `nowsync refresh <file>` | Read again, and keep local edits |
 | `nowsync diff <file>` | Show the server text beside the file |
-| `nowsync push enable <origin>` | Allow pushes, after you confirm the limit below |
+| `nowsync push enable <origin>` | Allow pushes for a `https://name.service-now.com` instance, after you confirm the limit below. Other domains can be opened but not enabled |
 | `nowsync push <file>` | Review, then send that field once |
-| `nowsync history <file>` | Show text that a push replaced |
+| `nowsync history <file>` | Show text that a push replaced. The newest 50 entries are kept, and entries older than 90 days are removed |
 | `nowsync doctor` | Say what is missing and the next step |
 | `nowsync stop` | Stop the service so an upgrade can replace it |
 
@@ -57,7 +59,7 @@ Settings live in `nowsync config`. `default-editor` is `neovim`, `vscode`, `ask`
 The documented Table API cannot say "save only if nobody else changed this". NowSync does not call a push atomic.
 
 1. It reads the record again immediately before the update and stops if the revision, text, user, scope or update set differs from the review.
-2. It sends one update for the reviewed field. It never sends that update again on its own.
+2. It sends one update for the reviewed field. It does not send that update again, including when the page goes away after the request. A failure after the request is unknown, not a clean refusal.
 3. It reads the record back. The text must match and the revision must have moved by one. Anything else is a possible overlap.
 4. It looks for a new update-set entry for that record. Without one, the result is "saved, capture not proven", not verified.
 

@@ -56,7 +56,7 @@ async function request(tabId:number, documentId:string, origin:string, path:stri
 
 // inTab tries the open tabs until one has a usable session. It never opens or navigates one.
 // The second round is for a page that went away during the work.
-async function inTab<T>(origin:string, time:number, work:(fetch:Fetch) => Promise<T>): Promise<T> {
+async function inTab<T>(origin:string, time:number, work:(fetch:Fetch) => Promise<T>, begun?: {sent:boolean}): Promise<T> {
   const end = Date.now() + time;
   let problem = new Refusal('tab_unavailable');
   for (let round = 0; round < 2 && problem.outcome === 'tab_unavailable'; round++) {
@@ -67,6 +67,8 @@ async function inTab<T>(origin:string, time:number, work:(fetch:Fetch) => Promis
       try {
         return await work((path, body) => request(tab.id!, documentId, origin, path, end, body));
       } catch (e) {
+        // Once the update has been handed to the instance, another try could save it twice.
+        if (begun?.sent) throw new Refusal('instance_unavailable');
         if (!(e instanceof Refusal) || e.outcome !== 'not_signed_in' && e.outcome !== 'tab_unavailable') throw e;
         if (e.outcome === 'not_signed_in') problem = e;
       }
@@ -196,13 +198,18 @@ const counted = (v:unknown) => typeof v === 'string' && /^[0-9]{1,10}$/.test(v) 
 // update sends one PATCH and never repeats it. A failure before that request is a refusal.
 // A failure afterwards is unknown, because the instance may already have saved.
 export async function update(p:ProviderUpdateParams): Promise<ProviderUpdateResult> {
+  const begun = {sent:false};
   return inTab(p.origin, readTime, async fetch => {
     const user = await signedIn(fetch);
     const got = await record(fetch, p.table, p.recordId, 'sys_id,sys_mod_count,sys_scope');
-    if (user.id !== p.userId || !('row' in got) || got.row.sys_mod_count !== p.revision || got.row.sys_scope !== p.scopeId) throw new Refusal('update_rejected');
+    const prefs = await result(fetch, table('sys_user_preference', 'name,value', `user=${user.id}^name=sys_update_set`, 10));
+    const values = !('access' in prefs) && Array.isArray(prefs.value) ? prefs.value.filter(row => row?.name === 'sys_update_set').map(row => row.value) : undefined;
+    const current = values && new Set(values).size === 1 ? values[0] : undefined;
+    if (user.id !== p.userId || !('row' in got) || got.row.sys_mod_count !== p.revision || got.row.sys_scope !== p.scopeId || current !== p.updateSetId) throw new Refusal('update_rejected');
     let body:string;
     try { body = JSON.stringify({[p.field]:p.text}); }
     catch { throw new Refusal('update_rejected'); }
+    begun.sent = true;
     const reply = await fetch(`/api/now/table/${p.table}/${p.recordId}`, body);
     let answer:any;
     try { answer = JSON.parse(reply.body); } catch { throw new Refusal('instance_unavailable'); }
@@ -212,13 +219,16 @@ export async function update(p:ProviderUpdateParams): Promise<ProviderUpdateResu
     const updatedBy = typeof row?.sys_updated_by === 'string' ? row.sys_updated_by : '';
     if (reply.status !== 200 || row?.sys_id !== p.recordId || !revision || !stamp.test(updatedOn) || !isLabel(updatedBy)) throw new Refusal('instance_unavailable');
     return {origin:p.origin, table:p.table, recordId:p.recordId, revision, updatedOn, updatedBy};
-  });
+  }, begun);
 }
 
 // capture lists the update-set entries for this record. It does not decide whether one of them is ours.
 export async function capture(p:ProviderCaptureParams): Promise<ProviderCaptureResult> {
   return inTab(p.origin, readTime, async fetch => {
-    const rows = await list(fetch, 'sys_update_xml', `update_set=${p.updateSetId}^name=${p.table}_${p.recordId}`, 'sys_id,update_set,sys_mod_count,sys_updated_on,sys_updated_by', 20);
+    const got = await result(fetch, table('sys_update_xml', 'sys_id,update_set,sys_mod_count,sys_updated_on,sys_updated_by', `update_set=${p.updateSetId}^name=${p.table}_${p.recordId}`, 20));
+    // An empty list means the instance answered and there are no entries. A refusal is not that answer.
+    if ('access' in got || !Array.isArray(got.value)) throw new Refusal('instance_unavailable');
+    const rows = got.value as Row[];
     if (rows.length === 20) throw new Refusal('instance_unavailable');
     const entries = rows.map(row => {
       const id = typeof row.sys_id === 'string' ? row.sys_id : '';
