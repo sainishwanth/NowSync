@@ -1,0 +1,221 @@
+const assert = require('node:assert/strict');
+const { execFile } = require('node:child_process');
+const { readFileSync } = require('node:fs');
+const { relative } = require('node:path');
+const { promisify } = require('node:util');
+const vscode = require('vscode');
+const { Browser, extensionId, origin } = require('./browser.js');
+const { Screen, until } = require('./screen.js');
+
+const bin = process.env.NOWSYNC_TEST_BINARY;
+const rows = '.pane-body .monaco-list-row';
+const picks = '.quick-input-widget .monaco-list-row';
+const nowsync = async (...args) => (await promisify(execFile)(bin, args, { timeout: 20000 })).stdout;
+const run = name => vscode.commands.executeCommand('nowsync.' + name);
+const active = () => vscode.window.activeTextEditor?.document;
+const tab = () => vscode.window.tabGroups.activeTabGroup.activeTab;
+const tabs = () => vscode.window.tabGroups.all.flatMap(group => group.tabs);
+
+let browser;
+let screen;
+let records = 0;
+
+const status = text => until('status ' + text, async () => await screen.status() === 'NowSync: ' + text);
+const note = text => until('notification ' + text, async () => (await screen.notes()).some(item => item.includes(text)));
+
+// Every test has a record of its own, so none depends on what another one left.
+async function open(name, text) {
+  const id = (++records).toString(16).padStart(32, '1');
+  const record = { name, revision: '7', text };
+  browser.records.set(id, record);
+  const reply = await browser.open(id);
+  assert.equal(reply.route, 'delivered');
+  await until('the projected file', () => active() && relative(active().uri.fsPath, reply.path) === '');
+  return { id, record, path: reply.path, reply, doc: active() };
+}
+
+// Puts text in front of the first line and leaves it unsaved.
+async function type(doc, text) {
+  const editor = await vscode.window.showTextDocument(doc);
+  assert.ok(await editor.edit(edit => edit.insert(new vscode.Position(0, 0), text)));
+  assert.equal(doc.isDirty, true);
+}
+
+async function edited(name) {
+  const file = await open(name, 'old');
+  await type(file.doc, 'mine ');
+  await file.doc.save();
+  return file;
+}
+
+// Starts a push and waits for its question. The command only ends after the answer.
+async function push() {
+  await vscode.commands.executeCommand('notifications.clearAll');
+  const running = run('push');
+  await until('the review', async () => (await screen.rows()).some(row => row.startsWith('Push to ')));
+  return { running };
+}
+
+exports.start = async () => {
+  await nowsync('host', 'install', '--browser', 'chrome', '--extension-id', extensionId);
+  await nowsync('push', 'enable', origin, '--yes');
+  screen = await Screen.connect(process.env.NOWSYNC_TEST_USER);
+  browser = await Browser.connect(bin);
+};
+
+exports.stop = async () => {
+  screen?.close();
+  await browser?.close();
+  browser?.check();
+};
+
+exports.tests = {
+  async 'activates by itself and connects'() {
+    assert.equal(vscode.version, require('../../package.json').engines.vscode.slice(1));
+    assert.equal(vscode.workspace.isTrusted, true);
+    await until('activation', () => vscode.extensions.getExtension('nowsync.nowsync-vscode').isActive);
+    await status('connected');
+  },
+
+  async 'opens a file from the service'() {
+    const { reply, path, doc } = await open('Open', '// 字\r\ntwo');
+    assert.equal(reply.route, 'delivered');
+    assert.equal(relative(doc.uri.fsPath, path), '');
+    assert.equal(doc.getText(), '// 字\r\ntwo');
+    assert.equal(doc.languageId, 'javascript');
+    assert.equal(doc.isDirty, false);
+    assert.equal(readFileSync(path, 'utf8'), '// 字\r\ntwo');
+    await status(origin);
+  },
+
+  async 'a refresh reloads a file without unsaved text'() {
+    const { record, path, doc } = await open('Clean', 'old');
+    Object.assign(record, { revision: '8', text: '// 字\r\nnew' });
+    await run('refresh');
+    assert.equal(doc.getText(), '// 字\r\nnew');
+    assert.equal(doc.isDirty, false);
+    assert.equal(readFileSync(path, 'utf8'), '// 字\r\nnew');
+  },
+
+  async 'a refresh never reloads a file with unsaved text'() {
+    const { record, path, doc } = await open('Dirty', 'old');
+    await type(doc, 'mine ');
+    Object.assign(record, { revision: '8', text: 'new' });
+    await run('refresh');
+    await note('kept your unsaved changes');
+    // The same from outside the editor.
+    await assert.rejects(nowsync('refresh', path, '--json'), error => {
+      if (error.code !== 1) return false;
+      const result = JSON.parse(error.stdout);
+      return result.state === 'local_changes' && result.cause === 'unsaved';
+    });
+    assert.equal(doc.getText(), 'mine old');
+    assert.equal(doc.isDirty, true);
+    assert.equal(readFileSync(path, 'utf8'), 'old');
+    await status(origin + ' (differs from instance)');
+    await doc.save();
+  },
+
+  async 'compared texts close without asking to be saved'() {
+    const { record } = await edited('Compared');
+    Object.assign(record, { revision: '8', text: 'new' });
+    await run('compare');
+    const compared = await until('a diff tab', () => tab()?.input instanceof vscode.TabInputTextDiff && tab());
+    assert.ok(compared.input instanceof vscode.TabInputTextDiff);
+    const shown = [compared.input.original, compared.input.modified]
+      .map(uri => vscode.workspace.textDocuments.find(doc => doc.uri.toString() === uri.toString()));
+    assert.deepEqual(shown.map(doc => doc.getText()), ['mine old', 'new']);
+    // Typing into them does not make them unsaved either.
+    await vscode.commands.executeCommand('type', { text: 'typed' });
+    assert.deepEqual(shown.map(doc => [doc.getText(), doc.isDirty]), [['mine old', false], ['new', false]]);
+    assert.equal(tab().isDirty, false);
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    await until('the closed tab', () => !tabs().some(item => item.input instanceof vscode.TabInputTextDiff));
+    assert.deepEqual(await screen.dialogs(), []);
+  },
+
+  async 'both trees show what the service has'() {
+    const { path } = await open('Listed', 'old');
+    await vscode.commands.executeCommand('workbench.view.extension.nowsync');
+    for (const folder of ['acmedev', 'global', 'sys_script_include']) await screen.click(rows, folder);
+    await until('the file in the tree', async () => (await screen.texts(rows)).includes('Listed.script.js'));
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await screen.click(rows, 'Listed.script.js');
+    await until('the file from the tree', () => active() && relative(active().uri.fsPath, path) === '');
+
+    // A cancelled push stays in the queue.
+    await type(active(), 'mine ');
+    await active().save();
+    const { running } = await push();
+    await screen.press('Escape', 27);
+    await running;
+    await screen.click(rows, 'Listed held, sys_script_include.script');
+    await until('its details', async () => (await screen.texts(rows)).includes('Update set: Greeting work (in progress)'));
+  },
+
+  async 'a cancelled push sends nothing'() {
+    const { doc } = await edited('Cancelled');
+    for (const cancel of [() => screen.press('Escape', 27), () => screen.click(picks, 'Cancel')]) {
+      await vscode.window.showTextDocument(doc);
+      const { running } = await push();
+      await cancel();
+      await running;
+      await note('Push cancelled');
+      assert.deepEqual(browser.calls('provider.update'), []);
+    }
+  },
+
+  async 'a confirmed push sends the saved text exactly once'() {
+    const { id, record, doc } = await edited('Confirmed');
+    const { running } = await push();
+    const shown = (await screen.rows()).join('\n');
+    for (const part of [origin, 'Confirmed', 'Dev Example', 'Greeting work', 'Revision: 7']) assert.ok(shown.includes(part), part);
+    await screen.click(picks, 'Push to ' + origin);
+    await running;
+    await note('Verified');
+    const sent = () => browser.calls('provider.update').map(call => [call.recordId, call.text, call.revision]);
+    assert.deepEqual(sent(), [[id, 'mine old', '7']]);
+    assert.equal(record.text, 'mine old');
+    // Neither a new connection nor a second push sends it again.
+    await run('reconnect');
+    await vscode.window.showTextDocument(doc);
+    await status(origin);
+    await run('push');
+    await note('no changes to push');
+    assert.equal(sent().length, 1);
+  },
+
+  async 'Save All sends nothing'() {
+    const files = [await open('First', 'old'), await open('Second', 'old')];
+    const jobs = await nowsync('jobs', '--json');
+    const before = browser.seen.length;
+    for (const { doc } of files) await type(doc, 'mine ');
+    await vscode.commands.executeCommand('workbench.action.files.saveAll');
+    for (const { doc, path } of files) {
+      assert.equal(doc.isDirty, false);
+      assert.equal(readFileSync(path, 'utf8'), 'mine old');
+    }
+    // This question passes the same connection, so anything that saving sent has arrived before it.
+    await run('info');
+    await note('Second');
+    assert.equal(browser.seen.length, before);
+    assert.equal(await nowsync('jobs', '--json'), jobs);
+  },
+
+  async 'reconnects after the service was stopped'() {
+    const { doc } = await open('Again', 'old');
+    await nowsync('stop');
+    await browser.ended;
+    await status('not connected');
+    await type(doc, 'mine ');
+    await run('reconnect');
+    await status(origin + ' (differs from instance)');
+    assert.equal(doc.getText(), 'mine old');
+    await doc.save();
+    browser.check();
+    browser = await Browser.connect(bin);
+    const { path, reply } = await open('After', 'text');
+    assert.equal(reply.route, 'delivered');
+    assert.equal(relative(active().uri.fsPath, path), '');
+  },
+};
