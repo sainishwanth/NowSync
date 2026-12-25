@@ -32,13 +32,67 @@ COMMANDS                                                        *:NowSyncLocal*
                         Base is the last projected version. Local shows
                         disk, excluding unsaved edits. Remote is a fresh
                         browser read. Use |:tabclose| to dismiss them.
+:NowSyncLocal push      Review the saved text and send it after a yes. See
+                        |nowsync-client-push|.
+:NowSyncLocal conflict  Show base, local and remote and choose which one the
+                        file keeps. See |nowsync-client-conflict|.
+:NowSyncLocal history   Pick a version that the service has saved for this
+                        file and view it read-only in a new tab.
+:NowSyncLocal queue     List all jobs, newest first, with instance, field,
+                        state, user, scope and update set. Press <CR> on a
+                        job with an unknown result to check it. This reads
+                        from the instance and never sends the text again.
+:NowSyncLocal report    List the records in the current update set of the
+                        instance that this file is from. This only reads.
 
 Open the field from the NowSync browser extension. The plugin focuses an
 existing window across tabs and splits if leaving would lose edits.
 Use |:write| to save locally. The plugin preserves UTF-8, line endings and
 the presence or absence of a final newline. Omit ++ options when writing.
 A copy has no inherited record identity. |:saveas| detaches the buffer.
-No command sends edits to the instance.
+Only :NowSyncLocal push sends edits to the instance. |:write|, |:wall| and
+autosave never do.
+
+PUSH                                                     *nowsync-client-push*
+
+Pushing is off until you run `nowsync push enable <origin>` for the instance.
+Production instances are read-only.
+
+Save the file first: a modified buffer is refused. The review opens in a new
+tab. The upper window shows the instance, user, scope, update set and
+revision, the lower ones the text on the instance and the saved text. A
+blocked push shows the reasons and cannot be sent.
+
+Press <CR> in the upper window and choose yes to send the reviewed text once.
+Any other answer cancels the push. So does closing one of the windows or
+leaving Neovim. Edits made after the review opened are not part of the push.
+An approval lasts five minutes. One push can be open at a time.
+
+The result is one of
+    verified            The instance has the text and the update set has
+                        captured it.
+    saved, capture not proven
+                        The instance has the text. Check the update set.
+    rejected            The instance did not save the text.
+    held                Nothing was sent. The reason follows.
+    conflict            The text on the instance is another one.
+    unknown             The update may or may not have arrived. Check it with
+                        :NowSyncLocal queue before you push again.
+
+Nothing is sent twice by itself. If you leave Neovim or run :NowSyncLocal
+stop before a result is shown, look for it in the queue. Held and conflict
+jobs stay there until `nowsync job discard <id>`.
+
+CONFLICT                                             *nowsync-client-conflict*
+
+Use this when the text on the instance has changed since the file was read.
+Save the file first. Press <CR> in the upper window to choose.
+    Keep local          Leaves the file as it is and makes the text on the
+                        instance its new base. Push it afterwards.
+    Keep remote         Replaces the file and saves the local text in the
+                        history.
+    Decide later        Changes nothing, like closing the comparison.
+The choice is refused if the instance or the file has changed meanwhile.
 
 STATUS AND MAPPINGS                                  *nowsync-client-statusline*
 
@@ -54,6 +108,9 @@ Only these normal-mode targets are defined. Bind any of them yourself.
     <Plug>(NowSyncLocal-start)          <Plug>(NowSyncLocal-stop)
     <Plug>(NowSyncLocal-status)         <Plug>(NowSyncLocal-info)
     <Plug>(NowSyncLocal-refresh)        <Plug>(NowSyncLocal-diff)
+    <Plug>(NowSyncLocal-push)           <Plug>(NowSyncLocal-conflict)
+    <Plug>(NowSyncLocal-history)        <Plug>(NowSyncLocal-queue)
+    <Plug>(NowSyncLocal-report)
 >
     vim.keymap.set('n', '<leader>nr', '<Plug>(NowSyncLocal-refresh)')
 <

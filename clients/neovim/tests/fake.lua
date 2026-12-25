@@ -29,7 +29,9 @@ t.defer(function()
   end
 end)
 
-local wanted = { 'editor.register', 'editor.open', 'editor.state', 'field.refresh', 'field.diff', 'workspace.resolve' }
+local wanted = { 'editor.register', 'editor.open', 'editor.state', 'field.refresh', 'field.diff', 'workspace.resolve',
+  'push.status', 'edit.stage', 'edit.review', 'edit.commit', 'edit.cancel', 'job.list', 'job.reconcile',
+  'conflict.resolve', 'history.list', 'history.read', 'report.updates' }
 
 M.answers['session.hello'] = function(params)
   return { major = 1, minor = 1, enabled = params.wanted, disabled = vim.empty_dict() }
@@ -121,7 +123,7 @@ function M.opening(record, changes)
 end
 
 function M.joined(channel, pid, env)
-  local s = setmetatable({ channel = channel, pid = pid, env = env, text = '', requests = {}, replies = {}, serial = 0 }, Session)
+  local s = setmetatable({ channel = channel, pid = pid, env = env, text = '', requests = {}, last = {}, replies = {}, serial = 0 }, Session)
   M.sessions[#M.sessions + 1] = s
   M.sessions['c' .. channel] = s
 end
@@ -133,6 +135,7 @@ function M.received(channel, data)
     local message = vim.json.decode(line, { luanil = { object = true } })
     if message.method then
       s.requests[#s.requests + 1] = message
+      s.last[message.method] = message.id
       local answer = M.answers[message.method]
       if answer then
         local result, outcome, data_ = answer(message.params, s)

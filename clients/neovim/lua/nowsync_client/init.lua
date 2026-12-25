@@ -35,6 +35,11 @@ function M.enable()
     refresh = buffers.refresh,
     diff = function() buffers.request('field.diff', buffers.diff) end,
     info = buffers.info,
+    conflict = require('nowsync_client.versions').conflict,
+    history = require('nowsync_client.versions').history,
+    report = require('nowsync_client.report').show,
+    push = require('nowsync_client.push').push,
+    queue = require('nowsync_client.queue').show,
     start = connection.start,
     stop = connection.stop,
     status = function()
@@ -69,7 +74,10 @@ function M.enable()
     vim.api.nvim_create_autocmd('UIEnter', { group = group, once = true, callback = start })
   end
   vim.api.nvim_create_autocmd('DirChanged', { group = group, callback = connection.moved })
-  vim.api.nvim_create_autocmd('VimLeavePre', { group = group, callback = connection.stop })
+  vim.api.nvim_create_autocmd('VimLeavePre', { group = group, callback = function()
+    require('nowsync_client.push').leave()
+    connection.stop()
+  end })
 end
 
 return M

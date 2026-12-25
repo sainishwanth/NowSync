@@ -19,11 +19,23 @@ local M = {
 }
 
 -- Requests of this client, with their time limits. The service itself waits up
--- to 20 seconds for the browser and 3 for the editors.
+-- to 20 seconds for each answer of the browser and 3 for the editors. A commit
+-- needs several answers, and it can wait for another operation on the field.
 local calls = {
+  ['conflict.resolve'] = 40000,
+  ['edit.cancel'] = 40000,
+  ['edit.commit'] = 180000,
+  ['edit.review'] = 60000,
+  ['edit.stage'] = 40000,
   ['editor.register'] = 10000,
   ['field.diff'] = 40000,
   ['field.refresh'] = 40000,
+  ['history.list'] = 10000,
+  ['history.read'] = 10000,
+  ['job.list'] = 10000,
+  ['job.reconcile'] = 60000,
+  ['push.status'] = 10000,
+  ['report.updates'] = 300000,
   ['workspace.resolve'] = 10000,
 }
 -- Starting the service can take 10 seconds.

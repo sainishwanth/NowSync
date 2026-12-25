@@ -32,9 +32,11 @@ test('real binary with a fake browser', function(t)
 
   local identity = {
     origin = 'https://acmedev.service-now.com', production = false,
-    user = { id = string.rep('2', 32), name = 'Dev Example' },
+    user = { id = string.rep('2', 32), name = 'Dev Example' }, scope = { id = 'global', name = 'global' },
+    updateSet = { id = string.rep('3', 32), name = 'Greeting work', state = 'in progress' },
   }
   local revision, content = '7', '字\r\ntwo'
+  local updates, entries, lose = 0, {}, false
   local handlers = {
     ['provider.identity'] = {
       params = { origin = 'string' },
@@ -48,6 +50,32 @@ test('real binary with a fake browser', function(t)
           name = 'Greeting', revision = revision, scope = { id = 'global', name = 'global' },
           fields = { { field = 'script', access = 'present', text = content } },
         })
+      end,
+    },
+    ['provider.update'] = {
+      params = { operationId = 'string', origin = 'string', table = 'string', recordId = 'string', field = 'string', text = 'string',
+        revision = 'string', scopeId = 'string', updateSetId = 'string', userId = 'string' },
+      run = function(p, reply)
+        updates = updates + 1
+        revision, content = tostring(tonumber(revision) + 1), p.text
+        if lose then error('the reply is lost') end
+        entries = { { id = string.rep('5', 32), updateSetId = p.updateSetId, revision = tostring(updates),
+          updatedOn = '2026-01-02 03:04:05', updatedBy = 'dev.example' } }
+        reply({ origin = p.origin, table = p.table, recordId = p.recordId, revision = revision,
+          updatedOn = '2026-01-02 03:04:05', updatedBy = 'dev.example' })
+      end,
+    },
+    ['provider.capture'] = {
+      params = { origin = 'string', table = 'string', recordId = 'string', updateSetId = 'string' },
+      run = function(p, reply)
+        reply({ origin = p.origin, table = p.table, recordId = p.recordId, entries = entries })
+      end,
+    },
+    ['provider.updates'] = {
+      params = { origin = 'string', updateSetId = 'string', offset = 'number', limit = 'number' },
+      run = function(p, reply)
+        reply({ origin = p.origin, updateSetId = p.updateSetId, userId = identity.user.id, access = 'present', offset = p.offset,
+          count = 1, entries = { { id = string.rep('5', 32), name = 'Greeting', table = 'sys_script_include', recordId = string.rep('1', 32) } } })
       end,
     },
   }
@@ -71,7 +99,7 @@ test('real binary with a fake browser', function(t)
     return result
   end
   local wanted = {}
-  for _, name in ipairs({ 'provider.register', 'provider.read', 'provider.identity', 'field.open' }) do
+  for _, name in ipairs({ 'provider.register', 'provider.read', 'provider.identity', 'provider.update', 'provider.capture', 'provider.updates', 'field.open' }) do
     wanted[#wanted + 1] = { name = name, version = 1 }
   end
   ask('session.hello', { major = 1, minor = 1, kind = 'browser', clientId = 'fake', wanted = wanted })
@@ -92,4 +120,65 @@ test('real binary with a fake browser', function(t)
   vim.cmd('silent write')
   t.note('local changes')
   assert(t.read(file.path) == 'mine\r\ntwo')
+
+  local ui = require('ui')
+  local function run(command)
+    t.notes = {}
+    vim.cmd('NowSyncLocal ' .. command)
+  end
+  local function push()
+    run('push')
+    ui.tabs(t, 2)
+    ui.enter()
+  end
+  ui.choose('Yes')
+  run('push')
+  t.note('push is off')
+  local enabled = vim.system({ bin, 'push', 'enable', identity.origin, '--yes' }):wait(15000)
+  assert(enabled.code == 0, 'push was not enabled')
+  push()
+  t.match('Greeting work', t.note('verified'))
+  t.eq(1, updates)
+  assert(content == 'mine\r\ntwo', 'other text was pushed')
+  t.wait('the new state', function() return require('nowsync_client').statusline():find('synced') end)
+
+  run('report')
+  ui.tabs(t, 2)
+  t.match('1 record.*Greeting', ui.shown()[1])
+  vim.cmd.tabclose()
+
+  -- Someone else edits the record.
+  revision, content = '10', 'theirs\r\ntwo'
+  vim.fn.setline(1, 'ours')
+  vim.cmd('silent write')
+  run('push')
+  ui.tabs(t, 2)
+  t.match('blocked.*has changed', ui.shown()[1])
+  vim.cmd.tabclose()
+  ui.choose('Keep remote')
+  run('conflict')
+  ui.tabs(t, 2)
+  ui.enter()
+  t.note('took the text')
+  t.eq('theirs', vim.fn.getline(1))
+  ui.choose('local text')
+  run('history')
+  ui.tabs(t, 2)
+  t.eq({ 'ours\ntwo' }, ui.shown())
+  vim.cmd.tabclose()
+
+  -- The browser updates the record, but its answer is lost.
+  lose = true
+  vim.fn.setline(1, 'again')
+  vim.cmd('silent write')
+  ui.choose('Yes')
+  push()
+  t.note('unknown')
+  t.eq(2, updates)
+  run('queue')
+  ui.tabs(t, 2)
+  t.match('unknown', ui.shown()[1])
+  ui.enter()
+  t.note('capture not proven')
+  t.eq(2, updates)
 end)
