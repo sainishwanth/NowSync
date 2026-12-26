@@ -50,7 +50,8 @@ never deletes a job. On Windows a program that still runs, such as the one that 
 folder and named, so that you can delete it.
 
 There is no signed installer, no notarization and no store publication of the extension. `go run ./packaging` makes an
-unsigned zip with the program, `INSTALL.txt`, `SHA256SUMS` and, when `clients/browser/dist` was built, the extension.
+unsigned zip with the program, `INSTALL.txt`, the user documents, `THIRD-PARTY-NOTICES.txt`, `SHA256SUMS` and, when
+`clients/browser/dist` was built, the extension.
 
 ## Register a browser only
 

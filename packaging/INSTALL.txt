@@ -11,6 +11,10 @@ undamaged, not who made it. In the unpacked folder:
   macOS    shasum -a 256 -c SHA256SUMS
   Windows  Get-FileHash .\nowsync.exe     (PowerShell; compare by eye)
 
+docs/USER_GUIDE.md explains every step below, and what to do when macOS blocks
+the program. docs/TROUBLESHOOTING.md and docs/PRIVACY.md are there too.
+THIRD-PARTY-NOTICES.txt has the licences of the code that is part of the program.
+
 Install, without administrator rights
 -------------------------------------
 Open a terminal in the unpacked folder. On Windows type .\nowsync.exe for the
@@ -25,7 +29,14 @@ first command, on Linux and macOS ./nowsync
    folder as an unpacked extension.
    If there is none, build it from the repository and load clients/browser/dist:
    cd clients/browser && npm ci && npm run build
-3. nowsync doctor
+3. Add your editor. Its package is a separate file of the same release.
+   Neovim   Unpack nowsync-@VERSION@-neovim.zip and add that folder to the
+            runtimepath in init.lua. Its README.md shows how.
+   VS Code  Copy nowsync-@VERSION@-vscode.vsix into this folder. Then:
+            code --install-extension nowsync-@VERSION@-vscode.vsix
+            If "code" is not found, choose Install from VSIX in the Extensions
+            view.
+4. nowsync doctor
 
 Pushing stays off until: nowsync push enable <origin>
 
@@ -33,7 +44,7 @@ Later
 -----
 Update     Unpack the newer zip and run its nowsync install. It stops the
            service, replaces the program and keeps the previous one. Replace the
-           extension folder too and reload the extension.
+           extension folder and the editor package too, and reload them.
 Go back    nowsync install --rollback
 Repair     Run install --repair from an unpacked zip.
 Remove     nowsync uninstall

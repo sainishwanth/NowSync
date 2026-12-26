@@ -1,6 +1,6 @@
 # NowSync privacy policy
 
-This describes NowSync 0.2.0: the browser extension, the `nowsync` program on your computer, and the Neovim and VS Code clients. It is a pre-release. The builds are unsigned. There is no automatic update and no store listing published from this tree.
+This describes NowSync 0.2.0: the browser extension, the `nowsync` program on your computer, and the Neovim and VS Code clients. It is a pre-release. The builds are unsigned. There is no automatic update and no store listing.
 
 NowSync is an independent tool. It is not affiliated with ServiceNow.
 

@@ -2,3 +2,6 @@
 *.go text eol=lf
 *.json text eol=lf
 *.ts text eol=lf
+*.lua text eol=lf
+packaging/aur/* text eol=lf
+packaging/THIRD-PARTY-NOTICES.txt text eol=lf

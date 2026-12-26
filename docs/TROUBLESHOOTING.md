@@ -1,6 +1,6 @@
 # Troubleshooting
 
-This is a pre-release, and the builds are unsigned. Nothing is published. Someone has to give you the zip, or you build an unsigned one with `go run ./packaging`. How to check it is in the user guide. Start with `nowsync doctor`. It prints what is wrong and the next step.
+This is a pre-release, and the builds are unsigned. Nothing is published. Someone has to give you the zip, or you build an unsigned one with `go run ./packaging` in the source repository. How to check it is in [USER_GUIDE.md](USER_GUIDE.md). Start with `nowsync doctor`. It prints what is wrong and the next step.
 
 The command, the popup, Neovim and VS Code each print their own sentence. Do what that sentence says. This page does not list those sentences again. It covers the program name, the service, install and removal, a push that did not come back verified, and the exit codes.
 
@@ -61,7 +61,7 @@ Symptom: `cannot locate nowsync executable` or `cannot launch nowsync daemon`.
 
 Cause: The program file cannot be found, or the operating system refused to start it. An unsigned build may be blocked.
 
-Fix: Run the program by its full path. On Windows or macOS, allow that file only if you trust the person who gave it to you.
+Fix: Run the program by its full path. On Windows or macOS, allow that file only if you trust the person who gave it to you. The macOS steps are in [USER_GUIDE.md](USER_GUIDE.md#macos).
 
 Symptom: `nowsync stop` prints `nowsync is not running`. Exit code 0.
 
@@ -261,7 +261,7 @@ Symptom: `an extension ID has 32 letters from a to p`.
 
 Cause: `--extension-id` is the wrong length or uses other characters.
 
-Fix: Copy the id from the browser's extensions page. The development build in this tree is `fkkjlbnipecgbggiglbjmjhidjjemmgp`.
+Fix: Copy the id from the browser's extensions page. The unpacked development build has `fkkjlbnipecgbggiglbjmjhidjjemmgp`.
 
 Symptom: `--extension-id is required for the first installation; copy the ID from the browser's extensions page`.
 

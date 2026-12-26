@@ -100,7 +100,9 @@ nvim -l clients/neovim/tests/run.lua
 (cd clients/vscode && npm ci && npm test)
 ```
 
-CI runs all of them on Linux, Windows and macOS. They use a fake instance and do not contact ServiceNow. [QUALIFICATION.md](docs/planning/QUALIFICATION.md) lists what is proven and what still needs a real machine or instance. `npm run test:editor` in `clients/vscode` runs a real VS Code. One Script Include was pushed from the command line to a personal developer instance on 2026-12-25, with the value and the update set entry confirmed. The editors have not been tried on an instance.
+The tests use a fake instance and do not contact ServiceNow. Run them yourself before a release. A workflow for hosted CI is configured for Linux, Windows and macOS, but the recorded results are mostly from Linux. [QUALIFICATION.md](docs/planning/QUALIFICATION.md) lists what is proven and what still needs a real machine or instance. `npm run test:editor` in `clients/vscode` runs a real VS Code.
+
+On 2026-12-26 one Script Include was pushed four times to a personal developer instance, from Brave on Linux: twice from the command line, once from Neovim and once from VS Code. The value and the update set entry were confirmed each time. Other tables, an account without the admin role and a lost reply have not been tried on an instance.
 
 `npm run e2e` in `clients/browser` drives the toolbar in a temporary browser profile. Set `BROWSER_PATH` to Chrome, Brave or Chromium. It does not sign in anywhere.
 
@@ -113,7 +115,7 @@ CI runs all of them on Linux, Windows and macOS. They use a fake instance and do
 | `clients/browser` | The extension |
 | `clients/neovim` | The Neovim client (`:NowSyncLocal`) |
 | `clients/vscode` | The VS Code client |
-| `packaging` | An unsigned zip of the program, checksums and, when built, the extension |
+| `packaging` | The unsigned zips and the other files of a release, with checksums and third-party notices |
 | `docs/USER_GUIDE.md` | Install, first script, push, editors, and where files are kept |
 | `docs/TROUBLESHOOTING.md` | The program name, the service, install and removal, push states, and exit codes |
 | `docs/planning` | Scope, architecture and the roadmap |
