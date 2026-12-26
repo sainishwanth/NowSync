@@ -1,7 +1,9 @@
 import type {FieldOpenResult,Instance} from '../../../contracts/v1/types.js';
-import {isOrigin,supported} from './contract.js';
+import {isOrigin,outcomeOf,supported} from './contract.js';
 import {inspect} from './inspect.js';
+import {find,values,kinds,type Field} from './lookup.js';
 import type {Look} from './page.js';
+import {currentDocument,inPage} from './provider.js';
 import {probe} from './probe.js';
 
 const el = (id:string) => document.getElementById(id)!;
@@ -95,7 +97,8 @@ const advice:Record<string,string> = {
   no_record:'Open the form of a saved script or widget and refresh.',
   identity_changed:'Your account changed. Refresh and open again.',
   timeout:'The request timed out. Try again.',
-  too_large:'The record exceeds the size limit.'
+  too_large:'The record exceeds the size limit.',
+  invalid_reply:'Unexpected response. Nothing from it is shown.'
 };
 type Outcome = {result?:FieldOpenResult,problem?:string,host?:string,access?:string};
 type State = Outcome & {origin?:string,connected:boolean,look:Look,instance?:Instance,last?:Outcome};
@@ -174,27 +177,196 @@ async function connection() {
     finally { open.disabled = false; open.focus(); }
   };
 }
+const moved = 'The page changed. Refresh NowSync.';
+function make(tag:string, className:string, ...content:(string|Node)[]) {
+  const element = document.createElement(tag);
+  element.className = className;
+  element.append(...content);
+  return element;
+}
+function action(label:string, run:()=>unknown, name?:string) {
+  const button = document.createElement('button');
+  button.textContent = label;
+  if (name) button.setAttribute('aria-label',name);
+  button.onclick = run;
+  return button;
+}
+// Characters that hide or reorder text appear as codes, as in nowsync diff. Tabs and line endings stay.
+const shown = (text:string)=>text.replaceAll('\r\n','\n').split(/([^\P{C}\n\t]|[\p{Zl}\p{Zp}])/u).map((part,i)=>
+  i % 2 ? make('i','',`<U+${part.codePointAt(0)!.toString(16).toUpperCase().padStart(4,'0')}>`) : part);
+
+// Search and values ask the page directly too. A new turn drops what is still on its way.
+let turn = 0, watch:ReturnType<typeof setInterval>|undefined, opened = false;
+const text = el('text') as HTMLInputElement, search = el('search') as HTMLButtonElement;
+const filter = el('filter') as HTMLInputElement, show = el('show-values') as HTMLButtonElement;
+function forget() {
+  clearInterval(watch);
+  el('values').hidden = true;
+  el('rows').replaceChildren();
+  el('read').textContent = el('count').textContent = filter.value = '';
+  filter.oninput = null;
+}
+function reset() {
+  turn++;
+  forget();
+  el('found').textContent = '';
+  el('matches').replaceChildren();
+  search.disabled = show.disabled = false;
+}
+function finder(tabId:number, origin:string) {
+  el('finder').hidden = false;
+  if (!opened && document.activeElement === document.body) text.focus();
+  opened = true;
+  el('find').onsubmit = async event=>{
+    event.preventDefault();
+    const mine = turn;
+    search.disabled = true;
+    el('matches').replaceChildren();
+    el('found').textContent = 'Searching…';
+    let message = '';
+    try {
+      const {matches,denied,more} = await inPage(tabId,origin,fetch=>find(fetch,text.value));
+      if (mine !== turn) return;
+      const names = (tables:string[])=>tables.map(t=>kinds[t]).join(', ')+'.';
+      message = denied.length === Object.keys(kinds).length ? 'Access denied. No script table could be read.' : [
+        matches.length ? matches.length+(matches.length === 1 ? ' script.' : ' scripts.') : 'None that your account can see.',
+        more.length && 'Only the first 50 are shown and more exist: '+names(more),
+        denied.length && 'Could not be read: '+names(denied)].filter(Boolean).join(' ');
+      el('matches').replaceChildren(...matches.map(({table,id,name,scope})=>{
+        const button = action('',()=>chrome.tabs.create({url:`${origin}/${table}.do?sys_id=${id}`}));
+        button.replaceChildren(make('span','',...name == null ? ['Name not shown to you'] : shown(name)),' ',
+          make('span','kind',kinds[table]+' · ',...scope == null ? ['Scope not shown to you'] : shown(scope)));
+        return make('li','',button);
+      }));
+    } catch (e) {
+      const outcome = outcomeOf(e);
+      message = outcome === 'invalid_params' ? 'Type 2 to 80 letters, digits, spaces or _ . -'
+        : outcome === 'tab_unavailable' ? moved : advice[outcome] ?? 'The search failed. Try again.';
+      // Reads from workspace pages are not proven to work.
+      if (outcome === 'not_signed_in' || outcome === 'instance_unavailable') message += ' If you are signed in, try again from a classic form.';
+    }
+    if (mine !== turn) return;
+    el('found').textContent = message;
+    search.disabled = false;
+  };
+}
+// brief keeps a row small: 200 characters and 5 lines.
+function brief(value:string) {
+  const cut = value.slice(0,200).split('\n').slice(0,5).join('\n');
+  // Neither half a character nor half a line ending.
+  return cut.length < value.length ? cut.replace(/[\r\ud800-\udbff]$/,'')+'…' : value;
+}
+function fieldRow({name,value,display}:Field, copy:(what:string,text:string)=>unknown) {
+  const label = make('span','',...shown(name)).textContent;
+  const stored = make('div','value'), other = make('span','value');
+  const fill = (target:HTMLElement, whole:string, all:boolean)=>target.replaceChildren(
+    ...whole === '' ? [make('i','','(empty)')] : shown(all ? whole : brief(whole)),
+    ...whole === '(empty)' ? [' ',make('i','','(7 characters of text)')] : []);
+  const draw = (all:boolean)=>{ fill(stored,value,all); if (display !== undefined) fill(other,display,all); };
+  draw(false);
+  const buttons = make('div','list',action('Copy name',()=>copy('Name',name),'Copy name of '+label),
+    action('Copy value',()=>copy('Stored value',value),'Copy value of '+label));
+  if ([value,display ?? ''].some(whole=>brief(whole) !== whole)) {
+    let all = false;
+    const more = action('',()=>{
+      all = !all;
+      draw(all);
+      update();
+    });
+    const update = ()=>{
+      more.textContent = all ? 'Show less' : `Show all (${value.length} characters)`;
+      more.setAttribute('aria-label',`${more.textContent} of ${label}`);
+      more.setAttribute('aria-expanded',String(all));
+    };
+    update();
+    buttons.append(more);
+  }
+  return make('li','',make('b','',...shown(name)),stored,...display === undefined ? [] : [make('div','',make('span','kind','Shown as '),other)],buttons);
+}
+function fieldValues(tabId:number, origin:string, table:string, id:string, same:()=>Promise<boolean>) {
+  show.onclick = async ()=>{
+    const mine = turn, status = el('read');
+    forget();
+    show.disabled = true;
+    status.textContent = 'Reading…';
+    let message = '';
+    try {
+      const page = await currentDocument(tabId,origin);
+      const still = async ()=>await same() && await currentDocument(tabId,origin) === page;
+      const fields = await still() ? await inPage(tabId,origin,fetch=>values(fetch,table,id)) : undefined;
+      const current = fields && await still();
+      if (mine !== turn) return;
+      if (!fields || !current) message = moved;
+      else {
+        // Values of a page that is gone must not stay on screen.
+        const check = async ()=>{
+          const kept = await still();
+          if (mine !== turn) return false;
+          if (!kept) { forget(); status.textContent = moved; }
+          return kept;
+        };
+        const copy = async (what:string, text:string)=>{
+          status.textContent = '';
+          if (!await check()) return;
+          // The clipboard would replace half a surrogate pair.
+          if (/\p{Surrogate}/u.test(text)) { status.textContent = 'This text is not valid Unicode and cannot be copied exactly.'; return; }
+          try {
+            await navigator.clipboard.writeText(text);
+            status.textContent = what+' copied.';
+          } catch { status.textContent = 'The browser could not copy this. Try again.'; }
+        };
+        const rows = fields.map(field=>fieldRow(field,copy));
+        filter.oninput = ()=>{
+          const wanted = filter.value.toLowerCase();
+          let count = 0;
+          fields.forEach(({name,value,display},i)=>{
+            rows[i].hidden = ![name,value,display ?? ''].some(s=>s.toLowerCase().includes(wanted));
+            if (!rows[i].hidden) count++;
+          });
+          el('count').textContent = `${count} of ${rows.length} fields`;
+        };
+        el('rows').replaceChildren(...rows);
+        el('count').textContent = `${rows.length} of ${rows.length} fields`;
+        el('values').hidden = false;
+        watch = setInterval(check,1000);
+      }
+    } catch (e) {
+      const outcome = outcomeOf(e);
+      message = outcome === 'field_unavailable' ? 'This record was not found or your account may not read it.'
+        : outcome === 'tab_unavailable' ? moved : advice[outcome] ?? 'The read failed. Try again.';
+    }
+    if (mine !== turn) return;
+    status.textContent = message;
+    show.disabled = false;
+    if (document.activeElement === document.body) show.focus();
+  };
+}
 // The commands ask the page directly, because they have to work without the service and before Connect.
 const done = el('done');
 async function commands() {
-  el('commands').hidden = true;
+  el('commands').hidden = el('finder').hidden = true;
   done.textContent = '';
+  reset();
+  const mine = turn;
   const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
   const tabId = tab?.id, origin = tab?.url && new URL(tab.url).origin;
   if (tabId == null || !isOrigin(origin)) return;
-  const saved = async ()=>{
-    const page = await inspect(tabId,origin);
-    return page.servicenow ? page.record : undefined;
-  };
-  const record = await saved();
+  const instance = /^https:\/\/[a-z0-9][a-z0-9-]*\.service-now\.com$/.test(origin);
+  if (instance) finder(tabId,origin);
+  const page = await inspect(tabId,origin), record = page.record;
+  if (mine !== turn || !page.servicenow) return;
+  if (!instance) finder(tabId,origin);
   if (!record) return;
   const {table,id} = record;
+  const same = async ()=>{
+    const now = await inspect(tabId,origin);
+    return now.servicenow && now.record?.table === table && now.record.id === id;
+  };
   const command = (button:string, run:()=>Promise<unknown>, success:string)=>{
     el(button).onclick = async ()=>{
       // An emptied status is read out again when the same command runs twice.
       done.textContent = '';
-      const now = await saved();
-      if (now?.table !== table || now.id !== id) { done.textContent = 'The page changed. Refresh NowSync.'; return; }
+      if (!await same()) { done.textContent = moved; return; }
       try {
         await run();
         done.textContent = success;
@@ -206,6 +378,7 @@ async function commands() {
   command('copy-link',copy(`${origin}/${table}.do?sys_id=${id}`),'Link copied.');
   command('copy-query',copy('sys_id='+id),'Encoded query copied.');
   command('open-list',()=>chrome.tabs.create({url:`${origin}/${table}_list.do`}),'List opened in a new tab.');
+  fieldValues(tabId,origin,table,id,same);
   el('table').textContent = table;
   el('commands').hidden = false;
 }

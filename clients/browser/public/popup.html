@@ -16,10 +16,23 @@
 <div id="install" hidden>Run this command in a terminal, then refresh. Replace chrome with chromium, brave or edge if needed.
 <code id="command"></code><button id="copy">Copy command</button></div>
 </section>
+<section id="finder" hidden aria-labelledby="find-title">
+<form id="find" class="bar"><label id="find-title" for="text">Find a script</label><input id="text" autocomplete="off" spellcheck="false" placeholder="Part of its name"><button id="search">Find</button></form>
+<div id="found" role="status"></div>
+<ul id="matches" aria-label="Scripts found"></ul>
+</section>
 <section id="commands" hidden aria-labelledby="commands-title">
 <div class="bar"><small id="commands-title">Record commands</small><span id="table"></span></div>
 <div class="list"><button id="copy-id">Copy sys_id</button><button id="copy-link">Copy link</button><button id="copy-query">Copy encoded query</button><button id="open-list">Open table list in a new tab</button></div>
 <div id="done" role="status"></div>
+<div class="list"><button id="show-values">Show field names and values</button></div>
+<div id="read" role="status"></div>
+<div id="values" hidden>
+<div class="note">Saved values only. Unsaved form edits are not included. Fields that your account may not read can be missing.</div>
+<div class="bar"><label for="filter">Filter</label><input id="filter" autocomplete="off" spellcheck="false" placeholder="Name or value"></div>
+<div id="count" role="status"></div>
+<ul id="rows" aria-label="Fields"></ul>
+</div>
 </section>
 <p id="message">Looking for a saved Script Include…</p>
 <section hidden id="preview">

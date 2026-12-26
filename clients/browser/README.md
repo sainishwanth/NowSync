@@ -32,9 +32,19 @@ On a saved record of any table, the popup offers four commands. They need neithe
 
 They are hidden on every other page. Each click first checks that the tab still shows the same record.
 
+## Find a script
+
+On any page of an instance, type part of a name in the popup and press Enter. It searches the five supported tables and shows name, type and scope. Choosing a result opens its form in a new tab. It needs neither the service nor Connect. Letters, digits, spaces, `_`, `.` and `-` are accepted, 2 to 80 characters. Each table shows at most 50 results and says when more exist. A table that your account may not read is named. Not proven live yet, also not from workspace pages.
+
+## Field names and values
+
+On a saved record of any table, Show field names and values lists each field that the instance returns: its technical name, the stored value, and the display value where it differs. The filter works on the loaded data. Copying gives the exact value; on screen, long values are shortened and characters that hide or reorder text appear as codes such as `<U+202E>`.
+
+These are saved values. Unsaved form edits are not included, and fields that your account may not read can be missing. The values stay in the popup. They are cleared on refresh, and within about a second when the page shows another record or loads again.
+
 ## What it reads
 
-Same-origin GETs to `/api/now/table` unless noted, with `sysparm_display_value=false` and `sysparm_exclude_reference_link=true`. Lists use `sysparm_limit` 2 unless noted.
+Same-origin GETs to `/api/now/table` unless noted, with `sysparm_display_value=false` (unless noted) and `sysparm_exclude_reference_link=true`. Lists use `sysparm_limit` 2 unless noted.
 
 - Who is signed in: `sys_user` where `sys_id=javascript:gs.getUserID()`, fields `sys_id,name,user_name`. Exactly one row is accepted.
 - Current update set and scope: `sys_user_preference` where `user={id}^nameINsys_update_set,apps.current_app` (limit 10, fields `name,value`). Then `sys_update_set/{id}` (`sys_id,name,state,is_default`) and `sys_scope/{id}` (`sys_id,name`). `global` needs no second read. When the update set is saved but no application is, the scope is global. An empty answer leaves both unknown.
@@ -46,6 +56,8 @@ Same-origin GETs to `/api/now/table` unless noted, with `sysparm_display_value=f
 - For `nowsync pull`, the record names of a supported table: `/{table}` where `sys_scope={id}^sys_class_name={table}`, ordered by `sys_id`, fields `sys_id,name,sys_class_name,sys_scope`, in pages of up to 1000. Each script is then read like a single one. The user is read before and after, as for a script.
 - For `nowsync report`, the size of the current update set: `/api/now/stats/sys_update_xml` where `update_set={id}`. Then its entries: `sys_update_xml` where `update_set={id}`, ordered by `sys_id`, fields `sys_id,name,target_name,update_set`, in pages of up to 1000. The payload is not requested. The user is read before and after.
 - After a push, the update-set entries of that record: `sys_update_xml` where `update_set` is the reviewed set and `name` is `{table}_{sys_id}`, fields `sys_id,update_set,sys_mod_count,sys_updated_on,sys_updated_by`, limit 20.
+- For a search in the popup, per supported table: `/{table}` where `sys_class_name={table}^nameLIKE{text}`, ordered by `name`, fields `sys_id,name,sys_class_name,sys_scope,sys_scope.scope`, limit 51, at most four at a time. The user is read before and after.
+- For Show field names and values: one `/{table}/{sys_id}` with `sysparm_display_value=all` and no field list, so the instance returns every field that the account may read. The user is read before and after.
 
 The toolbar preview of a Script Include is a separate GET of `sys_script_include/{sys_id}` with `sys_id,name,script,sys_scope,sys_scope.name,sys_mod_count,sys_updated_on,sys_updated_by,active`.
 

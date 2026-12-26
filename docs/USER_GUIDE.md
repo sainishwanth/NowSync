@@ -47,6 +47,11 @@ Letters, digits, space, dot, underscore and hyphen are kept in a name. Anything 
 
 The toolbar can still preview a Script Include when the service is not running. That preview does not open a file. On a saved record of any table, the popup can copy the sys_id, the link, or the query `sys_id=<id>`, and it can open that table's list. Those four actions need neither the service nor Connect.
 
+The popup can also do two things without the service or Connect. Both only read.
+
+- **Find a script.** On any page of the instance, type part of the name and press Enter. Choose a result to open its form in a new tab, then use Open in editor there. The search covers the tables above, with at most 50 results for each. "None that your account can see" does not prove that the script does not exist.
+- **Show field names and values.** On a saved record of any table, this lists the technical name and stored value of each field, and the display value where it differs. Filter the list, or copy a name or a value. Unsaved form edits are not included, and fields that your account may not read can be missing. The values are cleared when you refresh the popup or the page changes.
+
 ## Requirements
 
 - Your own user account. Nothing here needs administrator rights.
