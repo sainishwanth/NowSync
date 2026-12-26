@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Nineteen more fields can be opened, refreshed, compared and pulled: widget client scripts and link functions, UI actions, UI pages, UI macros, catalog client scripts, scheduled scripts, fix scripts, script actions, scripted REST resources, Angular providers, Service Portal style sheets, and headers and footers. They cannot be pushed yet.
+
 ## 0.2.0 (unreleased)
 
 - Release builds show the version and commit in `version`, `doctor` and the installation record.

@@ -184,9 +184,37 @@ func TestCatalogPushStaysOff(t *testing.T) {
 	}
 }
 
+// These open like the others, but no approval, setting or command pushes them yet.
+func TestCatalogOpensWithoutPush(t *testing.T) {
+	for _, f := range []struct{ table, field, file string }{
+		{"sp_widget", "client_script", "Acme greeting.client_script.js"},
+		{"sys_ui_action", "script", "Acme greeting.script.js"},
+		{"sys_ui_page", "html", "Acme greeting.html.html"},
+		{"sys_ui_macro", "xml", "Acme greeting.xml.xml"},
+		{"sys_ws_operation", "operation_script", "Acme greeting.operation_script.js"},
+		{"sp_header_footer", "template", "Acme greeting.template.html"},
+	} {
+		t.Run(f.table+"."+f.field, func(t *testing.T) {
+			h := hubFor(t)
+			allowPush(t, h)
+			s := &saved{table: f.table, revision: 7, fields: map[string]string{f.field: "before"}}
+			opened := s.browser(t, h, false).openField(f.table, f.field)
+			if filepath.Base(opened.Path) != f.file {
+				t.Error(opened.Path)
+			}
+			edit(t, opened.Path, "after")
+			c := cliFor(t, h)
+			r := review(c, stage(c, opened.Handle, "op").JobID)
+			if r.ReviewID != nil || !slices.Equal(r.Preconditions, []string{"field_read_only"}) || len(s.updates) != 0 {
+				t.Fatal(r.Preconditions, len(s.updates))
+			}
+		})
+	}
+}
+
 func TestCatalogRefusesOthers(t *testing.T) {
 	for _, f := range [][2]string{{"sys_script", "condition"}, {"sys_script", "template"}, {"sys_script_client", "css"}, {"sys_ui_script", "description"},
-		{"sp_widget", "client_script"}, {"sp_widget", "link"}, {"sp_widget", "name"}, {"sys_ui_page", "html"}, {"sys_user", "script"}} {
+		{"sp_widget", "option_schema"}, {"sp_widget", "name"}, {"sys_ui_page", "script"}, {"sys_ws_operation", "script"}, {"sys_user", "script"}} {
 		h := hubFor(t)
 		s := &saved{table: f[0], revision: 7, fields: map[string]string{f[1]: "text"}}
 		b := s.browser(t, h, false)

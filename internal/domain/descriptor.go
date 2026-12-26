@@ -17,6 +17,28 @@ var descriptors = []Descriptor{
 	{Table: "sp_widget", Field: "template", Extension: "html", Writable: true},
 	{Table: "sp_widget", Field: "css", Extension: "css", Writable: true},
 	{Table: "sys_ui_script", Field: "script", Extension: "js", Writable: true},
+
+	// These can be opened but not pushed. Set Writable after a push of the table and
+	// its update set entry were confirmed on an instance.
+	{Table: "sp_widget", Field: "client_script", Extension: "js"},
+	{Table: "sp_widget", Field: "link", Extension: "js"},
+	{Table: "sys_ui_action", Field: "script", Extension: "js"},
+	{Table: "sys_ui_page", Field: "html", Extension: "html"},
+	{Table: "sys_ui_page", Field: "client_script", Extension: "js"},
+	{Table: "sys_ui_page", Field: "processing_script", Extension: "js"},
+	{Table: "sys_ui_macro", Field: "xml", Extension: "xml"},
+	{Table: "catalog_script_client", Field: "script", Extension: "js"},
+	{Table: "sysauto_script", Field: "script", Extension: "js"},
+	{Table: "sys_script_fix", Field: "script", Extension: "js"},
+	{Table: "sysevent_script_action", Field: "script", Extension: "js"},
+	{Table: "sys_ws_operation", Field: "operation_script", Extension: "js"},
+	{Table: "sp_angular_provider", Field: "script", Extension: "js"},
+	{Table: "sp_css", Field: "css", Extension: "css"},
+	{Table: "sp_header_footer", Field: "script", Extension: "js"},
+	{Table: "sp_header_footer", Field: "template", Extension: "html"},
+	{Table: "sp_header_footer", Field: "css", Extension: "css"},
+	{Table: "sp_header_footer", Field: "client_script", Extension: "js"},
+	{Table: "sp_header_footer", Field: "link", Extension: "js"},
 }
 
 // Fields names the supported fields of a table, none for an unsupported table.

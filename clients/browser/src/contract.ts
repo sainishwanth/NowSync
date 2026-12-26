@@ -10,7 +10,28 @@ export const supported = [
   {table:'sp_widget', field:'template'},
   {table:'sp_widget', field:'css'},
   {table:'sys_ui_script', field:'script'},
+  {table:'sp_widget', field:'client_script'},
+  {table:'sp_widget', field:'link'},
+  {table:'sys_ui_action', field:'script'},
+  {table:'sys_ui_page', field:'html'},
+  {table:'sys_ui_page', field:'client_script'},
+  {table:'sys_ui_page', field:'processing_script'},
+  {table:'sys_ui_macro', field:'xml'},
+  {table:'catalog_script_client', field:'script'},
+  {table:'sysauto_script', field:'script'},
+  {table:'sys_script_fix', field:'script'},
+  {table:'sysevent_script_action', field:'script'},
+  {table:'sys_ws_operation', field:'operation_script'},
+  {table:'sp_angular_provider', field:'script'},
+  {table:'sp_css', field:'css'},
+  {table:'sp_header_footer', field:'script'},
+  {table:'sp_header_footer', field:'template'},
+  {table:'sp_header_footer', field:'css'},
+  {table:'sp_header_footer', field:'client_script'},
+  {table:'sp_header_footer', field:'link'},
 ];
+// fieldsOf names the fields of a table, the one that the keyboard shortcut opens first.
+export const fieldsOf = (table:string) => supported.filter(s => s.table === table).map(s => s.field);
 export const supports = (table:string, field:string) => supported.some(s => s.table === table && s.field === field);
 
 export function isOrigin(v:unknown): v is string {

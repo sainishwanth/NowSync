@@ -1,5 +1,5 @@
 import type {Instance,SessionHelloParams,SessionHelloResult,FieldOpenParams,FieldOpenResult} from '../../../contracts/v1/types.js';
-import {isOrigin,isRecordId,outcomeOf,Refusal,supports} from './contract.js';
+import {fieldsOf,isOrigin,isRecordId,outcomeOf,Refusal,supports} from './contract.js';
 import {inspect} from './inspect.js';
 import type {Look} from './page.js';
 import {capture,identity,names,read,scope,update,updates} from './provider.js';
@@ -11,7 +11,7 @@ const permission = (origin:string) => ({origins:[origin+'/*']});
 // The editor only takes the records of supported tables. Any other record is none at all here.
 async function editable(tabId:number, origin:string):Promise<Look> {
   const page = await inspect(tabId,origin);
-  return page.record && supports(page.record.table,'script') ? page : {servicenow:page.servicenow,unsaved:false};
+  return page.record && fieldsOf(page.record.table).length ? page : {servicenow:page.servicenow,unsaved:false};
 }
 
 export function start() {
@@ -101,10 +101,10 @@ export function start() {
       return update(p);
     }
     if (method === 'provider.capture') {
-      if (!supports(p.table, 'script')) throw new Refusal('unsupported_field');
+      if (!fieldsOf(p.table).length) throw new Refusal('unsupported_field');
       return capture(p);
     }
-    if (method === 'provider.list' && !supports(p.table,'script')) throw new Refusal('unsupported_field');
+    if (method === 'provider.list' && !fieldsOf(p.table).length) throw new Refusal('unsupported_field');
     if (method === 'provider.read' && !p.fields.every((field:string)=>supports(p.table,field))) throw new Refusal('unsupported_field');
     const value = method === 'provider.scope' ? await scope(p) : method === 'provider.list' ? await names(p)
       : method === 'provider.updates' ? await updates(p) : await read(p);
@@ -112,7 +112,7 @@ export function start() {
     return value;
   }
 
-  async function open({origin,table,recordId,field='script',editor,tabId}:any) {
+  async function open({origin,table,recordId,field=fieldsOf(table)[0],editor,tabId}:any) {
     if (!origins.has(origin)) return {problem:'not_connected'};
     if (!supports(table,field) || !isRecordId(recordId)) return {problem:'unsupported_field'};
     const page = await editable(tabId,origin);

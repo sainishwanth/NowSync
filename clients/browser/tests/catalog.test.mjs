@@ -5,7 +5,27 @@ import {start} from '../dist/background.js';
 import {Chrome} from './chrome.mjs';
 import {Instance,ids,origin} from './instance.mjs';
 import {Service,opened} from './service.mjs';
-const catalog=[['sys_script','script'],['sys_script_client','script'],['sp_widget','script'],['sp_widget','template'],['sp_widget','css'],['sys_ui_script','script']];
+const catalog=[['sys_script','script'],['sys_script_client','script'],['sp_widget','script'],['sp_widget','template'],['sp_widget','css'],['sys_ui_script','script'],
+  ['sp_widget','client_script'],
+  ['sp_widget','link'],
+  ['sys_ui_action','script'],
+  ['sys_ui_page','html'],
+  ['sys_ui_page','client_script'],
+  ['sys_ui_page','processing_script'],
+  ['sys_ui_macro','xml'],
+  ['catalog_script_client','script'],
+  ['sysauto_script','script'],
+  ['sys_script_fix','script'],
+  ['sysevent_script_action','script'],
+  ['sys_ws_operation','operation_script'],
+  ['sp_angular_provider','script'],
+  ['sp_css','css'],
+  ['sp_header_footer','script'],
+  ['sp_header_footer','template'],
+  ['sp_header_footer','css'],
+  ['sp_header_footer','client_script'],
+  ['sp_header_footer','link'],
+];
 const exact='\ufeff/* saved λ */\r\n\t<b>\n\n';
 
 async function setup(table,fields) {
@@ -50,7 +70,7 @@ for (const [table,field] of catalog) test(`${table}.${field}: a lost reply is no
   assert.equal((await service.ask('provider.update',{...change,field})).error.data.outcome,'instance_unavailable');
   assert.equal(patches().length,1);
 });
-for (const [table,field] of [['sys_script','condition'],['sys_script_client','css'],['sp_widget','client_script'],['sp_widget','link'],['sys_ui_script','description'],['sys_ui_page','html']])
+for (const [table,field] of [['sys_script','condition'],['sys_script_client','css'],['sp_widget','option_schema'],['sys_ui_script','description'],['sys_ui_page','script'],['sys_ws_operation','script'],['sys_user','script']])
   test(`${table}.${field} is refused without a request`,async()=>{
     const {remote,service,tab,say,target,change}=await setup(table,{[field]:exact});
     const calls=remote.calls.length;
@@ -65,3 +85,10 @@ test('the keyboard command opens the server script of a widget',async()=>{
   for (let i=0;i<60;i++) await new Promise(setImmediate);
   assert.deepEqual(service.sent('field.open'),[{...target,field:'script'}]);
 });
+for (const [table,field] of [['sys_ui_page','html'],['sys_ui_macro','xml'],['sys_ws_operation','operation_script'],['sp_css','css']])
+  test(`the keyboard command opens ${field} of ${table}, which has no script field`,async()=>{
+    const {browser,service,tab,target}=await setup(table,{[field]:exact});
+    browser.commands.onCommand.emit('open-in-editor',tab);
+    for (let i=0;i<60;i++) await new Promise(setImmediate);
+    assert.deepEqual(service.sent('field.open'),[{...target,field}]);
+  });

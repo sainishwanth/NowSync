@@ -16,7 +16,7 @@ Examples below use `https://acmedev.service-now.com`.
 - Pushes that one field after you review it. Pushing is off until you turn it on for that instance.
 - Lists the records in your current update set. That list is read-only.
 
-These fields can be opened. Each one is its own file. Any other table or field is refused. The client script of a widget cannot be opened.
+These fields can be opened and pushed. Each one is its own file. A second table below lists fields that can only be opened. Any other table or field is refused.
 
 | Record | Field | File name ends with |
 |---|---|---|
@@ -28,7 +28,27 @@ These fields can be opened. Each one is its own file. Any other table or field i
 | Widget CSS (`sp_widget`) | `css` | `.css.css` |
 | UI script (`sys_ui_script`) | `script` | `.script.js` |
 
-A widget is three files. Review and push each one on its own. The three fields share one record revision, so after you push one, an edited file of the same widget is out of date. Run `nowsync conflict <file> --keep local`, then push that file.
+These can be opened, refreshed and compared, but not pushed yet. A push review of one says that NowSync cannot push the field. Each is enabled after a push of its table was confirmed on an instance.
+
+| Record | Field | File name ends with |
+|---|---|---|
+| Widget client script (`sp_widget`) | `client_script` | `.client_script.js` |
+| Widget link function (`sp_widget`) | `link` | `.link.js` |
+| UI action (`sys_ui_action`) | `script` | `.script.js` |
+| UI page, HTML (`sys_ui_page`) | `html` | `.html.html` |
+| UI page, client script (`sys_ui_page`) | `client_script` | `.client_script.js` |
+| UI page, processing script (`sys_ui_page`) | `processing_script` | `.processing_script.js` |
+| UI macro (`sys_ui_macro`) | `xml` | `.xml.xml` |
+| Catalog client script (`catalog_script_client`) | `script` | `.script.js` |
+| Scheduled script (`sysauto_script`) | `script` | `.script.js` |
+| Fix script (`sys_script_fix`) | `script` | `.script.js` |
+| Script action (`sysevent_script_action`) | `script` | `.script.js` |
+| Scripted REST resource (`sys_ws_operation`) | `operation_script` | `.operation_script.js` |
+| Angular provider (`sp_angular_provider`) | `script` | `.script.js` |
+| Service Portal style sheet (`sp_css`) | `css` | `.css.css` |
+| Header or footer (`sp_header_footer`) | `script`, `template`, `css`, `client_script`, `link` | as for a widget |
+
+A widget is five files, three of which can be pushed. Review and push each one on its own. The fields share one record revision, so after you push one, an edited file of the same widget is out of date. Run `nowsync conflict <file> --keep local`, then push that file.
 
 The file is `<workspace>/<instance>/<scope>/<table>/<name>.<field>.<extension>`. The instance folder is the host without `.service-now.com`, such as `acmedev`. If two records would share a name, the later file gets the first eight characters of its sys_id, or the whole sys_id. The database, not the file name, decides which record a file belongs to. A renamed or copied file is not connected to a record.
 
