@@ -5,7 +5,9 @@ import type {Look} from './page.js';
 import {capture,identity,names,read,scope,update,updates} from './provider.js';
 import {Session} from './session.js';
 
-const wanted = ['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','provider.updates','field.open'].map(name => ({name,version:1}));
+// Without a needed operation the service is too old. Without an optional one only that operation is off.
+const needed = ['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','provider.updates','field.open'];
+const optional:string[] = [];
 const permission = (origin:string) => ({origins:[origin+'/*']});
 
 // The editor only takes the records of supported tables. Any other record is none at all here.
@@ -14,7 +16,7 @@ async function editable(tabId:number, origin:string):Promise<Look> {
   return page.record && supports(page.record.table,'script') ? page : {servicenow:page.servicenow,unsaved:false};
 }
 
-export function start() {
+export function start(offers = {needed,optional}) {
   const origins = new Set<string>();
   const registered = new Map<string,Instance>();
   let session:Session|undefined, host = 'connecting';
@@ -51,10 +53,13 @@ export function start() {
       const delay = [1000,3000,10000][retry++];
       if (delay && host !== 'missing') timer = setTimeout(restore,delay);
     });
-    const hello:SessionHelloParams = {major:1,minor:1,clientId:chrome.runtime.id,kind:'browser',wanted};
+    const hello:SessionHelloParams = {major:1,minor:1,clientId:chrome.runtime.id,kind:'browser',
+      wanted:[...offers.needed,...offers.optional].map(name => ({name,version:1}))};
     try {
       const result:SessionHelloResult = await current.call('session.hello',hello,5000);
-      if (result.major !== 1 || !wanted.every(w=>result.enabled.some(c=>c.name===w.name && c.version===1))) throw new Refusal('unsupported');
+      const lacks = (name:string) => !result.enabled.some(c=>c.name===name && c.version===1);
+      if (result.major !== 1 || offers.needed.some(lacks)) throw new Refusal('unsupported');
+      current.off = new Set(offers.optional.filter(lacks));
     } catch (e) {
       if (session === current) {
         reset();

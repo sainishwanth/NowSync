@@ -36,6 +36,12 @@ Reject unknown members in requests. Ignore unknown members in replies.
 `wanted` lists what the client uses, including the requests it can **answer**. The reply says what is enabled and why something is not.
 A client may use only enabled operations. Capability versions are all `1`.
 
+The browser extension separates what it wants into *needed* and *optional* operations; the message does not show which is which.
+Without a needed one it ends the session and asks for a newer service. Without an optional one the session goes on and only that
+operation is off: a request for it is answered with `method_not_found`. Each connection starts again from its own `hello`.
+The other way round, an extension that does not know an operation answers `method_not_found`. The service reports
+`provider_outdated` for that operation only. All operations of `browser` below are needed; none is optional yet.
+
 | Kind | Wants |
 |---|---|
 | `browser` | `provider.register`, `provider.read`, `provider.identity`, `provider.update`, `provider.capture`, `provider.scope`, `provider.list`, `provider.updates`, `field.open` |
