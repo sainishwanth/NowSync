@@ -1,5 +1,5 @@
 import type {Instance,SessionHelloParams,SessionHelloResult,FieldOpenParams,FieldOpenResult} from '../../../contracts/v1/types.js';
-import {isOrigin,isRecordId,outcomeOf,Refusal,supports} from './contract.js';
+import {descriptor,fieldsOf,isOrigin,isRecordId,outcomeOf,Refusal,supports} from './contract.js';
 import {inspect} from './inspect.js';
 import {values} from './lookup.js';
 import type {Look} from './page.js';
@@ -17,7 +17,7 @@ const fieldsScriptId = 'nowsync-form-fields';
 // The editor only takes the records of supported tables. Any other record is none at all here.
 async function editable(tabId:number, origin:string):Promise<Look> {
   const page = await inspect(tabId,origin);
-  return page.record && supports(page.record.table,'script') ? page : {servicenow:page.servicenow,unsaved:false};
+  return page.record && fieldsOf(page.record.table).length ? page : {servicenow:page.servicenow,unsaved:false};
 }
 
 export function start(offers = {needed,optional}) {
@@ -140,14 +140,16 @@ export function start(offers = {needed,optional}) {
       return instance;
     }
     if (method === 'provider.update') {
-      if (!supports(p.table, p.field)) throw new Refusal('unsupported_field');
+      const field = descriptor(p.table,p.field);
+      if (!field) throw new Refusal('unsupported_field');
+      if (!field.writable) throw new Refusal('field_read_only');
       return update(p);
     }
     if (method === 'provider.capture') {
-      if (!supports(p.table, 'script')) throw new Refusal('unsupported_field');
+      if (!fieldsOf(p.table).length) throw new Refusal('unsupported_field');
       return capture(p);
     }
-    if (method === 'provider.list' && !supports(p.table,'script')) throw new Refusal('unsupported_field');
+    if (method === 'provider.list' && !fieldsOf(p.table).length) throw new Refusal('unsupported_field');
     if (method === 'provider.read' && !p.fields.every((field:string)=>supports(p.table,field))) throw new Refusal('unsupported_field');
     const value = method === 'provider.scope' ? await scope(p) : method === 'provider.list' ? await names(p)
       : method === 'provider.updates' ? await updates(p) : await read(p);
@@ -155,7 +157,7 @@ export function start(offers = {needed,optional}) {
     return value;
   }
 
-  async function open({origin,table,recordId,field='script',editor,tabId}:any) {
+  async function open({origin,table,recordId,field=fieldsOf(table)[0],editor,tabId}:any) {
     if (!origins.has(origin)) return {problem:'not_connected'};
     if (!supports(table,field) || !isRecordId(recordId)) return {problem:'unsupported_field'};
     const page = await editable(tabId,origin);

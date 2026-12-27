@@ -58,26 +58,26 @@ func (c *party) scope() p.ScopeListResult {
 
 func TestScopeList(t *testing.T) {
 	h, b, c := scopeParties(t)
-	b.on("provider.scope", result(scopeReply(`{"table":"sp_widget","count":1},{"table":"sys_script_include","count":2500},{"table":"sys_ui_page","count":3}`)))
+	b.on("provider.scope", result(scopeReply(`{"table":"sp_widget","count":1},{"table":"sys_script_include","count":2500},{"table":"sys_ui_policy","count":3}`)))
 	b.on("provider.list", func(params string) string {
 		if strings.Contains(params, `"sp_widget"`) {
 			return page(1)(params)
 		}
-		if strings.Contains(params, "sys_ui_page") {
+		if strings.Contains(params, "sys_ui_policy") {
 			t.Error("listed an unsupported table")
 		}
 		return page(2500)(params)
 	})
 	r := c.scope()
-	if len(r.Fields) != 2503 || len(r.Problems) != 0 || r.Scope.ID != userB {
+	if len(r.Fields) != 2505 || len(r.Problems) != 0 || r.Scope.ID != userB {
 		t.Fatal(len(r.Fields), r.Problems, r.Scope)
 	}
-	if len(r.Skipped) != 1 || r.Skipped[0] != (p.TableCount{Table: "sys_ui_page", Count: 3}) {
+	if len(r.Skipped) != 1 || r.Skipped[0] != (p.TableCount{Table: "sys_ui_policy", Count: 3}) {
 		t.Fatal(r.Skipped)
 	}
-	for i, field := range []string{"script", "template", "css", "script"} {
+	for i, field := range []string{"script", "template", "css", "client_script", "link", "script"} {
 		if r.Fields[i].Field != field {
-			t.Fatal(r.Fields[:4])
+			t.Fatal(r.Fields[:6])
 		}
 	}
 	if entries, _ := os.ReadDir(h.options.Workspace); len(entries) != 0 {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {origin,ids} from './instance.mjs';
 import {opened} from './service.mjs';
 
-test('popup offers the three files of a widget and keeps the choice; other records need none',async()=>{
+test('popup offers the files of a widget and keeps the choice; other records need none',async()=>{
   const elements={}, messages=[];
   globalThis.Option=class { constructor(text) { this.text=this.value=text; } };
   globalThis.document={getElementById:id=>elements[id]??={focus(){},options:[],replaceChildren(...all) { this.options=all;this.value=all[0]?.value; }}};
@@ -17,7 +17,7 @@ test('popup offers the three files of a widget and keeps the choice; other recor
   await import('../dist/popup.js');
   await new Promise(setImmediate);
   assert.equal(elements.fields?.hidden,false);
-  assert.deepEqual(elements.field.options.map(o=>o.value),['script','template','css']);
+  assert.deepEqual(elements.field.options.map(o=>o.value),['script','template','css','client_script','link']);
   assert.match(elements.message.textContent,/preview.*only.*Script Include/i);
   await elements.open.onclick();
   assert.equal(messages.at(-1).field,'script');

@@ -1,5 +1,5 @@
 import type {FieldOpenResult,Instance} from '../../../contracts/v1/types.js';
-import {isOrigin,outcomeOf,supported} from './contract.js';
+import {fieldsOf,isOrigin,outcomeOf,supported} from './contract.js';
 import {inspect} from './inspect.js';
 import {find,values,kinds,type Field} from './lookup.js';
 import type {Look} from './page.js';
@@ -132,7 +132,7 @@ el('copy').onclick = async ()=>{
 const field = el('field') as HTMLSelectElement;
 let offered = '';
 function offer(table = '') {
-  const names = supported.filter(s=>s.table === table).map(s=>s.field);
+  const names = fieldsOf(table);
   el('fields').hidden = names.length < 2;
   if (table !== offered) field.replaceChildren(...names.map(name=>new Option(name)));
   offered = table;

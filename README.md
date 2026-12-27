@@ -12,9 +12,9 @@ New users: [docs/USER_GUIDE.md](docs/USER_GUIDE.md). When something fails, [docs
 - Open a saved script, or one field of a widget, into a file under `~/NowSync`, or a folder you choose.
 - Refresh it. Local edits, including unsaved text in an editor, are kept and reported. They are never overwritten.
 - Compare the file with the instance.
-- Push that one field after a review. Pushing is off until you turn it on for that instance. An instance that looks like production stays read-only.
+- Push a writable field after a review. Pushing is off until you turn it on for that instance. An instance that looks like production stays read-only.
 
-These fields can be opened and pushed. Any other table or field is refused.
+These fields can be opened and pushed. The second table lists fields that can only be opened. Any other table or field is refused.
 
 | Record | Field | File |
 |---|---|---|
@@ -26,7 +26,27 @@ These fields can be opened and pushed. Any other table or field is refused.
 | Widget, CSS | `sp_widget.css` | `<name>.css.css` |
 | UI script | `sys_ui_script.script` | `<name>.script.js` |
 
-A widget is three separate files. Choose the field in the toolbar, or pass `--field`. Each file is reviewed and pushed on its own. The three fields share one record revision, so after you push one, an edited file of the same widget is out of date. Run `nowsync conflict <file> --keep local` to compare it again and keep your edits, then push it. The client script of a widget cannot be opened yet.
+**Unreleased:** The following fields are not in 0.2.1. Update the program and browser extension together to open, refresh and compare them. A scope pull can now create additional files. These fields cannot be pushed, even when push is enabled for the instance.
+
+| Record | Field | File |
+|---|---|---|
+| Widget client script | `sp_widget.client_script` | `<name>.client_script.js` |
+| Widget link function | `sp_widget.link` | `<name>.link.js` |
+| UI action | `sys_ui_action.script` | `<name>.script.js` |
+| UI page, HTML | `sys_ui_page.html` | `<name>.html.html` |
+| UI page, client script | `sys_ui_page.client_script` | `<name>.client_script.js` |
+| UI page, processing script | `sys_ui_page.processing_script` | `<name>.processing_script.js` |
+| UI macro | `sys_ui_macro.xml` | `<name>.xml.xml` |
+| Catalog client script | `catalog_script_client.script` | `<name>.script.js` |
+| Scheduled script | `sysauto_script.script` | `<name>.script.js` |
+| Fix script | `sys_script_fix.script` | `<name>.script.js` |
+| Script action | `sysevent_script_action.script` | `<name>.script.js` |
+| Scripted REST resource | `sys_ws_operation.operation_script` | `<name>.operation_script.js` |
+| Angular provider | `sp_angular_provider.script` | `<name>.script.js` |
+| Service Portal style sheet | `sp_css.css` | `<name>.css.css` |
+| Header or footer | the five fields of a widget, on `sp_header_footer` | as for a widget |
+
+A widget has five files. Choose a field in the popup or pass `--field`. Only `script`, `template` and `css` can be pushed, one at a time. All five share one record revision, so pushing one can leave another edited file out of date. Compare that file before resolving the conflict.
 
 The toolbar can still preview a Script Include when the service is not running. That preview does not open a file.
 
@@ -49,7 +69,7 @@ nowsync config set default-editor neovim
 nowsync doctor
 ```
 
-Use `brave`, `chromium` or `edge` instead of `chrome` if that is the browser you loaded. Open the instance, click the NowSync icon and choose Connect. On the form of a saved record listed above, choose Open in editor, or press Alt+Shift+O. The shortcut opens the `script` field.
+Use `brave`, `chromium` or `edge` instead of `chrome` if that is the browser you loaded. Open the instance, click the NowSync icon and choose Connect. On the form of a saved record listed above, choose Open in editor, or press Alt+Shift+O. The shortcut opens the `script` field, or the first listed field of a table without one.
 
 `nowsync help` lists every command. The ones you will use first:
 
@@ -127,4 +147,4 @@ Set `NOWSYNC_ROOT` to a private absolute folder when you want a trial kept apart
 ## Not in this tree yet
 
 - Signing, notarisation, or an automatic update. `go run ./packaging` zips an unsigned build for the computer it runs on, or for the systems you name. See [RELEASING.md](docs/RELEASING.md).
-- Fields that are not in the list above, such as the client script of a widget.
+- Pushing the fields of the second table, and fields that are in neither table.
