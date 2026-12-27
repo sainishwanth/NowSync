@@ -1,7 +1,7 @@
 // Chrome serializes these functions into the page's own world. Keep everything they need inside them.
 // The page can change what they return, so the caller checks it again.
 export type Reply = {kind:'reply'; status:number; type:string; body:string} | {kind:'gone'|'redirect'|'large'|'network'|'timeout'};
-export type Look = {servicenow:boolean; unsaved:boolean; newRecord?:boolean; record?:{table:string; id:string}};
+export type Look = {servicenow:boolean; unsaved:boolean; clean?:boolean; newRecord?:boolean; record?:{table:string; id:string}};
 type Page = Window & {
   g_ck?: unknown;
   g_form?: {getTableName():string; getUniqueValue():string; isNewRecord?():boolean; modified?:unknown};
@@ -166,7 +166,10 @@ export function look(origin:string, tables:string[]): Look {
         if (form && form.getTableName() !== table) continue;
         const isNew = form?.isNewRecord?.();
         if (isNew === true) {
-          if (!ids.length || id === '-1') found.newRecord = true;
+          if (!ids.length || id === '-1') {
+            found.newRecord = true;
+            found.unsaved ||= form?.modified === true;
+          }
           continue;
         }
         if (!/^[a-f0-9]{32}$/.test(id)) continue;
@@ -177,7 +180,9 @@ export function look(origin:string, tables:string[]): Look {
         const asked = /^sys_id=([a-f0-9]{32})$/i.exec(url.searchParams.get('sysparm_query') ?? '');
         if (!ids.length && asked && asked[1].toLowerCase() !== id) continue;
         found.record = {table, id};
-        found.unsaved = form?.modified === true;
+        // A URL alone cannot confirm that reloading is safe.
+        found.unsaved ||= form?.modified === true;
+        if (form?.modified === false) found.clean = true;
       } catch { /* a frame that is loading or belongs to another origin */ }
     }
   } catch { /* the page is going away */ }

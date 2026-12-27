@@ -5,6 +5,7 @@ import {values} from './lookup.js';
 import type {Look} from './page.js';
 import {capture,identity,inPage,names,read,scope,update,updates} from './provider.js';
 import {Session} from './session.js';
+import {forgetUndo,history,lastSwitch} from './set-history.js';
 import {pendingSwitch,recoverSwitch,switchUpdateSet} from './updatesets.js';
 
 // Without a needed operation the service is too old. Without an optional one only that operation is off.
@@ -22,6 +23,7 @@ async function editable(tabId:number, origin:string):Promise<Look> {
 
 export function start(offers = {needed,optional}) {
   const origins = new Set<string>();
+  const sets = history(origins);
   const registered = new Map<string,Instance>();
   // Claim an origin before the first await. Never queue a write behind another one.
   const writing = new Map<string,'push'|'switch'>();
@@ -232,7 +234,10 @@ export function start(offers = {needed,optional}) {
   async function recovery(origin:string) {
     if (!await pendingSwitch(origin) || writing.has(origin)) return;
     writing.set(origin,'switch');
-    try { return await recoverSwitch(origin); }
+    try {
+      await forgetUndo(origin);
+      return await recoverSwitch(origin);
+    }
     finally { writing.delete(origin); }
   }
   async function handle(m:any) {
@@ -278,6 +283,8 @@ export function start(offers = {needed,optional}) {
       if (!origins.has(origin) || typeof m.tabId !== 'number') return {problem:'not_connected'};
       return toggleFields(m.tabId,origin,m.via === 'keyboard' ? 'keyboard' : 'popup');
     }
+    if (m.do === 'pin-set') return sets.pin(origin,m.item);
+    if (m.do === 'prune-sets' && Array.isArray(m.closed)) return sets.prune(origin,m.closed);
     if (m.do === 'switch-set') {
       if (!origins.has(origin)) return {ok:false,problem:'not_connected'};
       const active = writing.get(origin);
@@ -285,7 +292,14 @@ export function start(offers = {needed,optional}) {
       writing.set(origin,'switch');
       try {
         if (await pendingSwitch(origin)) return {ok:false,problem:'unknown'};
-        const res = await switchUpdateSet(origin,m.target,m.allowScopeChange);
+        const undo = m.expected && await lastSwitch(origin);
+        if (m.expected && (!undo || undo.current.sys_id !== m.expected.sys_id || undo.current.scope !== m.expected.scope
+          || undo.previous.sys_id !== m.target.id || undo.previous.scope !== m.target.scopeId)) {
+          return {ok:false,reason:'changed'};
+        }
+        const res = await switchUpdateSet(origin,m.target,m.allowScopeChange,undo?.current);
+        // A storage failure cannot change the verified result of a write.
+        await sets.remember(origin,res).catch(()=>{ res.historyFailed = true; });
         // Re-register the instance so the service sees the new update set and scope.
         await refresh(origin).catch(()=>{});
         return res;
@@ -312,6 +326,7 @@ export function start(offers = {needed,optional}) {
   // v1 has no unregister. Closing the port withdraws all registrations.
   async function forget(origin:string) {
     if (!origins.delete(origin)) return;
+    await sets.forget(origin);
     await chrome.storage.session.remove(origin);
     session?.close();
     reset();
@@ -323,7 +338,9 @@ export function start(offers = {needed,optional}) {
   }
   const ready = chrome.storage.local.get('origins').then(async saved=>{
     for (const origin of Array.isArray(saved.origins) ? saved.origins : []) {
-      if (isOrigin(origin) && await chrome.permissions.contains(permission(origin))) origins.add(origin);
+      if (!isOrigin(origin)) continue;
+      if (await chrome.permissions.contains(permission(origin))) origins.add(origin);
+      else await sets.forget(origin);
     }
     // Revocation can wake a stopped worker. Its in-memory set never contained the lost origin.
     if (Array.isArray(saved.origins) && saved.origins.length !== origins.size) {

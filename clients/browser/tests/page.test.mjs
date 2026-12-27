@@ -89,6 +89,10 @@ test('finds the saved record of a form, directly and in the classic frame',()=>{
   window.document.querySelectorAll=s=>s==='*'?[shell]:[];
   assert.deepEqual(look(origin,tables),{servicenow:true,unsaved:true,record:{table:'sys_script_include',id}});
 });
+test('look reports edits on a new record',()=>{
+  show('/sys_script_include.do?sys_id=-1',{g_ck:'t',g_form:loaded({isNewRecord:()=>true,modified:true})});
+  assert.deepEqual(look(origin,tables),{servicenow:true,newRecord:true,unsaved:true});
+});
 const query='/sys_script_include.do?sysparm_query=name=Greeting';
 const loaded=(more={})=>({getTableName:()=>'sys_script_include',getUniqueValue:()=>id,isNewRecord:()=>false,...more});
 test('finds the saved record of a form that was opened with a query link',()=>{

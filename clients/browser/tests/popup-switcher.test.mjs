@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {Instance,ids,origin} from './instance.mjs';
 import {Chrome} from './chrome.mjs';
 import {dom} from './dom.mjs';
+import {history} from '../dist/set-history.js';
 import {switchUpdateSet} from '../dist/updatesets.js';
 
 const setDef='6'.repeat(32), setGlobalDef='7'.repeat(32), setGlobalWork='8'.repeat(32);
@@ -25,7 +26,9 @@ async function openPopup({isDefault=false,unsaved=false,denied=false,switchReply
   chrome.granted.add(origin+'/*');
   if (before) instance.before=before;
   const sent=[];
+  const saved=history(new Set([origin]));
   chrome.runtime.sendMessage=async m=>{
+    if (m.do==='pin-set') return saved.pin(origin,m.item);
     sent.push(m);
     if (m.do==='state') {
       return {
@@ -58,7 +61,7 @@ test('popup switcher warns on default set, labels cross-scope switch, switches, 
   assert.ok(elements['set-list'].textContent.includes('Global <b>work</b>'));
 
   // Pin a set and verify only sys_id, name, scope are stored
-  const pinBtn=buttons.find(b=>b.attributes['aria-label']==='Pin Global <b>work</b>');
+  const pinBtn=buttons.find(b=>b.attributes['aria-label']==='Pin Global <b>work</b>, Global');
   assert.ok(pinBtn);
   await pinBtn.onclick();
   const stored=chrome.storage.local.data.updateSets[origin];
@@ -77,6 +80,9 @@ test('popup switcher warns on default set, labels cross-scope switch, switches, 
   assert.ok(reloadBtn);
   assert.match(elements['set-actions'].textContent,/unsaved changes/);
   assert.deepEqual(chrome.reloaded,[],'never reloaded unasked');
+  await reloadBtn.onclick();
+  assert.deepEqual(chrome.reloaded,[]);
+  assert.equal(reloadBtn.textContent,'Reload and lose changes');
   await reloadBtn.onclick();
   assert.deepEqual(chrome.reloaded,[tab.id]);
 });

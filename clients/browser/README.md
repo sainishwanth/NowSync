@@ -58,13 +58,13 @@ This works on classic forms, directly and inside `iframe#gsft_main`. Workspace p
 
 ## Update set switcher
 
-On a connected instance, the popup shows your current scope and update set and lists in-progress sets across readable scopes (up to 200; typing searches on the instance when more exist). A default set shows a clear warning.
+On a connected instance, the popup shows the current set and scope first. It warns about Default. If the flag is hidden, it says **Default status unknown**. The list starts with the current scope. It counts unreadable rows and skips them. Search by set name or scope. If there are more than 200 rows, typing searches the instance. Clear the box to load the first page again.
 
 You can pin sets with a star. NowSync remembers the last 5 sets you switched to per instance. It offers only scopes that the picker allows. If that list is unavailable, you can still switch within the current scope.
 
 A push and a switch cannot run together on the same instance in this extension. Try again after the first finishes. Entering a scope selects the last set used there. On a first visit, ServiceNow selects Default and can create it if missing. NowSync checks the scope before selecting another set. It skips that step if the target is already current. It checks both IDs before reporting success.
 
-Use **Undo** after success or **Go back** if an incomplete switch changed either choice. **Reload active tab** warns about unsaved edits. If a reply is late or the worker stops, refresh the popup to check the result. NowSync only reads during recovery. It never repeats a write.
+Use **Undo** after success or **Go back** after a partial switch. Both work after you reopen the popup in the same browser session. They stop if the current set or scope has changed. Disconnect removes pins, recent sets and Undo for that instance. **Reload active tab** asks for a second click on new forms, with unsaved changes or when the popup cannot tell. If a reply is late or the worker stops, refresh the popup to check the result. NowSync only reads during recovery. It never repeats a write.
 
 ## What it reads
 
@@ -84,7 +84,9 @@ Same-origin GETs to `/api/now/table` unless noted, with `sysparm_display_value=f
 - For Show field names and values in the popup: one `/{table}/{sys_id}` with `sysparm_display_value=all` and no field list, so the instance returns every field that the account may read. The user is read before and after.
 - For Fields on the form: one `/{table}/{sys_id}` with `sysparm_display_value=all` and `sysparm_exclude_reference_link=false` (so reference links can name the target table on the same origin), and no field list. The user is read before and after. Never reads `sys_dictionary`.
 - The switcher reads `GET /api/now/ui/concoursepicker/application` once when the popup opens. It reads `GET /api/now/ui/concoursepicker/current` for the current scope and set, including during recovery.
-- The list uses `GET /api/now/table/sys_update_set` where `state=in progress` (fields `sys_id,name,application,application.name,application.scope,is_default,state,parent,parent.name,sys_updated_on`, limit 201, plus `nameLIKE`/`application.nameLIKE`/`application.scopeLIKE` when searching). Before a switch, `GET /api/now/table/sys_update_set/{id}` checks the target with the same fields.
+- The list uses `GET /api/now/table/sys_update_set` with `state=in progress`, ordered by name. Fields: `sys_id,name,application,application.name,application.scope,is_default,state,parent,parent.name,sys_updated_on`. First it asks for `application={current scope ID}` (limit 201). If there is room it asks for `application!={current scope ID}` up to the remaining limit. Row 201 signals more results. Server searches add `nameLIKE`, `application.nameLIKE` or `application.scopeLIKE` to each query. Clearing a server search repeats the unfiltered reads.
+- One extra list GET checks the current, pinned and recent sets missing from the page. It uses the same fields and `sys_idIN{IDs}` with the number of distinct IDs as the limit. It does not filter by state. A missing row does not remove a pin. A reported closed state does.
+- A switch, including **Undo** or **Go back**, reads `current` first. It checks the target again with `GET /api/now/table/sys_update_set/{id}` and the same fields.
 - A scope change sends one `PUT /api/now/ui/concoursepicker/application` (`{"app_id":...}`). The reply must name that scope. A fresh `GET /api/now/ui/concoursepicker/current` must confirm it. If necessary, one `PUT /api/now/ui/concoursepicker/updateset` selects the set (`{"name":"<name> [<scope>]","sysId":...}`). A final `GET /api/now/ui/concoursepicker/current` verifies both choices. The worker then reads the session again for registration.
 
 The toolbar preview of a Script Include is a separate GET of `sys_script_include/{sys_id}` with `sys_id,name,script,sys_scope,sys_scope.name,sys_mod_count,sys_updated_on,sys_updated_by,active`.

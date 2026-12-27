@@ -9,13 +9,14 @@ export type PickerCurrent = {
 };
 export type UpdateSetItem = {
   id:string; name:string; scopeId:string; scopeName:string; scope?:string;
-  isDefault:boolean; parentId?:string; parentName?:string; updatedOn?:string;
+  isDefault?:boolean; parentId?:string; parentName?:string; updatedOn?:string;
 };
 export type SwitchTarget = {id:string; name:string; scopeId:string; scopeName:string};
 export type SwitchResult = {
   ok:boolean;
-  reason?:'missing'|'not_in_progress'|'scope_mismatch';
+  reason?:'missing'|'not_in_progress'|'scope_mismatch'|'changed';
   problem?:string;
+  historyFailed?:boolean;
   scopeChanged?:boolean;
   current?:PickerCurrent;
   previous?:PickerCurrent;
@@ -24,7 +25,7 @@ export type SavedSet = {sys_id:string; name:string; scope:string};
 export type SavedSets = {pinned:SavedSet[]; recent:SavedSet[]};
 
 export class PickerError extends Error {
-  constructor(readonly outcome:'access_denied'|'scope_denied') { super(outcome); }
+  constructor(readonly outcome:'access_denied'|'scope_denied',readonly source:'table'|'picker'='picker') { super(outcome); }
 }
 
 const setFields = 'sys_id,name,application,application.name,application.scope,is_default,state,parent,parent.name,sys_updated_on';
@@ -65,6 +66,8 @@ export async function pickerScopes(fetch:Fetch):Promise<Set<string>> {
   return ids;
 }
 
+const defaultFlag = (value:unknown)=>value === 'true' ? true : value === 'false' ? false : undefined;
+
 function parseSetRow(row:Row|null): UpdateSetItem {
   if (!row || typeof row !== 'object') throw new Refusal('invalid_reply');
   const id = row.sys_id, name = row.name, state = row.state, app = row.application;
@@ -72,30 +75,63 @@ function parseSetRow(row:Row|null): UpdateSetItem {
   const rawScopeName = row['application.name'], rawScope = row['application.scope'];
   const scopeName = isLabel(rawScopeName) ? rawScopeName : app === 'global' ? 'Global' : app;
   const scope = isLabel(rawScope) ? rawScope : app === 'global' ? 'global' : undefined;
-  const isDefault = row.is_default === 'true';
+  const isDefault = defaultFlag(row.is_default);
   const parentId = isRecordId(row.parent) ? row.parent : undefined;
   const parentName = isLabel(row['parent.name']) ? row['parent.name'] : undefined;
-  const updatedOn = typeof row.sys_updated_on === 'string' && row.sys_updated_on ? row.sys_updated_on : undefined;
+  const updatedOn = isLabel(row.sys_updated_on) ? row.sys_updated_on : undefined;
   return {id, name, scopeId:app, scopeName, ...(scope && {scope}), isDefault,
     ...(parentId && {parentId}), ...(parentName && {parentName}), ...(updatedOn && {updatedOn})};
 }
 
-export async function listUpdateSets(fetch:Fetch, currentScopeId?:string, search?:string): Promise<{sets:UpdateSetItem[]; more:boolean}> {
+async function setRows(fetch:Fetch, query:string, limit:number):Promise<Row[]> {
+  const got = await result(fetch, path('sys_update_set', setFields, query, limit));
+  if ('access' in got && got.access === 'denied') throw new PickerError('access_denied','table');
+  if (!('value' in got) || !Array.isArray(got.value)) throw new Refusal('invalid_reply');
+  return got.value;
+}
+
+function readable(rows:Row[]) {
+  const sets:UpdateSetItem[] = [];
+  for (const row of rows) {
+    try { sets.push(parseSetRow(row)); }
+    catch (e) { if (!(e instanceof Refusal)) throw e; }
+  }
+  return sets;
+}
+
+// Absence from a result is not evidence of closure: an ACL can hide a row.
+export async function savedRows(fetch:Fetch, saved:SavedSets, listed:UpdateSetItem[], current:PickerCurrent) {
+  const ids = new Set([...saved.pinned,...saved.recent].map(s=>s.sys_id).filter(isRecordId));
+  ids.add(current.setId);
+  for (const item of listed) ids.delete(item.id);
+  const extra = ids.size ? await setRows(fetch,'sys_idIN'+[...ids].join(','),ids.size) : [];
+  const rows = extra.filter(row=>isRecordId(row?.sys_id) && ids.has(row.sys_id));
+  const closed = rows.filter(row=>isLabel(row.state) && row.state.trim() && row.state !== 'in progress').map(row=>String(row.sys_id));
+  const sets = [...listed,...readable(rows)];
+  const savedSet = (row:Row)=>row.sys_id === current.setId && row.application === current.scopeId;
+  const own = rows.find(savedSet);
+  const flag = own ? defaultFlag(own.is_default)
+    : listed.find(item=>item.id === current.setId && item.scopeId === current.scopeId)?.isDefault;
+  return {sets,closed,flag};
+}
+
+export async function listUpdateSets(fetch:Fetch, currentScopeId?:string, search?:string) {
+  if (currentScopeId !== undefined && !isScopeId(currentScopeId)) throw new Refusal('invalid_params');
   let query = 'state=in progress';
   if (search !== undefined && search.trim() !== '') {
     const text = search.trim();
     if (!/^[\p{L}\p{M}\p{Nd} _.-]{1,80}$/u.test(text)) throw new Refusal('invalid_params');
     query += `^nameLIKE${text}^ORapplication.nameLIKE${text}^ORapplication.scopeLIKE${text}`;
   }
-  query += '^ORDERBYname';
-  const got = await result(fetch, path('sys_update_set', setFields, query, listLimit + 1));
-  if ('access' in got) {
-    if (got.access === 'denied') throw new PickerError('access_denied');
-    throw new Refusal('invalid_reply');
+  // Reserve the page for this scope first. One extra row tells us when to search remotely.
+  const page = (scope:string,limit:number)=>setRows(fetch,query+scope+'^ORDERBYname',limit);
+  const rows = await page(currentScopeId ? '^application='+currentScopeId : '',listLimit+1);
+  if (currentScopeId && rows.length <= listLimit) {
+    rows.push(...await page('^application!='+currentScopeId,listLimit+1-rows.length));
   }
-  if (!Array.isArray(got.value)) throw new Refusal('invalid_reply');
-  const more = got.value.length > listLimit;
-  const items = (got.value as (Row|null)[]).slice(0, listLimit).map(parseSetRow);
+  const more = rows.length > listLimit;
+  const visible = rows.slice(0,listLimit);
+  const items = readable(visible);
   // Group current scope first, then other scopes alphabetically, then set name.
   items.sort((a,b) => {
     const aCur = a.scopeId === currentScopeId ? 0 : 1, bCur = b.scopeId === currentScopeId ? 0 : 1;
@@ -103,7 +139,7 @@ export async function listUpdateSets(fetch:Fetch, currentScopeId?:string, search
     if (a.scopeName !== b.scopeName) return a.scopeName < b.scopeName ? -1 : 1;
     return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
   });
-  return {sets:items, more};
+  return {sets:items, more, skipped:visible.length-items.length};
 }
 
 const markerKey = (origin:string) => 'switch:'+origin;
@@ -135,7 +171,7 @@ async function putPicker(fetch:Fetch, phase:'application'|'updateset', body:{app
 }
 
 // switchUpdateSet re-reads the target, sends each PUT at most once, and verifies by reading currentPicker.
-export async function switchUpdateSet(origin:string, target:SwitchTarget, allowScopeChange?:boolean): Promise<SwitchResult> {
+export async function switchUpdateSet(origin:string, target:SwitchTarget, allowScopeChange?:boolean, expected?:SavedSet): Promise<SwitchResult> {
   if (!isRecordId(target.id) || !isLabel(target.name) || !isScopeId(target.scopeId) || !isLabel(target.scopeName)) {
     return {ok:false, problem:'invalid_params'};
   }
@@ -147,11 +183,14 @@ export async function switchUpdateSet(origin:string, target:SwitchTarget, allowS
     await inTab(origin, switchTime, async fetch => {
       // Read current scope & set before switching so we know previous state and whether scope needs to change.
       previous = await currentPicker(fetch);
+      if (expected && (expected.scope !== previous.scopeId || expected.sys_id !== previous.setId)) {
+        throw {reason:'changed'};
+      }
 
       // Re-read the target set before switching: must still exist, be in progress, and belong to the shown scope.
       const got = await result(fetch, path(`sys_update_set/${target.id}`, setFields));
       if ('access' in got) {
-        if (got.access === 'denied') throw new PickerError('access_denied');
+        if (got.access === 'denied') throw new PickerError('access_denied','table');
         throw {reason:'missing'};
       }
       const row = got.value as Row|null|undefined;
@@ -187,6 +226,7 @@ export async function switchUpdateSet(origin:string, target:SwitchTarget, allowS
       return {ok:false, reason:e.reason, previous};
     }
     writeProblem = e instanceof PickerError ? e.outcome : outcomeOf(e);
+    if (e instanceof PickerError && e.source === 'table') writeProblem = 'table_denied';
     // If nothing was sent yet, return the refusal directly without an extra read.
     if (!begun.sent) return {ok:false, problem:writeProblem, previous};
   }

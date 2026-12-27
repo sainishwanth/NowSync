@@ -1,17 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {origin,ids} from './instance.mjs';
+import {Instance,origin,ids} from './instance.mjs';
+import {Chrome} from './chrome.mjs';
+import {dom} from './dom.mjs';
 import {opened} from './service.mjs';
 
 test('popup connects only this origin, shows context, opens a saved version and explains missing host',async()=>{
-  const elements={}, messages=[];
-  globalThis.Option=class {};
-  globalThis.document={getElementById:id=>elements[id]??={focus(){},replaceChildren(){}}};
-  const tab={id:1,url:origin+'/sys_script_include.do?sys_id='+ids.record};
+  const elements=dom(), messages=[];
+  const instance=new Instance();
+  Object.assign(instance.tables.sys_update_set[0],{name:'Work',application:'global','application.name':'Global'});
+  const browser=new Chrome(instance);
+  browser.tab('/sys_script_include.do?sys_id='+ids.record,{active:true});
   const state={origin,connected:false,editor:'emacs',look:{record:{table:'sys_script_include',id:ids.record},unsaved:true}};
   let permission;
   globalThis.chrome={
-    tabs:{query:async()=>[tab]},scripting:{executeScript:async()=>[]},
+    tabs:browser.tabs,scripting:browser.scripting,storage:browser.storage,
     permissions:{request:async p=>{permission=p;return true}},
     runtime:{id:'fkkjlbnipecgbggiglbjmjhidjjemmgp',sendMessage:async m=>{
       messages.push(m);
@@ -24,7 +27,9 @@ test('popup connects only this origin, shows context, opens a saved version and 
   assert.equal(elements.connect?.textContent,'Connect');
   await elements.connect.onclick();
   assert.deepEqual(permission,{origins:[origin+'/*']});
-  assert.match(elements.context.textContent,/Dev Example.*Global.*Work/);
+  await new Promise(setImmediate);
+  assert.equal(elements.context.textContent,'Dev Example');
+  assert.equal(elements['set-current'].textContent,'Work · Global');
   assert.match(elements.draft.textContent,/saved version/i);
   assert.equal(elements.target.hidden,false);
   assert.equal(elements.editor.value,'emacs');

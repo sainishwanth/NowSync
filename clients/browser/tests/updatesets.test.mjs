@@ -338,7 +338,10 @@ test('session markers precede both PUTs; a restarted worker only reads and never
   const markers=[];
   instance.before=(_,method)=>{ if (method==='PUT') markers.push(structuredClone(chrome.storage.session.data)); };
   await ask(change);
-  assert.deepEqual(chrome.storage.session.data,{});
+  assert.deepEqual(chrome.storage.session.data,{['undo:'+origin]:{
+    previous:{sys_id:ids.set,name:'Greeting work',scope:ids.scope},
+    current:{sys_id:target.id,name:target.name,scope:'global'},ok:true
+  }});
   for (const [index,phase] of ['application','updateset'].entries()) {
     const marker=Object.values(markers[index])[0];
     assert.deepEqual(marker,{origin,phase,target:target.id,time:marker?.time});

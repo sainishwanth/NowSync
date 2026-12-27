@@ -43,6 +43,8 @@ On a connected instance, **Fields on the form** registers a content script for c
 
 On a connected instance, the **Update set switcher** reads the current selection, the available applications and in-progress rows of `sys_update_set`. A click checks the target again. It can send one application PUT and one update set PUT. It reads the current selection after each change. Entering a scope can create a Default set there.
 
+When the list is too long, the switcher sends your search text to this instance. It also reads the IDs of current, pinned and recent sets missing from the page in one request. It removes saved entries only when the instance reports that they are no longer in progress. Session storage keeps the previous and resulting set (ID, name and scope ID) and whether the switch succeeded. This lets you undo a change after closing the popup. Disconnect clears this history, pins and recent sets for that origin.
+
 Before each PUT, session storage records the origin, phase, target set ID and time. The marker is removed after verification. If the reply is late or the worker stops, opening the popup checks the current selection without repeating the write. A failed check keeps the marker until a successful check or the end of the browser session.
 
 Example origin used in this document: `https://acmedev.service-now.com`.
