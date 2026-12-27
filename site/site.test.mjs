@@ -11,7 +11,7 @@ const read = name => readFileSync(join(dist, name), 'utf8');
 
 test('has the expected pages', () => {
   for (const name of ['index.html', 'features.html', 'download.html', '404.html', 'docs/index.html', 'docs/user-guide.html', 'docs/troubleshooting.html',
-    'docs/neovim.html', 'docs/vscode.html', 'docs/cli.html', 'docs/privacy.html']) assert.ok(pages.includes(name), name);
+    'docs/neovim.html', 'docs/vscode.html', 'docs/emacs.html', 'docs/cli.html', 'docs/privacy.html']) assert.ok(pages.includes(name), name);
 });
 
 test('every local link, anchor, picture, style and font exists', () => {

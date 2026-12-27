@@ -89,6 +89,17 @@ figcaption {font-size:.9rem; color:var(--muted); margin-top:10px}
 .term:focus-within .cursor {background:#e0e2ea; color:#14161b}
 .term:focus-within .insert .cursor {background:none; color:inherit; box-shadow:inset 2px 0 #56e2bd}
 .after {margin-top:18px}
+.wide {width:min(1640px,100% - 40px)}
+.pair {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:64px 48px}
+.pair .lead {min-height:140px}
+.slides {display:flex; overflow-x:auto; scroll-snap-type:x mandatory; list-style:none; margin:24px 0 0; padding:0; border-radius:10px; scrollbar-width:none}
+.slides::-webkit-scrollbar {display:none}
+.slides li {flex:0 0 100%; scroll-snap-align:start; scroll-snap-stop:always}
+.slides img {width:100%; border-radius:10px; box-shadow:inset 0 0 0 1px var(--line)}
+.slides figcaption {font-size:1rem; color:inherit; min-height:3.2em}
+.slider .keys {align-items:center; margin:6px 0 0}
+.keys button:disabled {opacity:.4; cursor:default; background:none; color:var(--ink)}
+.keys [role=status] {margin-left:6px}
 .hidden {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); margin:0}
 
 .page {padding-block:clamp(40px,6vw,76px)}
@@ -129,6 +140,10 @@ footer .wrap {display:flex; flex-wrap:wrap; justify-content:space-between; gap:8
 footer p {margin:0}
 footer nav a {display:inline-block; margin-right:20px; padding:4px 0; color:inherit}
 
+@media (max-width:1150px) {
+  .pair {grid-template-columns:minmax(0,1fr)}
+  .pair .lead {min-height:0}
+}
 @media (max-width:860px) {
   .intro,.split,.split.flip,.features section,.docs {grid-template-columns:minmax(0,1fr)}
   .split.flip > * {order:initial!important}

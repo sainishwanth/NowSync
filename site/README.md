@@ -9,7 +9,7 @@ npm test                                   # builds site/dist, then checks links
 python3 -m http.server -d dist 8080        # preview
 ```
 
-`shots.mjs` takes the pictures again from the real extension, command and editors with a simulated instance. Convert its PNG files to WebP afterwards. Its first lines list what it needs.
+`shots.mjs` takes the pictures again from the real extension, command and editors with a simulated instance. `emacs-shots.mjs` does the same for the Emacs slider. Convert their PNG files to WebP afterwards. Its first lines list what it needs.
 
 The homepage has a working imitation of Neovim with the plugin: `demo.js` is its logic and `terminal.js` shows it. It contacts nothing. When a message of the plugin changes, change it there too.
 

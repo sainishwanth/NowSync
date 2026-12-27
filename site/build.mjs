@@ -14,6 +14,7 @@ const docs = [
   {out: 'docs/user-guide.html', from: 'docs/USER_GUIDE.md', nav: 'User guide', description: 'Install NowSync, connect an instance, edit a script and push it.'},
   {out: 'docs/vscode.html', from: 'clients/vscode/README.md', nav: 'VS Code', description: 'Set up and use NowSync in VS Code.'},
   {out: 'docs/neovim.html', from: 'clients/neovim/README.md', nav: 'Neovim', description: 'Set up and use NowSync in Neovim.'},
+  {out: 'docs/emacs.html', from: 'clients/emacs/README.md', nav: 'Emacs', description: 'Set up and use NowSync in Emacs.'},
   {out: 'docs/cli.html', from: 'cmd/nowsync/README.md', nav: 'Command line', description: 'The nowsync command, its settings and exit codes.'},
   {out: 'docs/troubleshooting.html', from: 'docs/TROUBLESHOOTING.md', nav: 'Troubleshooting', description: 'What to do when NowSync reports a problem.'},
   {out: 'docs/privacy.html', from: 'docs/PRIVACY.md', nav: 'Privacy', description: 'What NowSync reads, stores and sends.'},
@@ -120,7 +121,7 @@ rmSync(dist, {recursive: true, force: true});
 mkdirSync(join(dist, 'fonts'), {recursive: true});
 cpSync(join(site, 'images'), join(dist, 'images'), {recursive: true});
 copyFileSync(join(repo, 'clients/browser/public/icon128.png'), join(dist, 'images/icon.png'));
-for (const name of ['style.css', 'demo.js', 'terminal.js']) copyFileSync(join(site, name), join(dist, name));
+for (const name of ['style.css', 'demo.js', 'terminal.js', 'slider.js']) copyFileSync(join(site, name), join(dist, name));
 mkdirSync(join(dist, 'files'));
 copyFileSync(join(repo, 'LICENSE'), join(dist, 'files/LICENSE.txt'));
 for (const name of [...checksums.keys(), 'SHA256SUMS']) copyFileSync(join(release, name), join(dist, 'files', name));

@@ -34,7 +34,9 @@ kind: home
 </ol>
 </div></section>
 
-<section class="block demo" id="try"><div class="wrap">
+<section class="block demo" id="try"><div class="wrap wide">
+<div class="pair">
+<div class="half">
 <div class="lead"><h2>Try it in Neovim</h2>
 <p>This is a small imitation of Neovim with the NowSync plugin. Edit the script, save it and push it to a pretend instance. Nothing leaves this page.</p></div>
 <div id="demo" hidden>
@@ -45,8 +47,25 @@ kind: home
 </div>
 <noscript><img class="shot" src="images/neovim.webp" width="1828" height="1290" alt="Neovim showing the NowSync push review above a side-by-side diff of the instance text and the saved file"></noscript>
 <p class="after">The real plugin has no Lua dependencies and sets no key maps for you. <a href="docs/neovim.html">Set it up in Neovim</a> or <a href="docs/vscode.html">use VS Code</a>.</p>
+</div>
+<div class="half" id="emacs">
+<div class="lead"><h2>See it in Emacs</h2>
+<p>These are pictures of the real extension and Emacs client, with a simulated instance. Emacs support comes with the next release. Version {{version}} does not have it yet.</p></div>
+<div class="slider" role="region" aria-roledescription="carousel" aria-label="NowSync in Emacs">
+<ol class="slides" tabindex="0">
+<li><figure><img src="images/emacs-1-browser.webp" width="1800" height="1400" loading="lazy" alt="A browser with a Script Include and the NowSync popup. Send scripts to is set to Emacs, and the popup says Opened in Emacs"><figcaption><strong>1. Send it to Emacs.</strong> Pick Emacs in the popup and open the script. The choice is kept.</figcaption></figure></li>
+<li><figure><img src="images/emacs-2-open.webp" width="1800" height="1400" loading="lazy" alt="Emacs showing GreetingService.script.js. The mode line says NowSync synced"><figcaption><strong>2. It opens in Emacs.</strong> The mode line shows that the file is the same as on the instance.</figcaption></figure></li>
+<li><figure><img src="images/emacs-3-edit.webp" width="1800" height="1400" loading="lazy" alt="Emacs with two changed lines. The mode line says NowSync modified"><figcaption><strong>3. Edit and save.</strong> Saving changes only the file on your computer.</figcaption></figure></li>
+<li><figure><img src="images/emacs-4-review.webp" width="1800" height="1400" loading="lazy" alt="Emacs with the push review below the script: field, user, scope, update set, revision and a diff"><figcaption><strong>4. Review the push.</strong> See the user, scope, update set and every changed line first.</figcaption></figure></li>
+<li><figure><img src="images/emacs-5-verified.webp" width="1800" height="1400" loading="lazy" alt="Emacs after the push. The message says verified, the instance has the text as revision 8, and the update set Greeting work has captured it"><figcaption><strong>5. Know that it arrived.</strong> NowSync checks the record and the update set after the push.</figcaption></figure></li>
+</ol>
+<div class="keys" hidden><button type="button" data-step="-1">Previous</button><button type="button" data-step="1">Next</button><span role="status"></span></div>
+</div>
+<p class="after">The client is one file without other packages, and it works with Doom Emacs and evil. <a href="docs/emacs.html">Read the Emacs guide</a>.</p>
+</div>
 </div></section>
 <script type="module" src="terminal.js"></script>
+<script type="module" src="slider.js"></script>
 
 <section class="block dark"><div class="wrap split flip">
 <div>
