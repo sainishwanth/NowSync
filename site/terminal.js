@@ -28,7 +28,7 @@ function draw() {
     });
     return [...parts, '\n'];
   }));
-  output.classList.toggle('insert', demo.mode !== 'normal' || !demo.view);
+  output.classList.toggle('insert', !['normal', 'visual'].includes(demo.mode) || !demo.view);
   const said = demo.choice ? `${demo.choice.prompt} ${demo.choice.items.map((item, n) => `${n + 1}: ${item}`).join(', ')}` : demo.message;
   if (status.textContent !== said) status.textContent = said;
 }

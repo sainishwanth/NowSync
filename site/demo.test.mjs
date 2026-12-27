@@ -57,6 +57,45 @@ test('normal mode commands', () => {
   type(d, ':%s/user/person/g\n'); assert.ok(!d.buffer.lines.join('').includes('user'));
 });
 
+test('visual mode', () => {
+  const fresh = () => { const d = new Demo(80, 24); type(d, ':e!\n'); return d; };
+  let d = fresh();
+  const first = d.buffer.lines[0], second = d.buffer.lines[1], size = d.buffer.lines.length;
+  type(d, 'v');
+  assert.match(text(d), /-- VISUAL --/);
+  type(d, 'll');
+  assert.equal(d.screen().rows[0].filter(([, style]) => style.includes('visual')).map(([part]) => part).join(''), 'var');
+  type(d, 'd'); assert.equal(d.buffer.lines[0], first.slice(3)); assert.equal(d.mode, 'normal');
+  type(d, 'P'); assert.equal(d.buffer.lines[0], first);
+  type(d, 'uu'); assert.equal(d.buffer.lines[0], first);
+
+  d = fresh(); type(d, 'V');
+  assert.match(text(d), /-- VISUAL LINE --/);
+  type(d, 'jy'); assert.equal(d.buffer.row, 0);
+  type(d, 'P'); assert.deepEqual(d.buffer.lines.slice(0, 4), [first, second, first, second]);
+  type(d, 'uVjd'); assert.equal(d.buffer.lines.length, size - 2);
+  type(d, 'u2GVkd'); assert.equal(d.buffer.lines.length, size - 2, 'selects upwards');
+  type(d, 'uggVGd'); assert.deepEqual(d.buffer.lines, ['']);
+
+  d = fresh(); type(d, 'wviwcX\x1b'); assert.match(d.buffer.lines[0], /^var X = /);
+  d = fresh(); type(d, 'wciwY\x1b'); assert.match(d.buffer.lines[0], /^var Y = /);
+  d = fresh(); type(d, 'v$jd'); assert.equal(d.buffer.lines.length, size - 2);
+  d = fresh(); type(d, 'Vj>'); assert.deepEqual(d.buffer.lines.slice(0, 2), ['  ' + first, '  ' + second]);
+  type(d, 'Vj<'); assert.deepEqual(d.buffer.lines.slice(0, 2), [first, second]);
+  d = fresh(); type(d, 'veU'); assert.match(d.buffer.lines[0], /^VAR /);
+  d = fresh(); type(d, 'vlloh'); assert.equal(d.buffer.col, 0);
+  d = fresh(); type(d, 'yiwwviwp'); assert.match(d.buffer.lines[0], /^var var = /);
+  d = fresh(); type(d, 'VjJ'); assert.equal(d.buffer.lines[0], first + ' ' + second);
+  d = fresh(); type(d, 'Vj:s/GreetingService/G/g\n');
+  assert.ok(!d.buffer.lines.slice(0, 2).join('').includes('GreetingService'));
+  assert.ok(d.buffer.lines.at(-2).includes('GreetingService'), 'only the selection changes');
+  d = fresh(); type(d, 'v/welcome\n'); assert.equal(d.mode, 'visual'); assert.ok(d.buffer.row > 0);
+  type(d, '\x1b'); assert.equal(d.mode, 'normal');
+  d = fresh(); type(d, 'vv'); assert.equal(d.mode, 'normal');
+  type(d, 'vV'); assert.match(text(d), /VISUAL LINE/);
+  type(d, 'VV:'); assert.equal(d.input, "'<,'>");
+});
+
 test('quits like Neovim and works from the shell', () => {
   const d = new Demo(80, 24);
   type(d, 'x:q\n'); assert.match(d.message, /E37/);
@@ -82,7 +121,7 @@ test('explorer, completion, diff and info', () => {
 test('every screen has the exact size at any width', () => {
   for (const [cols, rows] of [[38, 22], [100, 30]]) {
     const d = new Demo(cols, rows);
-    for (const keys of ['', 'x:w\n', ':NowSyncLocal push\n', '\n', '1\n', ':NowSyncLocal explorer\n', ':q\n:NowSyncLocal history\n', ':q\n', 'ls\nnowsync help\n']) {
+    for (const keys of ['', 'vG$', '\x1bggVG', '\x1b', 'x:w\n', ':NowSyncLocal push\n', '\n', '1\n', ':NowSyncLocal explorer\n', ':q\n:NowSyncLocal history\n', ':q\n', 'ls\nnowsync help\n']) {
       type(d, keys);
       const {rows: lines, cursor} = d.screen();
       assert.equal(lines.length, rows);

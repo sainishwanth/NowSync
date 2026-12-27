@@ -84,6 +84,7 @@ figcaption {font-size:.9rem; color:var(--muted); margin-top:10px}
 .term .line {background:#2c2e33}
 .term .diffadd {background:#005523}
 .term .diffchange {background:#4f5258}
+.term .visual {background:#4f5258}
 .term .cursor {box-shadow:inset 0 0 0 1px #e0e2ea}
 .term:focus-within .cursor {background:#e0e2ea; color:#14161b}
 .term:focus-within .insert .cursor {background:none; color:inherit; box-shadow:inset 2px 0 #56e2bd}

@@ -68,6 +68,16 @@ function highlight(line) {
   return parts;
 }
 
+/** Adds a style to the columns from..to of coloured parts. */
+function mark(parts, from, to, name) {
+  let at = 0;
+  return parts.flatMap(([text, style]) => {
+    const a = clamp(from - at, 0, text.length), b = clamp(to - at, a, text.length);
+    at += text.length;
+    return [[text.slice(0, a), style], [text.slice(a, b), `${style} ${name}`.trim()], [text.slice(b), style]].filter(([piece]) => piece);
+  });
+}
+
 /** Cuts coloured parts to the columns from..from+width and fills the rest. */
 function fit(parts, width, style = '', from = 0) {
   const out = [];
@@ -97,7 +107,7 @@ export class Demo {
       this.files[path] = {path, table, name, id, revision, remote: text, base: text, disk: text, history: []};
     }
     Object.assign(this, {jobs: [], captured: [], buffers: {}, views: [], mode: 'normal', message: '', warned: false, input: '', pending: '', count: '',
-      register: [], choice: null, question: null, log: [], shell: '', typed: [], recall: 0, connected: true});
+      register: {lines: [], whole: true}, back: 'normal', choice: null, question: null, log: [], shell: '', typed: [], recall: 0, connected: true});
     this.edit(start);
     this.say('Try i to edit, Esc, :w, then :NowSyncLocal push');
   }
@@ -123,6 +133,7 @@ export class Demo {
     if (this.choice) return this.choiceKey(key);
     if (this.mode === 'command' || this.mode === 'search') return this.lineKey(key);
     if (this.mode === 'insert') return this.insertKey(key);
+    if (this.mode === 'visual') return this.visualKey(key);
     return this.normalKey(key);
   }
 
@@ -144,10 +155,14 @@ export class Demo {
     const b = this.buffer, line = () => b.lines[b.row];
     const kind = c => c === undefined || /\s/.test(c) ? 0 : /\w/.test(c) ? 1 : 2;
     for (let n = 0; n < times; n++) {
+      if (b.col !== b.seen) b.want = b.col;
+      const vertical = /^([jkG]|gg|Arrow(Down|Up))$/.test(key);
       if (key === 'h' || key === 'ArrowLeft') b.col--;
       else if (key === 'l' || key === 'ArrowRight') b.col++;
       else if (key === 'j' || key === 'ArrowDown') b.row++;
       else if (key === 'k' || key === 'ArrowUp') b.row--;
+      else if (key === 'gg') b.row = 0;
+      else if (key === 'G') b.row = b.lines.length - 1;
       else if (key === '0' || key === 'Home') b.col = 0;
       else if (key === '^') b.col = Math.max(0, line().search(/\S/));
       else if (key === '$' || key === 'End') b.col = line().length;
@@ -167,7 +182,12 @@ export class Demo {
         while (b.col > 0 && !kind(line()[b.col])) b.col--;
         while (b.col > 0 && kind(line()[b.col - 1]) === kind(line()[b.col])) b.col--;
       } else return false;
+      // Up and down return to the wanted column after a shorter line; after $ they stay at the end.
+      if (vertical) b.col = b.want; else b.want = key === '$' || key === 'End' ? Infinity : undefined;
+      b.end = b.want === Infinity;
       this.settle();
+      b.want ??= b.col;
+      b.seen = b.col;
     }
     return true;
   }
@@ -175,13 +195,14 @@ export class Demo {
     const b = this.buffer;
     if (!b) return;
     b.row = clamp(b.row, 0, b.lines.length - 1);
-    b.col = clamp(b.col, 0, Math.max(0, b.lines[b.row].length - (this.mode === 'insert' ? 0 : 1)));
+    b.col = clamp(b.col, 0, Math.max(0, b.lines[b.row].length - (this.mode === 'insert' || this.mode === 'visual' && b.end ? 0 : 1)));
   }
 
   normalKey(key) {
     if (key === ':' || key === '/') {
       this.mode = key === ':' ? 'command' : 'search';
       this.input = this.pending = this.count = '';
+      this.back = 'normal';
       return this.say('');
     }
     if (key === 'Escape') { this.pending = this.count = ''; return; }
@@ -191,11 +212,12 @@ export class Demo {
     const counted = this.count, times = clamp(Number(counted) || 1, 1, 999);
     const command = this.pending + key;
     this.pending = '';
-    if (/^[dcyg]$/.test(command)) { this.pending = command; return; }
+    if (/^([dcyg]|[dcy]i)$/.test(command)) { this.pending = command; return; }
     this.count = '';
     const insert = () => { this.mode = 'insert'; this.settle(); };
-    if (command === 'gg') { b.row = counted ? times - 1 : 0; b.col = 0; }
-    else if (command === 'G') { b.row = counted ? times - 1 : b.lines.length - 1; b.col = 0; }
+    if (command === 'v' || command === 'V') this.select(command === 'V');
+    else if (/^[dcy]iw$/.test(command)) { this.select(false); this.word(); return this.visualKey(command[0]); }
+    else if (command === 'gg' || command === 'G') { this.move(command, 1); if (counted) { b.row = times - 1; b.col = b.want; } }
     else if (command === 'i') { this.remember(); insert(); }
     else if (command === 'a') { this.remember(); this.mode = 'insert'; b.col++; }
     else if (command === 'I') { this.remember(); this.move('^', 1); insert(); }
@@ -210,37 +232,135 @@ export class Demo {
     } else if (command === 'x' || command === 'Delete') {
       this.remember();
       const line = b.lines[b.row];
+      this.register = {lines: [line.slice(b.col, b.col + times)], whole: false};
       b.lines[b.row] = line.slice(0, b.col) + line.slice(b.col + times);
     } else if (command === 'D' || command === 'C') {
       this.remember();
       b.lines[b.row] = b.lines[b.row].slice(0, b.col);
       if (command === 'C') this.mode = 'insert';
     } else if (command === 'dd' || command === 'yy' || command === 'cc') {
-      this.register = b.lines.slice(b.row, b.row + times);
+      this.register = {lines: b.lines.slice(b.row, b.row + times), whole: true};
       if (command !== 'yy') {
         this.remember();
         b.lines.splice(b.row, times, ...(command === 'cc' ? [''] : []));
         if (!b.lines.length) b.lines.push('');
-        if (command === 'cc') this.mode = 'insert'; else b.col = 0;
+        if (command === 'cc') this.mode = 'insert';
       }
     } else if (command === 'dw' || command === 'cw') {
       this.remember();
       const line = b.lines[b.row], rest = line.slice(b.col);
       const word = rest.match(command === 'cw' ? /^(\w+|[^\w\s]+|\s+)/ : /^(\w+|[^\w\s]+|)\s*/)?.[0] ?? '';
+      this.register = {lines: [word], whole: false};
       b.lines[b.row] = line.slice(0, b.col) + rest.slice(word.length);
       if (command === 'cw') this.mode = 'insert';
     } else if (command === 'p' || command === 'P') {
-      if (!this.register.length) return;
+      if (!this.register.lines.length) return;
       this.remember();
-      if (command === 'p') b.row++;
-      b.lines.splice(b.row, 0, ...this.register);
-      b.col = 0;
+      this.paste(this.register, command === 'p');
     } else if (command === 'u') this.travel('undo', 'redo');
     else if (command === 'redo') this.travel('redo', 'undo');
     else if (command === 'n') this.search(this.last);
     else if (command === 'Enter') { b.row++; b.col = 0; }
     else if (!this.move(command, times)) return;
     this.settle();
+  }
+
+  paste({lines, whole}, after) {
+    const b = this.buffer, line = b.lines[b.row];
+    if (whole) {
+      if (after) b.row++;
+      b.lines.splice(b.row, 0, ...lines);
+      b.col = 0;
+      return;
+    }
+    const at = after && line ? b.col + 1 : b.col, text = lines.join('\n');
+    b.lines.splice(b.row, 1, ...(line.slice(0, at) + text + line.slice(at)).split('\n'));
+    b.col = lines.length > 1 ? at : at + text.length - 1;
+  }
+
+  // Visual mode: the selection goes from the anchor to the cursor
+
+  select(whole) {
+    const {row, col} = this.buffer;
+    this.buffer.end = false;
+    Object.assign(this, {mode: 'visual', whole, anchor: {row, col}});
+    this.say('');
+  }
+  word() {
+    const b = this.buffer, line = b.lines[b.row], kind = c => /\s/.test(c) ? 0 : /\w/.test(c) ? 1 : 2;
+    if (!line) return;
+    while (this.anchor.col > 0 && kind(line[this.anchor.col - 1]) === kind(line[b.col])) this.anchor.col--;
+    while (b.col < line.length - 1 && kind(line[b.col + 1]) === kind(line[b.col])) b.col++;
+  }
+  selection() {
+    const b = this.buffer, ends = [{...this.anchor}, {row: b.row, col: b.col}].sort((p, q) => p.row - q.row || p.col - q.col);
+    return this.whole ? [{row: ends[0].row, col: 0}, {row: ends[1].row, col: Infinity}] : ends;
+  }
+  visualKey(key) {
+    const b = this.buffer;
+    if (key === 'Escape') { this.mode = 'normal'; this.pending = this.count = ''; return; }
+    if (/^[1-9]$/.test(key) || key === '0' && this.count) { this.count += key; return; }
+    const counted = this.count, times = clamp(Number(counted) || 1, 1, 999), command = this.pending + key;
+    this.pending = '';
+    if (command === 'g' || command === 'i') { this.pending = command; return; }
+    this.count = '';
+    const [from, to] = this.selection();
+    if (command === 'v' || command === 'V') {
+      if (this.whole === (command === 'V')) this.mode = 'normal'; else this.whole = !this.whole;
+    } else if (command === 'o') {
+      const {row, col} = b;
+      Object.assign(b, this.anchor);
+      this.anchor = {row, col};
+    } else if (command === 'iw') this.word();
+    else if (command === 'gg' || command === 'G') { this.move(command, 1); if (counted) { b.row = times - 1; b.col = b.want; } }
+    else if (command === 'n') this.search(this.last);
+    else if (command === '/') Object.assign(this, {mode: 'search', input: '', back: 'visual'});
+    else if (command === ':') Object.assign(this, {mode: 'command', input: "'<,'>", back: 'normal', range: [from.row, to.row]});
+    else if (this.operate(command, from, to)) return this.settle();
+    else this.move(command, times);
+    this.settle();
+  }
+  operate(command, from, to) {
+    if (!(command === 'Delete' || /^[dxycspP><~uUJ]$/.test(command))) return false;
+    const b = this.buffer, {whole} = this, old = this.register, column = b.end ? Infinity : b.col;
+    const picked = b.lines.slice(from.row, to.row + 1);
+    const head = whole ? '' : picked[0].slice(0, from.col), tail = whole ? '' : picked.at(-1).slice(to.col + 1);
+    const text = picked.join('\n').slice(head.length, tail ? -tail.length : undefined);
+    this.mode = 'normal';
+    Object.assign(b, {row: from.row, col: from.col});
+    if (command !== 'y') this.remember();
+    const replace = lines => b.lines.splice(from.row, picked.length, ...lines);
+    if (command === '>' || command === '<') replace(picked.map(line => command === '<' ? line.replace(/^ {1,2}/, '') : line && '  ' + line));
+    else if (command === 'J') {
+      const lines = picked.length > 1 ? picked : b.lines.slice(from.row, from.row + 2);
+      b.lines.splice(from.row, lines.length, lines.reduce((all, line) => {
+        b.col = all.length;
+        return all + (line.trim() ? ' ' : '') + line.trimStart();
+      }));
+    }
+    else if (/^[~uU]$/.test(command)) {
+      const up = text.toUpperCase(), low = text.toLowerCase();
+      const next = command === 'U' ? up : command === 'u' ? low : [...text].map(c => c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase()).join('');
+      replace((head + next + tail).split('\n'));
+    } else {
+      // A selection past the last character, or on an empty line, includes the line break.
+      const ends = !whole && to.col >= picked.at(-1).length && to.row < b.lines.length - 1;
+      if (command !== 'P') this.register = {lines: (text + (ends ? '\n' : '')).split('\n'), whole};
+      if (command === 'y') return true;
+      const cut = () => {
+        if (ends) picked.push(b.lines[to.row + 1]);
+        replace([head + (ends ? picked.at(-1) : tail)]);
+      };
+      if (command === 'c' || command === 's') { if (whole) replace(['']); else cut(); this.mode = 'insert'; }
+      else if (/p/i.test(command) && old.lines.length) {
+        if (whole) replace(old.lines);
+        else if (old.whole) { replace([head, ...old.lines, ...ends ? [] : [tail]]); Object.assign(b, {row: from.row + 1, col: 0}); }
+        else { cut(); this.paste(old, false); }
+      } else if (whole) { replace([]); b.col = column; }
+      else cut();
+      if (!b.lines.length) b.lines.push('');
+    }
+    return true;
   }
 
   insertKey(key) {
@@ -289,12 +409,12 @@ export class Demo {
   // The command line
 
   lineKey(key) {
-    if (key === 'Escape' || key === 'Backspace' && !this.input) this.mode = 'normal';
+    if (key === 'Escape' || key === 'Backspace' && !this.input) this.mode = this.back;
     else if (key === 'Backspace') this.input = this.input.slice(0, -1);
     else if (key === 'Tab') this.complete();
     else if (key === 'Enter') {
       const {input, mode} = this;
-      this.mode = 'normal';
+      this.mode = this.back;
       if (mode === 'search') this.search(input); else this.command(input);
     } else if (key.length === 1) this.input += key;
   }
@@ -322,11 +442,13 @@ export class Demo {
   }
 
   command(input) {
-    const text = input.trim().replace(/^:+/, '');
+    const ranged = input.startsWith("'<,'>") && this.range;
+    const text = input.trim().replace(/^:+/, '').replace(ranged ? /^'<,'>/ : /^$/, '').trim();
     this.say(':' + text);
     if (!text) return this.say('');
     const change = text.match(/^(%?)s\/((?:[^/\\]|\\.)+)\/((?:[^/\\]|\\.)*)(?:\/(g?))?$/);
-    if (change && this.buffer) return this.substitute(change);
+    if (change && this.buffer) return this.substitute(change, ranged);
+    if (ranged) return this.say('E481: No range allowed', true);
     if (/^\d+$/.test(text) && this.buffer) { this.buffer.row = text - 1; this.buffer.col = 0; return this.settle(); }
     const [name, ...words] = text.split(/\s+/);
     if (/^(w|wa|write|update)!?$/.test(name)) return this.write();
@@ -342,13 +464,16 @@ export class Demo {
     if (name === 'NowSyncLocal') return this.sync(words[0] ?? '', words.slice(1).join(' '));
     this.say('E492: Not an editor command: ' + text, true);
   }
-  substitute([, all, from, to, many]) {
-    const b = this.buffer;
+  substitute([, all, from, to, many], range) {
+    const b = this.buffer, [first, last] = range || [b.row, b.row];
+    if (range) Object.assign(b, {row: first, col: 0});
     let pattern;
     try { pattern = new RegExp(from, many ? 'g' : ''); } catch { return this.say('E486: Pattern not found: ' + from, true); }
-    const lines = b.lines.map((line, row) => all || row === b.row ? line.replace(pattern, () => to) : line);
+    const lines = b.lines.map((line, row) => all || row >= first && row <= last ? line.replace(pattern, () => to) : line);
     if (lines.join('\n') === b.lines.join('\n')) return this.say('E486: Pattern not found: ' + from, true);
     this.remember();
+    b.row = lines.findLastIndex((line, row) => line !== b.lines[row]);
+    b.col = 0;
     b.lines = lines;
     this.settle();
   }
@@ -587,7 +712,7 @@ export class Demo {
       const {prompt, items} = this.choice;
       bottom = [prompt, ...items.map((item, n) => `${n + 1}: ${item}`), 'Type number and <Enter> (q or empty cancels): ' + this.input].flatMap(line => wrap(line, cols));
     } else if (this.mode === 'command' || this.mode === 'search') bottom = wrap((this.mode === 'command' ? ':' : '/') + this.input, cols);
-    else bottom = this.mode === 'insert' ? ['-- INSERT --'] : wrap(this.message, cols);
+    else bottom = this.mode === 'insert' ? ['-- INSERT --'] : this.mode === 'visual' ? [this.whole ? '-- VISUAL LINE --' : '-- VISUAL --'] : wrap(this.message, cols);
     bottom = bottom.slice(-Math.floor(rows / 2));
     const room = rows - bottom.length;
     const body = this.buffer ? this.fileRows(room) : this.view.kind === 'review' ? this.reviewRows(room) : this.pageRows(room);
@@ -605,9 +730,14 @@ export class Demo {
     const b = this.buffer, height = room - 1, width = this.cols - 4;
     b.top = clamp(b.top, Math.max(0, b.row - height + 1), b.row);
     const from = Math.max(0, b.col - width + 1), rows = [];
+    const [first, last] = this.mode === 'visual' ? this.selection() : [];
+    const code = (line, row) => {
+      if (!first || row < first.row || row > last.row) return highlight(line);
+      return mark([...highlight(line), [' ', '']], row === first.row ? first.col : 0, row === last.row ? last.col + 1 : Infinity, 'visual');
+    };
     for (let n = 0; n < height; n++) {
       const line = b.lines[b.top + n];
-      rows.push(line === undefined ? fit([['~', 'dim']], this.cols) : [[String(b.top + n + 1).padStart(3) + ' ', b.top + n === b.row ? 'number' : 'dim'], ...fit(highlight(line), width, '', from)]);
+      rows.push(line === undefined ? fit([['~', 'dim']], this.cols) : [[String(b.top + n + 1).padStart(3) + ' ', b.top + n === b.row ? 'number' : 'dim'], ...fit(code(line, b.top + n), width, '', from)]);
     }
     const file = this.files[b.path];
     rows.push(this.bar(b.path + (this.modified(b.path) ? ' [+]' : ''), `NowSync ${this.state(file)}  ${b.row + 1},${b.col + 1}`));
@@ -658,7 +788,8 @@ export class Demo {
 const help = `This is a small imitation of Neovim. Nothing leaves this page.
 
 Move      h j k l  w b e  0 ^ $  gg G  /text n
-Edit      i a I A o O  x D C  dd cc yy p  dw cw  u Ctrl-r
+Edit      i a I A o O  x D C  dd cc yy p  dw cw ciw  u Ctrl-r
+Select    v V  then d y c p > < ~ u U J  or :s/old/new/g
 Save      :w     Quit  :q  :q!  :wq     Replace  :%s/old/new/g
 
 :NowSyncLocal push       Review the saved text and push it
