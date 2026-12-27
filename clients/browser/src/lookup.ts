@@ -4,7 +4,7 @@ import {Refusal,isRecordId,supported} from './contract.js';
 import {result,signedIn,table as path,type Fetch,type Row} from './provider.js';
 
 export type Match = {table:string; id:string; name?:string; scope?:string};
-export type Field = {name:string; value:string; display?:string};
+export type Field = {name:string; value:string; display?:string; refTable?:string};
 const labels:Record<string,string> = {sys_script_include:'Script Include', sys_script:'Business rule', sys_script_client:'Client script',
   sp_widget:'Widget', sys_ui_script:'UI script'};
 export const kinds:Record<string,string> = Object.fromEntries(supported.map(s => [s.table, labels[s.table] ?? s.table]));
@@ -50,17 +50,30 @@ export async function find(fetch:Fetch, typed:string): Promise<{matches:Match[];
   });
 }
 
+function referenceTable(link:unknown, origin:string, value:string): string|undefined {
+  if (typeof link !== 'string' || !isRecordId(value)) return;
+  try {
+    const u = new URL(link);
+    if (u.origin !== origin) return;
+    const m = /^\/api\/now\/table\/([a-z][a-z0-9_]{0,79})\/([a-f0-9]{32})$/.exec(u.pathname);
+    return m && m[2] === value ? m[1] : undefined;
+  } catch { return; }
+}
+
 // values reads every field that the account may see of one saved record.
-export async function values(fetch:Fetch, table:string, id:string): Promise<Field[]> {
+// Passing origin requests reference links so the caller can link to referenced records safely.
+export async function values(fetch:Fetch, table:string, id:string, origin?:string): Promise<Field[]> {
   return asOneUser(fetch, async () => {
-    const got = await result(fetch, `/api/now/table/${table}/${id}?sysparm_display_value=all&sysparm_exclude_reference_link=true`);
+    const exclude = origin ? 'false' : 'true';
+    const got = await result(fetch, `/api/now/table/${table}/${id}?sysparm_display_value=all&sysparm_exclude_reference_link=${exclude}`);
     if ('access' in got) throw new Refusal('field_unavailable');
-    const row = got.value as Record<string,{value?:unknown; display_value?:unknown}|null>|null|undefined;
+    const row = got.value as Record<string,{value?:unknown; display_value?:unknown; link?:unknown}|null>|null|undefined;
     if (row === null || typeof row !== 'object' || Array.isArray(row)) throw new Refusal('invalid_reply');
     const fields = Object.entries(row).map(([name,field]):Field => {
       const value = field?.value, display = field?.display_value;
       if (typeof value !== 'string' || name === 'sys_id' && value !== id) throw new Refusal('invalid_reply');
-      return {name, value, ...(typeof display === 'string' && display !== value && {display})};
+      const refTable = origin ? referenceTable(field?.link, origin, value) : undefined;
+      return {name, value, ...(typeof display === 'string' && display !== value && {display}), ...(refTable && {refTable})};
     });
     return fields.sort((a,b) => a.name < b.name ? -1 : 1);
   });

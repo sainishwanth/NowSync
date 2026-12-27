@@ -8,6 +8,7 @@
 <div class="bar"><b id="instance"></b><button id="connect">Connect</button></div>
 <div id="context"></div>
 <label id="target" hidden>Send scripts to <select id="editor"><option value="">Default editor</option><option value="neovim">Neovim</option><option value="vscode">VS Code</option><option value="emacs">Emacs</option><option value="none">File only</option></select></label>
+<div class="bar"><label id="dblclick-wrap" hidden><input id="dblclick" type="checkbox" checked> Double-click form to show fields</label><button id="show-fields-btn" hidden>Show fields</button></div>
 <div id="draft"></div>
 <div id="actions" class="bar" hidden>
 <label id="fields" hidden>Field <select id="field"></select></label>
@@ -15,6 +16,17 @@
 <div id="feedback" role="status" aria-live="polite"></div>
 <div id="install" hidden>Run this command in a terminal, then refresh. Replace chrome with chromium, brave or edge if needed.
 <code id="command"></code><button id="copy">Copy command</button></div>
+</section>
+<section id="switcher" hidden aria-labelledby="switcher-title">
+<div class="bar"><small id="switcher-title">Update set</small><button id="set-reload-list">↻ Sets</button></div>
+<div id="set-current"></div>
+<div id="set-warning" class="warn" hidden>Default: changes here are hard to move, and NowSync will not push.</div>
+<div class="bar"><label for="set-filter">Find set</label><input id="set-filter" autocomplete="off" spellcheck="false" placeholder="Name or scope"></div>
+<div id="set-note" class="note"></div>
+<div id="set-status" role="status" aria-live="polite"></div>
+<div id="set-actions" class="list" hidden></div>
+<div id="set-quick"></div>
+<ul id="set-list" aria-label="In-progress update sets"></ul>
 </section>
 <section id="finder" hidden aria-labelledby="find-title">
 <form id="find" class="bar"><label id="find-title" for="text">Find a script</label><input id="text" autocomplete="off" spellcheck="false" placeholder="Part of its name"><button id="search">Find</button></form>

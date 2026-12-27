@@ -39,6 +39,10 @@ Show field names and values sends a request only when you click it. It is one GE
 
 The results and values stay in the popup. They are not sent to the background worker or the local program, and not written to storage or a log. They are gone when you refresh or close the popup. Values are also cleared within about a second when the page shows another record or loads again. A value you copy is on the clipboard.
 
+On a connected instance, **Fields on the form** registers a content script for connected origins only and removes it on Disconnect. When you double-click a classic form, press Alt+Shift+F, or click **Show fields**, it makes one GET of the open record with `sysparm_display_value=all` and `sysparm_exclude_reference_link=false` (so same-origin reference links can name the target table). The worker passes the reply through memory to that frame and keeps nothing. Values never go to the local program, storage, logs, or error text.
+
+On a connected instance, the **Update set switcher** reads `/api/now/ui/concoursepicker/current` and in-progress rows of `sys_update_set`. When you click to switch, it re-reads the target set, sends at most one `PUT /api/now/ui/concoursepicker/application` (when changing scope) and one `PUT /api/now/ui/concoursepicker/updateset`, and then reads `concoursepicker/current` to verify.
+
 Example origin used in this document: `https://acmedev.service-now.com`.
 
 ## Where it is stored
@@ -68,7 +72,7 @@ The queue holds:
 
 Settings (`config.json`) hold the editor command, the workspace path, and whether push is enabled for an origin such as `https://acmedev.service-now.com`. They do not hold field text. The file can also contain a `defaultSet` flag; it no longer permits a push to a default set. `nowsync push enable` writes only the enabled flag.
 
-The extension stores, in Chrome's local extension storage, the list of origins you clicked Connect for and the editor you chose in the popup. In session storage, for the current browser session, it stores the origin you are about to grant, and for each connected origin the tab id, the record sys_id, and the last open result (file path, revisions, and status). It does not store field text there. Session storage ends when the browser session ends.
+The extension stores, in Chrome's local extension storage, the list of origins you clicked Connect for, the editor you chose in the popup (`editor`), whether double-click to show form fields is on (`doubleClickFields`), and per connected origin your pinned update sets and last 5 switched update sets (`updateSets`, storing only `sys_id`, `name`, and `scope`). In session storage, for the current browser session, it stores the origin you are about to grant, and for each connected origin the tab id, the record sys_id, and the last open result (file path, revisions, and status). It does not store field text there. Session storage ends when the browser session ends.
 
 Native-messaging registration stores the path of the `nowsync` program and the extension id (`com.nowsync.host`). It does not store field text. `nowsync doctor --trace FILE` writes a new local file of counts only: versions, and how many jobs and problems of each kind. It does not write paths, origins, names, tokens, or script text, and it does not upload the file. It will not replace a file that already exists.
 
@@ -116,7 +120,8 @@ The only network requests in the program are made by a page you have open, to th
 
 Those requests are:
 
-- GET `/api/now/table/...` for the reads listed above, with `sysparm_exclude_reference_link=true`, and `sysparm_display_value=false`, or `all` for Show field names and values.
+- GET `/api/now/table/...` for the reads listed above, with `sysparm_exclude_reference_link=true` (or `false` for Fields on the form), and `sysparm_display_value=false`, or `all` for Show field names and values and Fields on the form.
+- GET `/api/now/ui/concoursepicker/current`, and on an update set switch at most one PUT `/api/now/ui/concoursepicker/application` and one PUT `/api/now/ui/concoursepicker/updateset`.
 - GET `/api/now/stats/sys_metadata` and GET `/api/now/stats/sys_update_xml` for a pull or a report.
 - One PATCH `/api/now/table/{table}/{sys_id}` when you push, after you review it. The body is that one field and nothing else. It is not sent again, including if the page closes after the request. If that answer is lost, or the service stops during the send, the outcome is unknown until checked. For 120 seconds after the send, an unchanged record does not prove that the update failed. The field is still not sent again. Push stays off until you run `nowsync push enable` for a host of the form `https://name.service-now.com`. An instance treated as production is not pushed.
 

@@ -5,6 +5,7 @@ import {find,values,kinds,type Field} from './lookup.js';
 import type {Look} from './page.js';
 import {currentDocument,inPage} from './provider.js';
 import {probe} from './probe.js';
+import {currentPicker,listUpdateSets,PickerError,pruneSaved,recordRecent,togglePin,type PickerCurrent,type SavedSets,type SwitchResult,type UpdateSetItem} from './updatesets.js';
 
 const el = (id:string) => document.getElementById(id)!;
 const refresh = el('refresh') as HTMLButtonElement;
@@ -101,7 +102,7 @@ const advice:Record<string,string> = {
   invalid_reply:'Unexpected response. Nothing from it is shown.'
 };
 type Outcome = {result?:FieldOpenResult,problem?:string,host?:string,access?:string};
-type State = Outcome & {origin?:string,editor?:string,connected:boolean,look:Look,instance?:Instance,last?:Outcome};
+type State = Outcome & {origin?:string,editor?:string,doubleClick?:boolean,connected:boolean,look:Look,instance?:Instance,last?:Outcome};
 const editorName = (name?:string)=>name === 'neovim' ? 'Neovim' : name === 'vscode' ? 'VS Code' : name === 'emacs' ? 'Emacs' : 'the editor';
 function explain({result:r,problem,host,access}:Outcome) {
   el('install').hidden = host !== 'missing';
@@ -137,6 +138,8 @@ function offer(table = '') {
   offered = table;
 }
 const editor = el('editor') as HTMLSelectElement;
+const dblclick = el('dblclick') as HTMLInputElement;
+const showFieldsBtn = el('show-fields-btn') as HTMLButtonElement;
 function label() {
   open.textContent = editor.value === 'none' ? 'Save file only' : 'Open in '+(editor.value ? editorName(editor.value) : 'editor');
 }
@@ -146,12 +149,17 @@ editor.onchange = async ()=>{
   try { await send({do:'editor',editor:editor.value}); }
   catch { feedback.textContent = 'Could not save this choice. Reload the extension and try again.'; }
 };
+dblclick.onchange = async ()=>{
+  try { await send({do:'double-click',enabled:dblclick.checked}); }
+  catch { feedback.textContent = 'Could not save this choice. Reload the extension and try again.'; }
+};
 async function connection() {
   const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
   const tabId = tab?.id;
   const state:State = await send({do:'state',tabId,url:tab?.url});
   const {origin,connected,instance} = state;
   el('connection').hidden = !origin;
+  el('switcher').hidden = !origin || !connected;
   if (!origin) return;
   const {record,unsaved} = state.look;
   el('instance').textContent = origin;
@@ -160,11 +168,19 @@ async function connection() {
     'Update set '+(instance.updateSet?.name ?? 'unknown'),instance.production && 'Treat as production'].filter(Boolean).join(' · ') : '';
   el('draft').textContent = unsaved ? 'Unsaved changes stay here. NowSync opens the saved version.' : '';
   el('target').hidden = !connected;
+  el('dblclick-wrap').hidden = !connected;
+  dblclick.checked = state.doubleClick !== false;
+  showFieldsBtn.hidden = !connected;
+  showFieldsBtn.onclick = async ()=>{
+    if (tabId == null) return;
+    await send({do:'toggle-fields',origin,tabId,via:'popup'}).catch(()=>{});
+  };
   editor.value = state.editor ?? '';
   label();
   el('actions').hidden = !connected || !record;
   offer(record?.table);
   feedback.textContent = explain(state.problem || state.host && state.host !== 'ready' ? state : state.last ?? state);
+  if (connected && tabId != null) void setupSwitcher(tabId, origin, instance, unsaved);
   connect.onclick = async ()=>{
     connect.disabled = true;
     try {
@@ -189,6 +205,225 @@ async function connection() {
     } catch { feedback.textContent = 'Refresh NowSync and try again.'; }
     finally { open.disabled = false; open.focus(); }
   };
+}
+
+let switcherTurn = 0;
+async function loadSavedSets(origin:string): Promise<SavedSets> {
+  if (!chrome.storage?.local) return {pinned:[], recent:[]};
+  const all = (await chrome.storage.local.get('updateSets')).updateSets as Record<string,SavedSets>|undefined;
+  const entry = all?.[origin];
+  return {
+    pinned: Array.isArray(entry?.pinned) ? entry.pinned : [],
+    recent: Array.isArray(entry?.recent) ? entry.recent : []
+  };
+}
+async function storeSavedSets(origin:string, saved:SavedSets) {
+  if (!chrome.storage?.local) return;
+  const all = ((await chrome.storage.local.get('updateSets')).updateSets as Record<string,SavedSets>|undefined) ?? {};
+  await chrome.storage.local.set({updateSets:{...all, [origin]:saved}});
+}
+
+async function setupSwitcher(tabId:number, origin:string, instance?:Instance, initialUnsaved = false) {
+  if (typeof document.createElement !== 'function') return;
+  const mine = ++switcherTurn;
+  const currentEl = el('set-current'), warningEl = el('set-warning'), filterEl = el('set-filter') as HTMLInputElement;
+  const noteEl = el('set-note'), statusEl = el('set-status'), actionsEl = el('set-actions');
+  const quickEl = el('set-quick'), listEl = el('set-list'), reloadListBtn = el('set-reload-list') as HTMLButtonElement;
+
+  let current:PickerCurrent|undefined;
+  let allSets:UpdateSetItem[] = [];
+  let hasMore = false;
+  let busy = false;
+  let saved:SavedSets = await loadSavedSets(origin);
+  if (mine !== switcherTurn) return;
+
+  const deniedText = 'Access denied. ServiceNow only lets administrators use the update set picker by default.';
+
+  function updateHeader() {
+    if (current) {
+      currentEl.textContent = `${current.setName} · ${current.scopeName}`;
+      const match = allSets.find(s => s.id === current!.setId);
+      const isDef = match ? match.isDefault : instance?.updateSet?.id === current.setId && instance?.updateSet?.isDefault === true;
+      warningEl.hidden = !isDef;
+    } else if (instance?.updateSet || instance?.scope) {
+      currentEl.textContent = `${instance.updateSet?.name ?? 'Unknown set'} · ${instance.scope?.name ?? 'Unknown scope'}`;
+      warningEl.hidden = instance.updateSet?.isDefault !== true;
+    } else {
+      currentEl.textContent = '';
+      warningEl.hidden = true;
+    }
+  }
+
+  function setBusy(v:boolean) {
+    busy = v;
+    reloadListBtn.disabled = v;
+    renderAll();
+  }
+
+  async function doSwitch(target:{id:string; name:string; scopeId:string; scopeName:string}) {
+    if (busy) return;
+    setBusy(true);
+    statusEl.textContent = 'Switching…';
+    actionsEl.hidden = true;
+    actionsEl.replaceChildren();
+    try {
+      const res:SwitchResult = await send({do:'switch-set', origin, target});
+      if (mine !== switcherTurn) return;
+      if (res.current) current = res.current;
+      updateHeader();
+
+      if (res.ok && res.current) {
+        statusEl.textContent = `Now in ${res.current.setName}, ${res.current.scopeName}. Forms that are already open can keep the old scope until they are reloaded.`;
+        saved = recordRecent(saved, {sys_id:target.id, name:target.name, scope:target.scopeName});
+        await storeSavedSets(origin, saved);
+        if (res.previous) {
+          const prev = res.previous;
+          const prevItem = allSets.find(s => s.id === prev.setId);
+          const undoName = prevItem?.name ?? prev.setName.replace(/\s*\[[^\]]*\]$/, '');
+          actionsEl.append(action('Undo', () => doSwitch({id:prev.setId, name:undoName, scopeId:prev.scopeId, scopeName:prev.scopeName})));
+        }
+        await appendReloadButton();
+        actionsEl.hidden = false;
+      } else if (res.reason === 'missing') {
+        statusEl.textContent = 'Could not switch: this update set no longer exists.';
+      } else if (res.reason === 'not_in_progress') {
+        statusEl.textContent = 'Could not switch: this update set is no longer in progress.';
+      } else if (res.reason === 'scope_mismatch') {
+        statusEl.textContent = 'Could not switch: this update set belongs to another scope.';
+      } else if (res.problem === 'access_denied') {
+        statusEl.textContent = deniedText;
+      } else if (res.problem === 'not_signed_in') {
+        statusEl.textContent = advice.not_signed_in;
+      } else if (res.problem === 'switch_in_progress') {
+        statusEl.textContent = 'A switch is already running.';
+      } else if (res.scopeChanged && res.current && res.previous) {
+        statusEl.textContent = `Scope changed to ${res.current.scopeName}, but update set is now ${res.current.setName}. Forms that are already open can keep the old scope until they are reloaded.`;
+        const prev = res.previous;
+        const prevItem = allSets.find(s => s.id === prev.setId);
+        const backName = prevItem?.name ?? prev.setName.replace(/\s*\[[^\]]*\]$/, '');
+        actionsEl.append(action('Go back', () => doSwitch({id:prev.setId, name:backName, scopeId:prev.scopeId, scopeName:prev.scopeName})));
+        await appendReloadButton();
+        actionsEl.hidden = false;
+      } else if (res.current) {
+        statusEl.textContent = `Could not switch. Current: ${res.current.setName}, ${res.current.scopeName}.`;
+      } else {
+        statusEl.textContent = advice[res.problem ?? ''] ?? 'Could not switch update set.';
+      }
+      await loadList(filterEl.value);
+    } catch {
+      if (mine === switcherTurn) statusEl.textContent = 'Could not switch update set.';
+    } finally {
+      if (mine === switcherTurn) setBusy(false);
+    }
+  }
+
+  async function appendReloadButton() {
+    const page = await inspect(tabId, origin).catch(() => ({servicenow:false, unsaved:initialUnsaved}));
+    if (page.unsaved) {
+      actionsEl.append(make('span', 'warn', 'This form has unsaved changes. Reloading will discard them.'));
+    }
+    actionsEl.append(action('Reload active tab', async () => {
+      await chrome.tabs.reload(tabId);
+      statusEl.textContent = 'Active tab reloaded.';
+    }));
+  }
+
+  function makeSetRow(item:UpdateSetItem) {
+    const isCurrent = current?.setId === item.id;
+    const otherScope = Boolean(current && item.scopeId !== current.scopeId);
+    const isPinned = saved.pinned.some(p => p.sys_id === item.id);
+    const pinBtn = action(isPinned ? '★' : '☆', async () => {
+      saved = togglePin(saved, {sys_id:item.id, name:item.name, scope:item.scopeName});
+      await storeSavedSets(origin, saved);
+      renderAll();
+    }, (isPinned ? 'Unpin ' : 'Pin ') + item.name);
+    pinBtn.className = 'pin';
+    const switchLabel = isCurrent ? 'Current' : otherScope ? `Switch to ${item.scopeName} and this set` : 'Switch';
+    const switchBtn = action(switchLabel, () => doSwitch({id:item.id, name:item.name, scopeId:item.scopeId, scopeName:item.scopeName}));
+    switchBtn.disabled = busy || isCurrent;
+    const meta = [
+      item.scopeName,
+      item.isDefault ? 'Default' : '',
+      item.parentName ? `Parent: ${item.parentName}` : '',
+      item.updatedOn ?? ''
+    ].filter(Boolean).join(' · ');
+    return make('li', '',
+      make('div', 'bar', make('b', '', ...shown(item.name)), pinBtn),
+      make('span', 'set-meta', meta),
+      make('div', 'list', switchBtn)
+    );
+  }
+
+  function renderAll() {
+    const q = filterEl.value.trim().toLowerCase();
+    const filtered = !q || hasMore ? allSets : allSets.filter(s =>
+      s.name.toLowerCase().includes(q) || s.scopeName.toLowerCase().includes(q) || (s.scope ?? '').toLowerCase().includes(q)
+    );
+    // Quick pinned & recent lists (only items that exist in loaded sets)
+    const byId = new Map(allSets.map(s => [s.id, s]));
+    const quickNodes:Node[] = [];
+    const pinItems = saved.pinned.map(p => byId.get(p.sys_id)).filter((x):x is UpdateSetItem => Boolean(x));
+    if (pinItems.length && !q) {
+      quickNodes.push(make('div', 'note', 'Pinned'), make('ul', '', ...pinItems.map(makeSetRow)));
+    }
+    const recItems = saved.recent.map(r => byId.get(r.sys_id)).filter((x):x is UpdateSetItem => x != null && !pinItems.some(p => p.id === x.id));
+    if (recItems.length && !q) {
+      quickNodes.push(make('div', 'note', 'Recent'), make('ul', '', ...recItems.map(makeSetRow)));
+    }
+    quickEl.replaceChildren(...quickNodes);
+    listEl.replaceChildren(...filtered.map(makeSetRow));
+  }
+
+  async function loadList(search?:string) {
+    noteEl.textContent = 'Loading update sets…';
+    try {
+      const [cur, listed] = await inPage(tabId, origin, async fetch => {
+        const c = await currentPicker(fetch);
+        const l = await listUpdateSets(fetch, c.scopeId, search);
+        return [c, l] as const;
+      });
+      if (mine !== switcherTurn) return;
+      current = cur;
+      allSets = listed.sets;
+      hasMore = listed.more;
+      // Drop pinned/recent sets that are no longer in progress when we have the full list.
+      if (!hasMore && (!search || !search.trim())) {
+        const liveIds = new Set(allSets.map(s => s.id));
+        const pruned = pruneSaved(saved, liveIds);
+        if (JSON.stringify(pruned) !== JSON.stringify(saved)) {
+          saved = pruned;
+          await storeSavedSets(origin, saved);
+        }
+      }
+      updateHeader();
+      noteEl.textContent = hasMore
+        ? 'Showing the first 200 sets. More exist — type to search on the instance.'
+        : `${allSets.length} in-progress ${allSets.length === 1 ? 'set' : 'sets'}.`;
+      renderAll();
+    } catch (e) {
+      if (mine !== switcherTurn) return;
+      updateHeader();
+      const outcome = e instanceof PickerError ? e.outcome : outcomeOf(e);
+      noteEl.textContent = outcome === 'access_denied' ? deniedText
+        : outcome === 'invalid_params' ? 'Type letters, digits, spaces or _ . -'
+        : advice[outcome] ?? 'Could not read update sets.';
+      listEl.replaceChildren();
+      quickEl.replaceChildren();
+    }
+  }
+
+  let searchTimer:ReturnType<typeof setTimeout>|undefined;
+  filterEl.oninput = () => {
+    clearTimeout(searchTimer);
+    if (hasMore) {
+      searchTimer = setTimeout(() => void loadList(filterEl.value), 250);
+    } else {
+      renderAll();
+    }
+  };
+  reloadListBtn.onclick = () => void loadList(filterEl.value);
+  updateHeader();
+  await loadList();
 }
 const moved = 'The page changed. Refresh NowSync.';
 function make(tag:string, className:string, ...content:(string|Node)[]) {

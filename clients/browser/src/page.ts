@@ -95,6 +95,49 @@ export async function send(origin:string, path:string, body:string, limit:number
   }
 }
 
+// put performs one PUT. The caller must not try it again: a lost reply can mean that the instance saved it.
+export async function put(origin:string, path:string, body:string, limit:number, ms:number): Promise<Reply> {
+  if (window.location.origin !== origin) return {kind:'gone'};
+  let token = (window as Page).g_ck;
+  for (let i = 0; !token && i < window.frames.length; i++) {
+    try { token = (window.frames[i] as Page).g_ck; } catch { /* a frame of another origin */ }
+  }
+  const roots:(Document|ShadowRoot)[] = token ? [] : [window.document];
+  for (const root of roots) {
+    for (const frame of root.querySelectorAll<HTMLIFrameElement>('iframe#gsft_main,iframe[name="gsft_main"]')) {
+      try { token ||= (frame.contentWindow as Page|null)?.g_ck; } catch { /* a frame of another origin */ }
+    }
+    for (const element of root.querySelectorAll('*')) {
+      if (element.shadowRoot) roots.push(element.shadowRoot);
+    }
+  }
+  const headers:Record<string,string> = {Accept:'application/json', 'Content-Type':'application/json'};
+  if (typeof token === 'string' && token) headers['X-UserToken'] = token;
+  try {
+    const response = await window.fetch(origin + path, {
+      method:'PUT', headers, body, mode:'same-origin', credentials:'same-origin', redirect:'manual',
+      cache:'no-store', referrerPolicy:'no-referrer', signal:AbortSignal.timeout(ms)
+    });
+    if (response.type === 'opaqueredirect') return {kind:'redirect'};
+    const decoder = new TextDecoder('utf-8',{fatal:true});
+    const reader = response.body?.getReader();
+    let text = '', size = 0;
+    while (reader) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > limit) {
+        void reader.cancel();
+        return {kind:'large'};
+      }
+      text += decoder.decode(value,{stream:true});
+    }
+    return {kind:'reply', status:response.status, type:response.headers.get('content-type') ?? '', body:text + decoder.decode()};
+  } catch (e) {
+    return {kind:e instanceof Error && e.name === 'TimeoutError' ? 'timeout' : 'network'};
+  }
+}
+
 // look makes no request. It says whether this is a ServiceNow page and which saved record it shows.
 export function look(origin:string, tables:string[]): Look {
   const found:Look = {servicenow:false, unsaved:false};

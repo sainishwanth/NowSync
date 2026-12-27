@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Classic forms on a connected instance now show technical column names beside labels and a right-hand fields panel on double-click, Alt+Shift+F, or **Show fields** in the popup. It shows stored values, display values, unsaved form changes, same-origin reference links, and safe encoded query copies inside closed shadow roots, without reading `sys_dictionary`. A switch in the popup turns double-click off.
+- The popup now has an update set switcher for connected instances. It shows the current scope and set, warns on default sets, lists in-progress sets across readable scopes with search, pins and last 5 recent sets, switches across scopes in order (application then set), verifies what is current afterwards, and offers **Undo**, **Go back**, and **Reload active tab**.
+
 ## 0.2.1
 
 - NowSync works in Emacs 28.1 or newer: open, refresh, compare, push after a review, conflicts, history, queue, update set report, scope pull and a list of the workspace. The release has an Emacs package, and the Arch Linux package installs it.

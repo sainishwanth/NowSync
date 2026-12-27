@@ -43,12 +43,19 @@ i {color:#ffd08a}
 .note,.kind {color:#a8bbce;font-size:12px}
 #open {background:#56e2bd;color:#082129;font-weight:bold}
 #draft {font-weight:bold}
+.warn {margin:8px 0;padding:8px 10px;border:1px solid #ffd08a;border-radius:6px;background:#2a1f0d;color:#ffd08a;font-weight:bold;font-size:12px}
+#switcher {border-bottom:1px solid #768da6;padding-bottom:12px}
+#set-current {margin:6px 0;font-weight:bold}
+#set-status {margin:6px 0;color:#ffd08a;font-size:12px}
+.set-meta {display:block;color:#a8bbce;font-size:11px}
+.pin {padding:2px 6px!important;font-size:12px}
 @media (prefers-color-scheme:light) {
  body {background:white;color:#142338;color-scheme:light}
  header,p,pre,button {background:#edf3f8;color:#142338}
- header span,footer,dt,label,dd,.note,.kind {color:#374e67}
+ header span,footer,dt,label,dd,.note,.kind,.set-meta {color:#374e67}
  button:hover {background:#d0e3f7}
- output,i {color:#893c00}
+ output,i,#set-status {color:#893c00}
+ .warn {background:#fff4e0;color:#7a3800;border-color:#d48a00}
  output.ok,small {color:#00624e}
  :focus-visible {outline-color:#0056bc}
 }
