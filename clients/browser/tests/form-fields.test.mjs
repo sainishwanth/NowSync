@@ -148,6 +148,14 @@ test('background form-fields returns unsaved without API request on new record',
   assert.equal(instance.calls.length,0,'no API request for unsaved record');
 });
 
+test('a new form without any sys_id in its URL is unsaved too',async()=>{
+  const {instance,fields}=await connected();
+  const tab=chrome.tab('/incident.do',{labels:['label.incident.short_description'],unique:ids.other,
+    g_form:{getTableName:()=>'incident',getUniqueValue:()=>ids.other,isNewRecord:()=>true}});
+  assert.deepEqual(await fields(chrome.sender(tab)),{unsaved:true});
+  assert.deepEqual(instance.calls,[]);
+});
+
 test('show-fields command sends toggle-fields with via=keyboard only on connected origins',async()=>{
   const {tab}=setup();
   chrome.granted.add(origin+'/*');
@@ -263,14 +271,16 @@ test('disconnect during the read with the same document still open drops the rep
   assert.deepEqual(await disconnected,{});
 });
 
-for (const fault of ['silent inspect','page names another record','wrong label','unique id','duplicate control','conflicting query','document','frame']) {
+for (const fault of ['silent inspect','page names another record','page names another table','page calls a saved URL new','wrong label','unique id','duplicate control','conflicting query','document','frame']) {
   test('no read or unsaved claim: '+fault,async()=>{
     const {tab,instance,fields}=await connected();
     const sender=chrome.sender(tab);
-    if (fault==='silent inspect' || fault==='page names another record') {
+    const claims={'silent inspect':[],'page names another record':[{result:{record:{table:'incident',id:ids.other}}}],
+      'page names another table':[{result:{record:{table:'sys_user',id:ids.record}}}],
+      'page calls a saved URL new':[{result:{newRecord:true}}]};
+    if (claims[fault]) {
       const execute=chrome.scripting.executeScript;
-      chrome.scripting.executeScript=i=>i.func?.name!=='look'?execute(i):Promise.resolve(fault==='silent inspect'?[]:
-        [{result:{record:{table:'incident',id:ids.other}}}]);
+      chrome.scripting.executeScript=i=>i.func?.name!=='look'?execute(i):Promise.resolve(claims[fault]);
     }
     if (fault==='wrong label') tab.labels=['label.sys_user.name'];
     if (fault==='unique id') tab.unique=ids.other;

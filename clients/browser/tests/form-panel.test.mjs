@@ -12,6 +12,7 @@ class Element {
   listeners=new Map();
   attributes={};
   value='';
+  style={};
   constructor(tag){this.tagName=tag.toUpperCase()}
   setAttribute(k,v){this.attributes[k]=v}
   getAttribute(k){return this.attributes[k]}
@@ -28,7 +29,12 @@ class Element {
   addEventListener(name,fn){if(!this.listeners.has(name))this.listeners.set(name,new Set());this.listeners.get(name).add(fn)}
   removeEventListener(name,fn){this.listeners.get(name)?.delete(fn)}
   fire(name,props={}){for(const fn of this.listeners.get(name)??[])fn({isTrusted:true,target:this,composedPath:()=>[this],stopPropagation(){},...props})}
-  all(tag){return this.children.flatMap(c=>typeof c==='string'?[]:[...(c.tagName===tag?[c]:[]),...c.all(tag)])}
+  setPointerCapture(id){this.captured=id}
+  hasPointerCapture(id){return this.captured===id}
+  focus(){}
+  scrollIntoView(){}
+  // Only what the user can see: hidden rows and buttons are left out.
+  all(tag){return this.children.flatMap(c=>typeof c==='string' || c.hidden?[]:[...(c.tagName===tag?[c]:[]),...c.all(tag)])}
   click(text,props){this.all('BUTTON').find(b=>b.textContent===text).fire('click',props)}
 }
 
@@ -39,9 +45,13 @@ async function panel(columns={name:{}},id=ids.record) {
   chrome.storage.local.data.origins=[origin];
   const location=new URL(origin+'/incident.do?sys_id='+id), labels=[], controls={sys_uniqueValue:{value:id}};
   const requests=[],clipboard=[],timers=new Set();
-  const fields=Object.entries(columns).map(([name,{type='string',form='saved',control, ...field}])=>{
-    const label=new Element('div');label.id='label.incident.'+name;label.setAttribute('type',type);
+  const addLabel=(name,type='string',text='')=>{
+    const label=new Element('div');label.id='label.incident.'+name;label.setAttribute('type',type);if(text)label.append(text);
     labels.push(label);
+    return label;
+  };
+  const fields=Object.entries(columns).map(([name,{type='string',form='saved',control, ...field}])=>{
+    addLabel(name,type);
     controls['incident.'+name]=Object.assign(new Element('input'),{value:form},control);
     return {name,value:'saved',...field};
   });
@@ -52,7 +62,7 @@ async function panel(columns={name:{}},id=ids.record) {
   let window;
   function inject(){
     if (!window || window.runtime!==chrome.runtime) {
-      window=new Element('window');window.top=window.parent=window;window.document=document;window.location=location;
+      window=new Element('window');window.innerWidth=1000;window.top=window.parent=window;window.document=document;window.location=location;
       window.runtime=chrome.runtime;
     }
     chrome.runtime.sendMessage=async m=>{requests.push(m);return reply};
@@ -63,7 +73,7 @@ async function panel(columns={name:{}},id=ids.record) {
   inject();await tick();
   const dbl=async(target=body,path=[target])=>{document.fire('dblclick',{target,composedPath:()=>path});await tick()};
   const root=()=>body.children[0]?.shadow;
-  return {chrome,root,labels,controls,requests,clipboard,dbl,reply,inject,body,timers,advance:()=>[...timers].forEach(fn=>fn())};
+  return {chrome,root,labels,addLabel,window,controls,requests,clipboard,dbl,reply,inject,body,timers,advance:()=>[...timers].forEach(fn=>fn())};
 }
 
 test('skip inputs, including open shadow inputs, and honour the switch',async()=>{
@@ -164,4 +174,128 @@ test('after reload the old context retires and one replacement works',async()=>{
   const {dbl,root,labels,chrome,advance,inject,body}=await panel();await dbl();assert.ok(root());
   chrome.reloadExtension();advance();assert.equal(root(),undefined);assert.equal(labels[0].children.length,0);
   inject();await tick();await dbl();assert.equal(body.children.length,1);assert.equal(labels[0].children.length,1);
+});
+
+// What a screen reader calls a button, and the texts it announces.
+const nameOf=b=>b.getAttribute('aria-label') ?? b.textContent;
+const buttons=root=>root.all('BUTTON').map(nameOf);
+const announced=root=>root.all('DIV').filter(d=>d.getAttribute('role')==='status').map(d=>d.textContent);
+const type=(root,text)=>{const input=root.all('INPUT')[0];input.value=text;input.fire('input')};
+const columnsShown=root=>root.all('LI').map(r=>r.all('SPAN')[0].textContent);
+
+test('Refresh marks late labels once and sends the names of late password fields',async()=>{
+  const {dbl,root,labels,addLabel,requests,reply}=await panel({name:{}});await dbl();
+  addLabel('late','string','Late label');addLabel('pin','password');
+  reply.fields=[...reply.fields,{name:'late',value:'new'},{name:'pin',value:'private'}];
+  for(let i=0;i<2;i++){root().click('Refresh');await tick()}
+  for(const label of labels) assert.equal(label.children.filter(c=>c.shadow).length,1,label.id);
+  assert.match(root().textContent,/Late label/);
+  assert.deepEqual([...requests.at(-1).passwords],['pin']);
+  assert.doesNotMatch(root().textContent,/private/);
+  await dbl();
+  assert.ok(labels.every(label=>!label.children.some(c=>c.shadow)),'all marks go with the panel');
+});
+for(const url of ['-1',ids.record]) test('a new record shows names only, and its values once it is saved: '+url,async()=>{
+  const {dbl,root,reply,addLabel}=await panel({name:{},'caller.email':{}},url);
+  if(url!=='-1') reply.unsaved=true;
+  await dbl();
+  assert.deepEqual(columnsShown(root()),['name','caller.email']);
+  assert.doesNotMatch(root().textContent,/\(empty\)|stored value|\bsaved record/i);
+  assert.deepEqual(buttons(root()),['Refresh','Close fields panel','Copy column name','Copy column caller.email']);
+  type(root(),'mail');assert.deepEqual(columnsShown(root()),['caller.email']);type(root(),'');
+  addLabel('late');root().click('Refresh');await tick();
+  assert.deepEqual(columnsShown(root()),['name','caller.email','late']);
+  if(url==='-1') return;
+  delete reply.unsaved;root().click('Refresh');await tick();
+  assert.ok(buttons(root()).includes('Empty'));assert.ok(buttons(root()).includes('Copy value of name'));
+});
+test('the left edge resizes the panel by keyboard within the window',async()=>{
+  const {dbl,root,window}=await panel();await dbl();
+  const edge=()=>root().all('DIV').find(d=>d.getAttribute('role')==='separator');
+  const width=()=>[root().all('ASIDE')[0].style.width,edge().getAttribute('aria-valuenow')];
+  const key=(key,more)=>edge().fire('keydown',{key,preventDefault(){},...more});
+  assert.equal(edge().getAttribute('tabindex'),'0');assert.equal(edge().getAttribute('aria-orientation'),'vertical');
+  assert.deepEqual(width(),['380px','380']);
+  key('ArrowLeft',{isTrusted:false});assert.deepEqual(width(),['380px','380']);
+  key('ArrowLeft');assert.deepEqual(width(),['400px','400']);
+  key('ArrowRight');key('ArrowRight');assert.deepEqual(width(),['360px','360']);
+  key('Home');key('ArrowRight');assert.deepEqual(width(),['280px','280']);
+  key('End');key('ArrowLeft');assert.deepEqual(width(),['900px','900']);
+  assert.deepEqual(['aria-valuemin','aria-valuemax'].map(a=>edge().getAttribute(a)),['280','900']);
+  window.innerWidth=500;window.fire('resize');assert.deepEqual(width(),['450px','450']);
+  window.innerWidth=200;window.fire('resize');assert.deepEqual(width(),['180px','180']);
+  window.innerWidth=1000;window.fire('resize');assert.deepEqual(width(),['900px','900'],'a small window is not a choice');
+  await dbl();window.fire('resize');await dbl();assert.deepEqual(width(),['900px','900'],'kept while the page is open');
+});
+test('dragging the left edge resizes the panel; a click or the page does not',async()=>{
+  const {dbl,root,chrome}=await panel();await dbl();
+  const edge=root().all('DIV').find(d=>d.getAttribute('role')==='separator'), aside=root().all('ASIDE')[0];
+  const fire=(name,clientX,more)=>edge.fire(name,{pointerId:1,button:0,clientX,preventDefault(){},...more});
+  fire('pointermove',500);assert.equal(aside.style.width,'380px');
+  fire('pointerdown',622,{button:2});fire('pointermove',500);assert.equal(aside.style.width,'380px');
+  fire('pointerdown',622,{isTrusted:false});fire('pointermove',500);assert.equal(aside.style.width,'380px');
+  fire('pointerdown',622);fire('pointermove',500);assert.equal(aside.style.width,'502px');
+  assert.deepEqual(chrome.storage.local.data,{origins:[origin]},'no stored setting');
+});
+test('filtering hides rows and never builds them again',async()=>{
+  const {dbl,root}=await panel({one:{value:'Apple'},two:{value:''}});await dbl();
+  const before=root().all('LI');
+  type(root(),'APPLE');assert.deepEqual(root().all('LI'),[before[0]]);
+  type(root(),'');root().click('Empty');assert.deepEqual(root().all('LI'),[before[1]]);
+  root().click('All');assert.ok(root().all('LI').every((row,i)=>row===before[i]));
+});
+test('long texts are shortened; Show all, Copy and the filter use all of them',async()=>{
+  const long='line\r\n'.repeat(20000)+'needle', display='😀'.repeat(300)+'shown end';
+  const {dbl,root,clipboard}=await panel({script:{value:long,form:long+' edited'},name:{display}});await dbl();
+  const row=name=>root().all('LI').find(r=>r.all('SPAN')[0].textContent===name);
+  assert.ok(root().all('UL')[0].textContent.length<3000,'only short texts are drawn');
+  assert.doesNotMatch(root().textContent,/needle|shown end|U\+/);
+  root().click('Copy value');assert.equal(clipboard.at(-1),long);
+  for(const [text,column] of [['needle','script'],['edited','script'],['shown END','name']]) {
+    type(root(),text);assert.deepEqual(columnsShown(root()),[column]);
+  }
+  type(root(),'');
+  const button=row('script').all('BUTTON').find(b=>/^Show all/.test(b.textContent));
+  assert.equal(nameOf(button),'Show all of script');
+  button.fire('click',{isTrusted:false});assert.doesNotMatch(row('script').textContent,/needle/);
+  button.fire('click');
+  assert.match(row('script').textContent,/needle/);assert.match(row('script').textContent,/needle edited/);
+  assert.equal(nameOf(button),'Show less of script');assert.equal(button.getAttribute('aria-expanded'),'true');
+  button.fire('click');assert.doesNotMatch(row('script').textContent,/needle/);
+  row('name').all('BUTTON').find(b=>/^Show all/.test(b.textContent)).fire('click');assert.match(row('name').textContent,/shown end/);
+});
+test('a long edit of a short value can be shown too',async()=>{
+  const {dbl,root,controls}=await panel({name:{}});await dbl();
+  assert.ok(!buttons(root()).some(b=>/^Show all/.test(b)));
+  controls['incident.name'].value='x'.repeat(5000)+'end';root().click('Changed');
+  assert.doesNotMatch(root().textContent,/xend/);
+  root().all('BUTTON').find(b=>/^Show all/.test(b.textContent)).fire('click');assert.match(root().textContent,/xend/);
+  controls['incident.name'].value='saved';root().click('All');
+  assert.ok(!buttons(root()).some(b=>/^Show/.test(b)));assert.doesNotMatch(root().textContent,/unsaved/);
+});
+test('every button and link of a row names its column, but not its value',async()=>{
+  const {dbl,root}=await panel(Object.fromEntries(['one','two'].map(name=>[name,{value:ids.user+'\n'.repeat(9)}])));
+  await dbl();
+  const names=buttons(root());
+  assert.equal(new Set(names).size,names.length);
+  for(const li of root().all('LI')) for(const b of li.all('BUTTON')) assert.ok(nameOf(b).endsWith(li.all('SPAN')[0].textContent));
+  assert.ok(!names.some(name=>name.includes(ids.user)));
+  const refs=await panel({one:{value:ids.user,refTable:'sys_user'},two:{value:ids.user,refTable:'sys_user'}});await refs.dbl();
+  assert.deepEqual(refs.root().all('A').map(nameOf),['Open sys_user of one','Open sys_user of two']);
+});
+test('loading, count and errors are polite messages; a failed refresh leaves no old rows',async()=>{
+  const {dbl,root,chrome,reply}=await panel();let release;
+  const answer=()=>new Promise(resolve=>release=resolve);
+  chrome.runtime.sendMessage=answer;
+  await dbl();assert.ok(announced(root()).includes('Reading saved record…'));
+  release(reply);await tick();
+  assert.ok(announced(root()).includes('1 of 1 fields'));
+  assert.ok(announced(root()).some(text=>text.startsWith('Saved record')));
+  type(root(),'nothing');assert.ok(announced(root()).includes('0 of 1 fields'));type(root(),'');
+  for(const fail of [async()=>({problem:'field_unavailable'}),async()=>{throw Error('secret')}]) {
+    chrome.runtime.sendMessage=fail;root().click('Refresh');await tick();
+    assert.equal(root().all('LI').length,0);assert.ok(announced(root()).some(text=>/not found|Could not read/.test(text)));
+    assert.doesNotMatch(root().textContent,/secret|0 of 0/);
+    chrome.runtime.sendMessage=async()=>reply;root().click('Refresh');await tick();assert.equal(root().all('LI').length,1);
+  }
 });

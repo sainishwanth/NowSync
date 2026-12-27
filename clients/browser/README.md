@@ -46,15 +46,21 @@ These are saved values. Unsaved form edits are not included, and fields that you
 
 On a connected instance, double-click an empty part of a classic form or a field label. You can also press Alt+Shift+F or click **Show fields** in the popup.
 
-Each classic form label shows its column name as a small button. Click copies the column name. Shift+click copies `table.column`. A side panel lists all fields with stored values, display values, unsaved form changes, reference links (when the target table is known), and encoded query copies. Double-click again or press Escape to close it.
+Each classic form label shows its column name as a small button. Click copies the column name. Shift+click copies `table.column`. A side panel lists all fields that the instance returns, with stored values, display values, unsaved form changes, reference links (when the target table is known), and encoded query copies. Double-click again or press Escape to close it.
+
+The panel shows the saved record at the time it was read. **Refresh** reads the saved record again and marks labels that the form added later.
+
+The filter searches column, label, stored value, display value and unsaved form value, also the part of a long value that is not shown. Long values are cut to 200 characters and 5 lines. **Show all** opens one. Copying always gives the full value.
+
+Drag the left edge to change the width, or focus it and use the left and right arrow keys, Home and End. The width lasts until the page loads again. It is not stored.
 
 **Changed** checks the form again each time you choose it. It accepts the saved value or its display text. It ignores differences in line endings. It skips currency, prices, durations, journals and read-only text. It also skips a list if the saved choice is missing. An editor may not have put your latest text in the form yet. The panel cannot see that text.
 
 The panel hides password fields and columns whose names contain `password`, `passwd` or `secret`, or end in `_token`. A password field that is not on the form is hidden only if its name matches. The popup list uses only the name rule. An unreadable value gets its own note. **Copy query** skips `^`, control characters, line breaks, `javascript:` prefixes and special words such as `NULL`.
 
-The worker checks the form URL, table, record ID and document before and after the read. It refuses an ambiguous form. Disconnecting, losing site access or reloading the extension closes the panel.
+The worker checks the form URL, table, record ID and document before and after the read. It refuses an ambiguous form. Disconnecting, losing site access or reloading the extension closes the panel. The panel is in a closed shadow root, so scripts of the page cannot read its content directly. The page can still see the keys you type in the filter and the text you select in the panel.
 
-This works on classic forms, directly and inside `iframe#gsft_main`. Workspace pages have no classic labels, so it does nothing there. On an unsaved form, it shows column names only and sends no request. A switch in the popup turns double-click off.
+This works on classic forms, directly and inside `iframe#gsft_main`. Workspace pages have no classic labels, so it does nothing there. On a new record, the panel shows labels and column names only. It has no values, value buttons or value filters, and it reads no record. A switch in the popup turns double-click off.
 
 ## Update set switcher
 

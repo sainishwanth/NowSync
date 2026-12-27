@@ -27,7 +27,7 @@ NowSync is an independent project. It is not affiliated with ServiceNow, and it 
 What you can do:
 
 - Connect an instance from the toolbar. The site permission is that origin only, and only after you click Connect.
-- Show saved fields on one connected classic form. The panel hides known password fields. It closes when site access ends.
+- Show saved fields on one connected classic form, filter them and copy names or values. A new record shows field names only. The panel hides known password fields. It closes when site access ends.
 - Open a supported field in Neovim, VS Code or Emacs, or save the file without starting an editor. Each widget field has its own file.
 - Refresh the file. Local edits are kept.
 - Compare the file with the instance.
@@ -56,7 +56,7 @@ alarms. After you connect an instance, the extension sets one alarm named `recon
 
 nativeMessaging. The extension talks to the local program through the native host `com.nowsync.host`. That connection stays on your computer. Field text crosses it on the way to a file, and back only when you push. The extension does not message any other host.
 
-scripting. The extension runs a function in the page so the page itself can call the instance API with the session that is already there, and so it can read the form's table and sys_id. For connected origins only, it also registers an isolated content script at run time to show field names and stored values on classic forms, and removes it on Disconnect. The session token is not returned to the extension.
+scripting. The extension runs a function in the page so the page itself can call the instance API with the session that is already there, and so it can read the form's table and sys_id. For connected origins only, it also registers an isolated content script at run time to show field names and stored values on classic forms, and removes it on Disconnect. The page can see the keys typed in that panel's filter and the text selected in the panel. The session token is not returned to the extension.
 
 storage. Local extension storage keeps the list of origins you connected, the chosen editor (`editor`), the double-click form fields toggle (`doubleClickFields`), and per-origin pinned and recent update sets (`updateSets`: `sys_id`, `name`, and `scope` only). Session storage keeps the origin you are about to grant, and, until the browser session ends, the tab id, record sys_id, and last open result (path and status, not the script text). Disconnect clears the last open result for that origin. A push or a switch also stores the origin, the kind of write and the time in session storage, and for a switch the target set and scope IDs. A definite answer removes this marker. Otherwise it stops new pushes and switches on that origin for 120 seconds, or until a read shows the target of the switch. The next check after that, or the end of the session, removes it.
 
@@ -88,7 +88,7 @@ Web history. No. The extension does not read browser history. It looks at the ta
 
 User activity. No product analytics. Job status stays in the local queue so a push can be finished or discarded. It is not uploaded as activity data.
 
-Website content. Yes, for app functionality only. The field you open (script, HTML, XML, or CSS), plus the record name, scope, revision, and update-set name. Stored on your computer. Sent back only to that same instance, and only when you push that field after a review. The read requests also return this content from the instance to your browser. It is not sent anywhere else.
+Website content. Yes, for app functionality only. The field you open (script, HTML, XML, or CSS), plus the record name, scope, revision, and update-set name. Stored on your computer. Sent back only to that same instance, and only when you push that field after a review. The read requests also return this content from the instance to your browser. It is not sent anywhere else. The fields panel reads every field of the open record that the account may see, when the user opens or refreshes it. The panel shows these values in the page. They are not stored and not sent to the local program.
 
 The local program keeps workspace files, field copies, job text, history and upgrade backups on your computer. Rejected and abandoned jobs do not expire. Export any text you need before discarding them. Disconnecting the extension does not delete these copies.
 

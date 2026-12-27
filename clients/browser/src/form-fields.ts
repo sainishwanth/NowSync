@@ -23,6 +23,8 @@
   let panelHost:HTMLElement|null = null;
   let badgeHosts:HTMLElement[] = [];
   let statusAnnouncer:HTMLElement|null = null;
+  let panelWidth = 380; // the width that the user chose, kept until the page goes away
+  let fitPanel = () => {};
 
   // Load initial double-click preference.
   chrome.storage.local.get('doubleClickFields').then(r => {
@@ -51,6 +53,22 @@
     return text.replaceAll('\r\n', '\n').split(/([^\P{C}\n\t]|[\p{Zl}\p{Zp}])/u).map((part, i) =>
       i % 2 ? el('i', 'ctrl', `<U+${part.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`) : part
     );
+  }
+
+  // brief keeps a row small: 200 characters and 5 lines, as in the popup.
+  function brief(text:string) {
+    const cut = text.slice(0,200).split('\n').slice(0,5).join('\n');
+    // Neither half a character nor half a line ending.
+    return cut.length < text.length ? cut.replace(/[\r\ud800-\udbff]$/,'')+'…' : text;
+  }
+
+  // Several buttons show the same text, so name says what this one is for.
+  function action(text:string, name:string, run:() => void) {
+    const button = el('button','',text) as HTMLButtonElement;
+    button.type = 'button';
+    button.setAttribute('aria-label',name);
+    button.addEventListener('click', e => { if (e.isTrusted) run(); });
+    return button;
   }
 
   function findLabels(): LabelInfo[] {
@@ -149,6 +167,7 @@
       panelHost = null;
     }
     statusAnnouncer = null;
+    fitPanel = () => {};
     if (restoreFocus && previousFocus && previousFocus.isConnected) {
       previousFocus.focus();
     }
@@ -157,34 +176,40 @@
 
   const panelCss = `
     :host{all:initial}
-    aside{position:fixed;top:0;right:0;bottom:0;width:380px;min-width:280px;max-width:min(90vw,640px);resize:horizontal;overflow:auto;z-index:2147483647;background:#0c1521;color:#edf4fb;font:13px/1.45 system-ui,sans-serif;border-left:1px solid #27374a;box-shadow:-4px 0 20px rgba(0,0,0,.35);display:flex;flex-direction:column;box-sizing:border-box}
+    aside{position:fixed;top:0;right:0;bottom:0;z-index:2147483647;background:#0c1521;color:#edf4fb;font:13px/1.45 system-ui,sans-serif;box-shadow:-4px 0 20px rgba(0,0,0,.35);display:flex;box-sizing:border-box}
     aside *{box-sizing:border-box}
-    .hdr{padding:12px 14px;border-bottom:1px solid #27374a;background:#121f30;display:flex;flex-direction:column;gap:8px}
+    [hidden]{display:none!important}
+    .edge{flex:none;width:8px;background:#27374a;cursor:ew-resize;touch-action:none}
+    .edge:hover,.edge:focus-visible{background:#58dcff;outline:none}
+    .body{flex:1;min-width:0;overflow:auto;display:flex;flex-direction:column}
+    .hdr{flex:none;padding:12px 14px;border-bottom:1px solid #27374a;background:#121f30;display:flex;flex-direction:column;gap:8px}
     .bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between}
+    .bar:empty{display:none}
     .title{font-weight:700;font-size:14px;color:#56e2bd;font-family:ui-monospace,monospace}
     .meta{font-size:12px;color:#a8bbce;font-family:ui-monospace,monospace;word-break:break-all}
-    .note{font-size:12px;color:#a8bbce}
+    .note{font-size:12px;color:#a8bbce;overflow-wrap:anywhere}
+    .values{display:flex;flex-direction:column;gap:4px}
     .status{font-size:12px;color:#ffd08a;min-height:1.2em}
     button{border:1px solid #39516c;border-radius:6px;background:#1b3046;color:#edf4fb;padding:4px 8px;font:12px system-ui,sans-serif;cursor:pointer}
     button:hover{background:#294662}
-    button:disabled{opacity:.5;cursor:default}
     button[aria-pressed="true"]{background:#56e2bd;color:#082129;border-color:#56e2bd;font-weight:700}
     button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #58dcff;outline-offset:2px}
     input{width:100%;padding:6px 8px;border:1px solid #39516c;border-radius:6px;background:#070f19;color:#edf4fb;font:13px system-ui,sans-serif}
     .skipped{max-height:20vh;overflow:auto}
     .tabs{display:flex;gap:6px;flex-wrap:wrap}
-    .rows{flex:1;overflow:auto;list-style:none;margin:0;padding:0}
+    .rows{flex:1;min-height:160px;overflow:auto;list-style:none;margin:0;padding:0}
     .row{padding:10px 14px;border-bottom:1px solid #1e2f42;display:flex;flex-direction:column;gap:4px}
+    .col,.lbl{min-width:0;overflow-wrap:anywhere}
     .col{font:700 12px ui-monospace,monospace;color:#56e2bd}
     .lbl{font-size:12px;color:#a8bbce}
     .val{font:12px/1.45 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#070f19;border:1px solid #1e2f42;border-radius:5px;padding:4px 6px;color:#cfdeef}
     .changed{border-color:#ffd08a}
     .empty,.ctrl{color:#ffd08a;font-style:italic}
-    .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:2px}
+    .acts{position:sticky;bottom:0;padding:4px 0;background:#0c1521;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
     a{color:#58dcff;font-size:12px;text-decoration:underline}
   `;
 
-  function buildPanel(via:'dblclick'|'keyboard'|'popup', labels:LabelInfo[]) {
+  function buildPanel(via:'dblclick'|'keyboard'|'popup') {
     if (panelHost) panelHost.remove();
     panelHost = document.createElement('div');
     panelHost.setAttribute('data-nowsync-panel', '1');
@@ -196,36 +221,30 @@
     aside.setAttribute('role', 'region');
     aside.setAttribute('aria-label', 'Record fields');
 
-    const hdr = el('div', 'hdr');
-    const titleEl = el('span', 'title', labels[0]?.table ?? 'Form');
-    const refreshBtn = el('button', '', 'Refresh') as HTMLButtonElement;
-    refreshBtn.type = 'button';
-    const closeBtn = el('button', '', 'Close') as HTMLButtonElement;
-    closeBtn.type = 'button';
-    closeBtn.setAttribute('aria-label', 'Close fields panel');
-    closeBtn.addEventListener('click', e => {
-      if (!e.isTrusted) return;
-      closePanel(true);
-    });
-
-    const topBar = el('div', 'bar', titleEl, el('div', 'bar', refreshBtn, closeBtn));
+    const titleEl = el('span', 'title', 'Form');
+    const refreshBtn = action('Refresh', 'Refresh', () => { if (!reading) void load(); });
+    const closeBtn = action('Close', 'Close fields panel', () => closePanel(true));
     const sysIdBar = el('div', 'bar');
-    const noteEl = el('div', 'note', 'Reading saved record…');
     const filterInput = document.createElement('input');
     filterInput.type = 'search';
-    filterInput.placeholder = 'Filter column, label, value, display…';
     filterInput.setAttribute('aria-label', 'Filter fields');
     const tabs = el('div', 'tabs');
-    const countEl = el('div', 'note');
-    const statusEl = el('div', 'status');
-    statusEl.setAttribute('role', 'status');
-    statusEl.setAttribute('aria-live', 'polite');
+    const message = (className:string) => {
+      const node = el('div', className);
+      node.setAttribute('role', 'status');
+      node.setAttribute('aria-live', 'polite');
+      return node;
+    };
+    const noteEl = message('note'), countEl = message('note'), statusEl = message('status');
     statusAnnouncer = statusEl;
 
-    hdr.append(topBar, sysIdBar, noteEl, filterInput, tabs, countEl, statusEl);
+    const hdr = el('div', 'hdr', el('div', 'bar', titleEl, el('div', 'bar', refreshBtn, closeBtn)),
+      sysIdBar, noteEl, filterInput, tabs, el('div', 'bar', countEl, statusEl));
     const listEl = el('ul', 'rows');
     listEl.setAttribute('aria-label', 'Fields');
-    aside.append(hdr, listEl);
+    const cannotCompare = el('div','note skipped');
+    const edge = resizeEdge(aside);
+    aside.append(edge, el('div', 'body', hdr, listEl, cannotCompare));
     shadow.append(style, aside);
     (document.body ?? document.documentElement).append(panelHost);
 
@@ -234,163 +253,151 @@
     }
 
     let mode:FilterMode = 'all';
-    const tabDefs:[FilterMode,string][] = [
-      ['all', 'All'],
-      ['changed', 'Changed'],
-      ['not-on-form', 'Not on this form'],
-      ['empty', 'Empty'],
-    ];
     const tabButtons = new Map<FilterMode,HTMLButtonElement>();
-    for (const [key, text] of tabDefs) {
-      const b = el('button', '', text) as HTMLButtonElement;
-      b.type = 'button';
-      b.setAttribute('aria-pressed', String(key === mode));
-      b.addEventListener('click', e => {
-        if (!e.isTrusted) return;
-        mode = key;
-        if (savedTable) compare(savedTable);
-        for (const [k, btn] of tabButtons) btn.setAttribute('aria-pressed', String(k === mode));
-        renderRows();
+    for (const [key, text] of [['all', 'All'], ['changed', 'Changed'], ['not-on-form', 'Not on this form'], ['empty', 'Empty']] as const) {
+      const button = action(text, text, () => {
+        setMode(key);
+        compare();
+        filterRows();
       });
-      tabButtons.set(key, b);
-      tabs.append(b);
+      tabButtons.set(key, button);
+      tabs.append(button);
+    }
+    function setMode(next:FilterMode) {
+      mode = next;
+      for (const [key, button] of tabButtons) button.setAttribute('aria-pressed', String(key === mode));
+    }
+    setMode('all');
+
+    // stored is missing for a new record, a dot-walked column and a hidden value. note then says why.
+    type RowData = {column:string; label:string; onForm:boolean; note?:string; stored?:string; display?:string; refTable?:string};
+    // formValue is set only while the form differs. text is what the filter searches.
+    type Row = RowData & {formValue?:string; text:string; li:HTMLElement; draw():void};
+    let rows:Row[] = [];
+    let labels:LabelInfo[] = [];
+    let labelMap = new Map<string,LabelInfo>();
+    let savedTable = '';
+    let reading = false;
+
+    function buildRow(data:RowData): Row {
+      const {column,label,note,stored,display,refTable} = data;
+      const li = el('li', 'row', el('div', 'bar', el('span', 'col', ...shown(column)),
+        ...(label ? [el('span', 'lbl', ...shown(label))] : [])));
+      const acts = el('div', 'acts', action('Copy column', `Copy column ${column}`, () => void copyText(column, column)));
+      const row:Row = {...data, li, text:`${column}\n${label}`.toLowerCase(), draw() {}};
+      if (stored === undefined) {
+        li.append(...(note ? [el('div', 'note', note)] : []), acts);
+        return row;
+      }
+
+      const values = el('div', 'values');
+      let all = false;
+      const more = action('', '', () => {
+        all = !all;
+        row.draw();
+        if (!all) li.scrollIntoView({block:'nearest'}); // the row was longer than the list
+      });
+      row.draw = () => {
+        const {formValue} = row;
+        const texts = [stored, display, formValue].filter(text => text !== undefined);
+        const part = (text:string) => text === '' ? [el('span', 'empty', '(empty)')] : shown(all ? text : brief(text));
+        values.replaceChildren(el('div', 'val', ...part(stored)),
+          ...(display === undefined ? [] : [el('div', 'note', 'Display: ', ...part(display))]),
+          ...(formValue === undefined ? [] : [el('div', 'val changed', 'Form (unsaved): ', ...part(formValue))]));
+        more.hidden = texts.every(text => brief(text) === text);
+        more.textContent = all ? 'Show less' : 'Show all';
+        more.setAttribute('aria-label', `${more.textContent} of ${column}`);
+        more.setAttribute('aria-expanded', String(all));
+        row.text = [column, label, ...texts].join('\n').toLowerCase();
+      };
+      row.draw();
+
+      acts.append(action('Copy value', `Copy value of ${column}`, () => void copyText(stored, `Value of ${column}`)));
+      if (canCopyQuery(stored)) {
+        acts.append(action('Copy query', `Copy query ${column}`, () => void copyText(`${column}=${stored}`, 'Encoded query')));
+      }
+      acts.append(more);
+      if (refTable && recordIdRe.test(stored)) {
+        const link = document.createElement('a');
+        link.href = `${location.origin}/${refTable}.do?sys_id=${stored}`;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = `Open ${refTable}`;
+        link.setAttribute('aria-label', `Open ${refTable} of ${column}`);
+        acts.append(link);
+      }
+      li.append(values, acts);
+      return row;
     }
 
-    const labelMap = new Map<string,LabelInfo>();
-    for (const l of labels) if (!labelMap.has(l.column)) labelMap.set(l.column, l);
+    // Rows are built here once. The filter only hides them, because building hundreds again for each key is slow.
+    function showRows(data:RowData[]) {
+      rows = data.map(buildRow);
+      compare();
+      filterRows();
+      listEl.replaceChildren(...rows.map(row => row.li));
+    }
 
-    type RowData = {
-      column:string;
-      label:string;
-      onForm:boolean;
-      dotWalked:boolean;
-      stored:string;
-      display?:string;
-      refTable?:string;
-      formValue?:string;
-      changed:boolean;
-      omitted?:string;
-    };
-    let rowsData:RowData[] = [];
-    let savedTable = '';
-
-    const cannotCompare = el('div','note skipped');
-    aside.append(cannotCompare);
-    function compare(table:string) {
+    function compare() {
       const skipped:string[] = [];
-      for (const row of rowsData) {
-        if (!row.onForm || row.dotWalked || row.omitted) continue;
+      for (const row of rows) {
+        if (!row.onForm || row.stored === undefined) continue;
         const type = labelMap.get(row.column)?.type ?? '';
-        const value = changedValue(table,row.column,type,row.stored,row.display);
-        row.changed = typeof value === 'string';
-        row.formValue = value ?? undefined;
+        const value = changedValue(savedTable,row.column,type,row.stored,row.display);
         if (value === null) skipped.push(row.column);
+        if ((value ?? undefined) === row.formValue) continue;
+        row.formValue = value ?? undefined;
+        row.draw();
       }
       cannotCompare.replaceChildren(...(mode === 'changed' ? skipped.map(c=>el('div','row',`${c}: cannot compare`)) : []));
     }
 
-    function renderRows() {
+    function filterRows() {
       const q = filterInput.value.trim().toLowerCase();
-      const visible = rowsData.filter(r => {
-        if (mode === 'changed' && !r.changed) return false;
-        if (mode === 'not-on-form' && r.onForm) return false;
-        if (mode === 'empty' && (r.dotWalked || r.omitted || r.stored !== '')) return false;
-        if (!q) return true;
-        return r.column.toLowerCase().includes(q)
-          || r.label.toLowerCase().includes(q)
-          || r.stored.toLowerCase().includes(q)
-          || (r.display ?? '').toLowerCase().includes(q)
-          || (r.formValue ?? '').toLowerCase().includes(q);
-      });
-      countEl.textContent = `${visible.length} of ${rowsData.length} fields`;
-      listEl.replaceChildren(...visible.map(r => {
-        const li = el('li', 'row');
-        const head = el('div', 'bar', el('span', 'col', ...shown(r.column)),
-          ...(r.label ? [el('span', 'lbl', ...shown(r.label))] : []));
-        li.append(head);
-        if (r.omitted) {
-          li.append(el('div','note',r.omitted));
-        } else if (r.dotWalked) {
-          li.append(el('div', 'note', 'Dot-walked field (no stored value on this record)'));
-        } else {
-          const valBox = el('div', 'val');
-          if (r.stored === '') valBox.append(el('span', 'empty', '(empty)'));
-          else valBox.append(...shown(r.stored));
-          li.append(valBox);
-          if (r.display !== undefined) {
-            li.append(el('div', 'note', 'Display: ', ...shown(r.display)));
-          }
-          if (r.changed && r.formValue !== undefined) {
-            const formBox = el('div', 'val changed', 'Form (unsaved): ', ...(r.formValue === '' ? [el('span', 'empty', '(empty)')] : shown(r.formValue)));
-            li.append(formBox);
-          }
-        }
-        const acts = el('div', 'acts');
-        const copyCol = el('button', '', 'Copy column') as HTMLButtonElement;
-        copyCol.type = 'button';
-        copyCol.setAttribute('aria-label', `Copy column ${r.column}`);
-        copyCol.addEventListener('click', e => {
-          if (!e.isTrusted) return;
-          void copyText(r.column, r.column);
-        });
-        acts.append(copyCol);
-        if (!r.dotWalked && !r.omitted) {
-          const copyVal = el('button', '', 'Copy value') as HTMLButtonElement;
-          copyVal.type = 'button';
-          copyVal.setAttribute('aria-label', `Copy value of ${r.column}`);
-          copyVal.addEventListener('click', e => {
-            if (!e.isTrusted) return;
-            void copyText(r.stored, `Value of ${r.column}`);
-          });
-          acts.append(copyVal);
-          if (canCopyQuery(r.stored)) {
-            const copyQ = el('button', '', 'Copy query') as HTMLButtonElement;
-            copyQ.type = 'button';
-            copyQ.setAttribute('aria-label', `Copy query ${r.column}`);
-            copyQ.addEventListener('click', e => {
-              if (!e.isTrusted) return;
-              void copyText(`${r.column}=${r.stored}`, 'Encoded query');
-            });
-            acts.append(copyQ);
-          }
-          if (r.refTable && recordIdRe.test(r.stored)) {
-            const link = document.createElement('a');
-            link.href = `${location.origin}/${r.refTable}.do?sys_id=${r.stored}`;
-            link.target = '_blank';
-            link.rel = 'noopener noreferrer';
-            link.textContent = `Open ${r.refTable}`;
-            acts.append(link);
-          }
-        }
-        li.append(acts);
-        return li;
-      }));
+      let count = 0;
+      for (const row of rows) {
+        const match = (mode !== 'changed' || row.formValue !== undefined)
+          && (mode !== 'not-on-form' || !row.onForm)
+          && (mode !== 'empty' || row.stored === '')
+          && row.text.includes(q);
+        row.li.hidden = !match;
+        if (match) count++;
+      }
+      countEl.textContent = rows.length ? `${count} of ${rows.length} fields` : '';
     }
-
-    filterInput.addEventListener('input', () => renderRows());
+    filterInput.addEventListener('input', filterRows);
 
     function showUnsaved() {
-      refreshBtn.hidden = true;
-      sysIdBar.replaceChildren();
       noteEl.textContent = 'Unsaved record — nothing is stored yet.';
-      rowsData = labels.map(l => ({
-        column:l.column, label:l.text, onForm:true, dotWalked:l.column.includes('.'),
-        stored:'', changed:false
-      }));
-      renderRows();
+      sysIdBar.replaceChildren();
+      tabs.hidden = true;
+      setMode('all');
+      filterInput.placeholder = 'Filter column, label…';
+      showRows([...labelMap.values()].map(l => ({column:l.column, label:l.text, onForm:true})));
+    }
+
+    function showProblem(text:string) {
+      noteEl.textContent = text;
+      showRows([]);
     }
 
     async function load() {
       const mine = ++seq;
       const startHref = location.href;
+      // The form can add labels after it opens, for example in a section that loads late.
+      labels = findLabels();
+      labelMap = new Map();
+      for (const l of labels) if (!labelMap.has(l.column)) labelMap.set(l.column, l);
+      decorateLabels(labels);
+      titleEl.textContent = labels[0]?.table ?? 'Form';
+      statusEl.textContent = '';
       // Fast path for obvious new record URL: no request at all.
       if (new URLSearchParams(location.search).get('sys_id') === '-1') {
         showUnsaved();
         return;
       }
-      refreshBtn.disabled = true;
+      reading = true;
       noteEl.textContent = 'Reading saved record…';
-      statusEl.textContent = '';
       try {
         const passwords = labels.filter(password).map(l=>l.column);
         const reply:any = await chrome.runtime.sendMessage({do:'form-fields',passwords});
@@ -401,14 +408,11 @@
         }
         if (!reply?.fields || !reply?.record) {
           const problem = reply?.problem ?? 'unknown';
-          noteEl.textContent = problem === 'not_signed_in' ? 'Sign in to the instance and refresh.'
+          showProblem(problem === 'not_signed_in' ? 'Sign in to the instance and refresh.'
             : problem === 'field_unavailable' ? 'This record was not found or your account may not read it.'
             : problem === 'not_connected' ? 'Instance is not connected.'
             : problem === 'no_record' ? 'Could not identify this form. Check the record and refresh.'
-            : 'Could not read the saved record.';
-          rowsData = [];
-          cannotCompare.replaceChildren();
-          renderRows();
+            : 'Could not read the saved record.');
           return;
         }
         const rec = reply.record as {table:string; id:string};
@@ -417,70 +421,92 @@
           return;
         }
         savedTable = rec.table;
-        titleEl.textContent = rec.table;
-        const copyIdBtn = el('button', '', 'Copy sys_id') as HTMLButtonElement;
-        copyIdBtn.type = 'button';
-        copyIdBtn.addEventListener('click', e => {
-          if (!e.isTrusted) return;
-          void copyText(rec.id, 'Sys ID');
-        });
-        sysIdBar.replaceChildren(el('span', 'meta', rec.id), copyIdBtn);
-        const timeStr = new Date(reply.readAt ?? Date.now()).toLocaleTimeString();
-        noteEl.textContent = `Saved record · read at ${timeStr}`;
+        sysIdBar.replaceChildren(el('span', 'meta', rec.id), action('Copy sys_id', 'Copy sys_id', () => void copyText(rec.id, 'Sys ID')));
+        noteEl.textContent = `Saved record · read at ${new Date(reply.readAt ?? Date.now()).toLocaleTimeString()}`;
+        tabs.hidden = false;
+        filterInput.placeholder = 'Filter column, label, value, display…';
 
         const fields = reply.fields as Field[];
-        const seen = new Set<string>();
-        rowsData = fields.map(f => {
-          seen.add(f.name);
-          const lbl = labelMap.get(f.name);
-          const omitted = f.hidden || passwords.includes(f.name) ? 'hidden' : f.unavailable ? 'Value unavailable' : undefined;
+        const data = fields.map((f):RowData => {
           const key = `${rec.table}.${f.name}`;
-          return {
-            column:f.name, label:lbl?.text ?? '',
-            onForm:Boolean(lbl || document.getElementById(key) || document.getElementById('sys_readonly.'+key)),
-            dotWalked:false, changed:false, omitted,
-            stored:omitted ? '' : f.value,
-            ...(!omitted && {display:f.display,refTable:f.refTable})
-          };
+          const row = {column:f.name, label:labelMap.get(f.name)?.text ?? '',
+            onForm:labelMap.has(f.name) || Boolean(document.getElementById(key) || document.getElementById('sys_readonly.'+key))};
+          if (f.hidden || passwords.includes(f.name)) return {...row, note:'hidden'};
+          if (f.unavailable) return {...row, note:'Value unavailable'};
+          return {...row, stored:f.value, display:f.display, refTable:f.refTable};
         });
         // Add dot-walked columns present on the form (no stored value in this record).
-        for (const l of labels) {
+        const seen = new Set(fields.map(f => f.name));
+        for (const l of labelMap.values()) {
           if (l.column.includes('.') && !seen.has(l.column)) {
-            seen.add(l.column);
-            rowsData.push({
-              column:l.column, label:l.text, onForm:true, dotWalked:true,
-              stored:'', changed:false
-            });
+            data.push({column:l.column, label:l.text, onForm:true, note:'Dot-walked field (no stored value on this record)'});
           }
         }
-        compare(savedTable);
-        renderRows();
+        showRows(data);
       } catch {
-        if (!open || mine !== seq) return;
-        noteEl.textContent = 'Could not read the saved record.';
+        if (open && mine === seq) showProblem('Could not read the saved record.');
       } finally {
-        if (mine === seq) refreshBtn.disabled = false;
+        if (mine === seq) reading = false;
       }
     }
 
-    refreshBtn.addEventListener('click', e => {
-      if (!e.isTrusted) return;
-      void load();
-    });
     void load();
+  }
+
+  // The left edge of the panel can be dragged, or moved with the arrow keys, Home and End.
+  function resizeEdge(aside:HTMLElement) {
+    const edge = el('div', 'edge');
+    edge.setAttribute('role', 'separator');
+    edge.setAttribute('aria-orientation', 'vertical');
+    edge.setAttribute('aria-label', 'Resize fields panel');
+    edge.setAttribute('tabindex', '0');
+    const allowed = () => {
+      const max = Math.floor(window.innerWidth * .9), min = Math.min(280, max);
+      return {min, max, width:Math.round(Math.max(min, Math.min(max, panelWidth)))};
+    };
+    fitPanel = () => {
+      const {min,max,width} = allowed();
+      aside.style.width = `${width}px`;
+      edge.setAttribute('aria-valuemin', String(min));
+      edge.setAttribute('aria-valuemax', String(max));
+      edge.setAttribute('aria-valuenow', String(width));
+      edge.setAttribute('aria-valuetext', `${width} pixels wide`);
+    };
+    const resize = (width:number) => {
+      panelWidth = width;
+      fitPanel();
+    };
+    fitPanel();
+
+    edge.addEventListener('keydown', e => {
+      const step = {ArrowLeft:20, ArrowRight:-20, Home:-Infinity, End:Infinity}[e.key];
+      if (!e.isTrusted || !step || e.altKey || e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      resize(allowed().width + step);
+    });
+    let grabbed = 0;
+    edge.addEventListener('pointerdown', e => {
+      if (!e.isTrusted || e.button !== 0) return;
+      e.preventDefault(); // no text selection while dragging
+      edge.focus();
+      edge.setPointerCapture(e.pointerId);
+      grabbed = allowed().width + e.clientX;
+    });
+    edge.addEventListener('pointermove', e => {
+      if (e.isTrusted && edge.hasPointerCapture(e.pointerId)) resize(grabbed - e.clientX);
+    });
+    return edge;
   }
 
   function openPanel(via:'dblclick'|'keyboard'|'popup') {
     if (window !== window.top && (window.parent !== window.top ||
       window.frameElement?.id !== 'gsft_main' && window.frameElement?.getAttribute('name') !== 'gsft_main')) return;
-    const labels = findLabels();
-    if (!labels.length) return;
+    if (!findLabels().length) return;
     previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     open = true;
     openedHref = location.href;
     openedRecordId = currentUniqueValue();
-    decorateLabels(labels);
-    buildPanel(via, labels);
+    buildPanel(via);
     clearInterval(watchTimer);
     watchTimer = setInterval(() => {
       if (!open) return;
@@ -516,6 +542,8 @@
 
   const onLeave = () => { if (open) closePanel(false); };
 
+  const onResize = () => fitPanel();
+
   const onMessage = (m:any) => {
     if (m?.do === 'toggle-fields') {
       toggle(m.via === 'keyboard' ? 'keyboard' : 'popup');
@@ -532,6 +560,7 @@
     window.removeEventListener('beforeunload', onLeave);
     window.removeEventListener('hashchange', onLeave);
     window.removeEventListener('popstate', onLeave);
+    window.removeEventListener('resize', onResize);
     clearInterval(contextWatch);
     if (chrome.runtime?.id) {
       chrome.runtime.onMessage.removeListener(onMessage);
@@ -550,6 +579,7 @@
   window.addEventListener('beforeunload', onLeave);
   window.addEventListener('hashchange', onLeave);
   window.addEventListener('popstate', onLeave);
+  window.addEventListener('resize', onResize);
   chrome.runtime.onMessage.addListener(onMessage);
   chrome.storage.onChanged.addListener(onStorageChanged);
 })();
