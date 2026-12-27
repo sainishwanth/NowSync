@@ -29,6 +29,7 @@ select {font:inherit;padding:6px}
 #context,#feedback,#draft,code {display:block;margin:8px 0}
 .list {display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .list button {margin:0}
+#target {display:block;margin:12px 0}
 #open {background:#56e2bd;color:#082129;font-weight:bold}
 #draft {font-weight:bold}
 @media (prefers-color-scheme:light) {

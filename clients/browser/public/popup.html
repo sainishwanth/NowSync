@@ -7,10 +7,10 @@
 <section id="connection" hidden aria-label="Instance">
 <div class="bar"><b id="instance"></b><button id="connect">Connect</button></div>
 <div id="context"></div>
+<label id="target" hidden>Send scripts to <select id="editor"><option value="">Default editor</option><option value="neovim">Neovim</option><option value="vscode">VS Code</option><option value="emacs">Emacs</option><option value="none">File only</option></select></label>
 <div id="draft"></div>
 <div id="actions" class="bar" hidden>
 <label id="fields" hidden>Field <select id="field"></select></label>
-<label>Editor <select id="editor"><option value="">Default</option><option value="neovim">Neovim</option><option value="vscode">VS Code</option><option value="emacs">Emacs</option><option value="none">File only</option></select></label>
 <button id="open">Open in editor</button></div>
 <div id="feedback" role="status" aria-live="polite"></div>
 <div id="install" hidden>Run this command in a terminal, then refresh. Replace chrome with chromium, brave or edge if needed.

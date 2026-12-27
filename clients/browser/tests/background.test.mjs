@@ -249,6 +249,23 @@ test('open sends the current identity first and then the target with the chosen 
   assert.deepEqual(service.received.slice(2).map(r=>r[0]),['provider.register','field.open','field.open']);
   assert.deepEqual(service.sent('field.open'),[{...target,field:'script',preferredEditor:'vscode'},{...target,field:'script'}]);
 });
+test('the chosen editor is kept and used by the keyboard command, until the default is chosen again',async()=>{
+  const tab=browser.tab(form,{active:true}), incident=browser.tab('/incident.do?sys_id='+ids.record);start();await connected();
+  const press=async()=>{ browser.commands.onCommand.emit('open-in-editor',tab);await settled();return service.sent('field.open').at(-1).preferredEditor; };
+  assert.equal((await state(tab)).editor,'');
+  for (const editor of ['emacs','neovim','vscode','none']) {
+    await say({do:'editor',editor});
+    assert.equal((await state(tab)).editor,editor);
+    assert.equal((await state(incident)).editor,editor,'also away from a supported record');
+    assert.equal(await press(),editor);
+  }
+  await say({do:'editor',editor:'nano'});
+  assert.equal((await state(tab)).editor,'');
+  assert.equal(await press(),undefined);
+  browser.storage.local.data.editor='nano';
+  assert.equal((await state(tab)).editor,'');
+  assert.equal(await press(),undefined);
+});
 test('open needs a connected instance and a supported table',async()=>{
   const tab=browser.tab(form);start();
   assert.deepEqual(await open(tab),{problem:'not_connected'});

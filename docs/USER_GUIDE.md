@@ -244,7 +244,7 @@ A personal developer instance whose host is `dev` and at least five digits, such
 
 ## Open a first script
 
-Open the form of a saved Script Include, business rule, client script, UI script or widget. In the popup, choose Open in editor. For a widget, choose `script`, `template` or `css` first. The shortcut Alt+Shift+O is the one the extension suggests. It opens the `script` field.
+Open the form of a saved Script Include, business rule, client script, UI script or widget. In the popup, pick your editor under **Send scripts to** and choose Open. The choice is kept. For a widget, choose `script`, `template` or `css` first. The shortcut Alt+Shift+O is the one the extension suggests. It opens the `script` field.
 
 From a terminal, a Script Include is:
 
@@ -264,7 +264,7 @@ The command prints the file path. It also says whether an editor opened it, is s
 nowsync config set default-editor neovim
 ```
 
-`vscode` works the same way. `ask` is the default and does not start an editor. `none` only writes the file. The popup has the same editor choice.
+`vscode` works the same way. `ask` is the default and does not start an editor. `none` only writes the file. In the popup, **Send scripts to** chooses Neovim, VS Code, Emacs or only a file. The browser keeps that choice for Open and for Alt+Shift+O on every instance. Default editor uses the setting above.
 
 To start an editor from NowSync, set the program and its arguments. `{file}` becomes the file path. Arguments are passed as they are. There is no shell, so quotes, `$` and `~` are not special. The program is looked up once and stored as an absolute path.
 

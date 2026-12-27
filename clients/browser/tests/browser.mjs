@@ -213,7 +213,7 @@ try {
  await evaluate("document.querySelector('#connect').click()");
  await until(()=>evaluate("document.querySelector('#context').textContent.includes('Greeting work') && !document.querySelector('#actions').hidden"));
  async function open(expected) {
-   await evaluate("document.querySelector('#editor').value='none';document.querySelector('#open').click()");
+   await evaluate("document.querySelector('#editor').value='none';document.querySelector('#editor').onchange();document.querySelector('#open').click()");
    await until(()=>evaluate("!document.querySelector('#open').disabled"));
    assert.ok(expected.test(await evaluate("document.querySelector('#feedback').textContent")),'open result '+expected);
  }

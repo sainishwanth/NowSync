@@ -62,7 +62,7 @@ The queue holds:
 
 Settings (`config.json`) hold the editor command, the workspace path, and whether push is enabled for an origin such as `https://acmedev.service-now.com`. They do not hold field text. The file can also contain a `defaultSet` flag; it no longer permits a push to a default set. `nowsync push enable` writes only the enabled flag.
 
-The extension stores, in Chrome's local extension storage, the list of origins you clicked Connect for. In session storage, for the current browser session, it stores the origin you are about to grant, and for each connected origin the tab id, the record sys_id, and the last open result (file path, revisions, and status). It does not store field text there. Session storage ends when the browser session ends.
+The extension stores, in Chrome's local extension storage, the list of origins you clicked Connect for and the editor you chose in the popup. In session storage, for the current browser session, it stores the origin you are about to grant, and for each connected origin the tab id, the record sys_id, and the last open result (file path, revisions, and status). It does not store field text there. Session storage ends when the browser session ends.
 
 Native-messaging registration stores the path of the `nowsync` program and the extension id (`com.nowsync.host`). It does not store field text. `nowsync doctor --trace FILE` writes a new local file of counts only: versions, and how many jobs and problems of each kind. It does not write paths, origins, names, tokens, or script text, and it does not upload the file. It will not replace a file that already exists.
 
