@@ -66,7 +66,8 @@ for (const minutes of [0,3]) test(`a late switch that a read ${minutes} minutes 
   const now=Date.now()+minutes*60000;
   if (minutes) t.mock.method(Date,'now',()=>now);
   const el=await popup();
-  assert.match(el['set-status'].textContent,/interrupted switch has arrived. Now in Zulu, Global/);
+  assert.match(el['set-status'].textContent,/^Now in Zulu, Global\. .*Undo returns to Greeting work, Acme App\./);
+  assert.doesNotMatch(el['set-status'].textContent,/arrived|interrupted/);
   assert.equal(session()[markerKey],undefined);
   assert.deepEqual(session()[undoKey].previous,previous);
   assert.deepEqual(stored().recent,[saved(globalSet)]);
@@ -123,6 +124,132 @@ test('Disconnect keeps the marker of an unfinished switch and nothing else, and 
   await ask({do:'connect'});
   assert.equal((await ask({do:'switch-set',target})).problem,'pending');
   assert.equal(puts(instance).length,1);
+});
+
+// What happened: for 10 minutes a switch marker can explain the current set
+
+// later opens the popup as if the given time had passed since now.
+async function later(t,seconds) {
+  const now=realNow()+seconds*1000;
+  t.mock.restoreAll();
+  t.mock.method(Date,'now',()=>now);
+  return popup();
+}
+const realNow=Date.now;
+const now=(pair,button)=>new RegExp(`^Now in ${pair}\\. .*${button} returns to Greeting work, Acme App\\.`);
+
+test('a late scope change that lands on another set gets Go back once the wait is over, but no recent entry',async t=>{
+  const {instance}=await setup();
+  const land=late(instance,'application');
+  await ask({do:'switch-set',target});
+  land();
+  let el=await later(t,30);
+  assert.match(el['set-status'].textContent,/not known yet/);
+  assert.deepEqual(el['set-actions'].all('button'),[]);
+  for (const seconds of [130,140]) {
+    el=await later(t,seconds);
+    assert.match(el['set-status'].textContent,now('Default, Global','Go back'));
+    assert.equal(button(el,'Undo'),undefined);
+    assert.equal(session()[markerKey],undefined);
+    assert.deepEqual(stored()?.recent ?? [],[]);
+  }
+  await button(el,'Go back').onclick();
+  assert.equal(el['set-current'].textContent,'Greeting work · Acme App');
+});
+
+for (const [name,seconds,offered] of [['just before 10 minutes',599,true],['after 10 minutes',600,false]]) {
+  test(`a switch marker ${name} ${offered?'still explains the current set':'goes silently, whoever chose the set'}`,async t=>{
+    const {instance}=await setup();
+    const land=late(instance,'updateset');
+    await ask({do:'switch-set',target});
+    land();
+    const el=await later(t,seconds);
+    assert.equal(el['set-current'].textContent,'Zulu · Global');
+    if (offered) assert.match(el['set-status'].textContent,now('Zulu, Global','Undo'));
+    else assert.equal(el['set-status'].textContent,'');
+    assert.equal(Boolean(button(el,'Undo')),offered);
+    assert.equal(stored()?.recent?.length ?? 0,offered?1:0);
+    assert.equal(session()[markerKey],undefined);
+  });
+}
+
+for (const [name,chosen] of [['is the one from before the switch',ids.set],['is in a scope that is not the target',ids.other]]) test('nothing is offered if the pair '+name,async t=>{
+  const {instance,rows}=await setup();
+  rows.push({...local});
+  late(instance,'updateset');
+  await ask({do:'switch-set',target:{id:local.sys_id,name:local.name,scopeId:ids.scope,scopeName:'Acme App'}});
+  instance.tables.sys_user_preference[0].value=chosen;
+  const el=await later(t,130);
+  assert.equal(el['set-status'].textContent,'');
+  assert.deepEqual(el['set-actions'].all('button'),[]);
+  assert.equal(session()[undoKey],undefined);
+});
+
+for (const answered of [true,false]) test('a push '+(answered?'with':'without')+' an answer keeps the marker of the switch before it',async t=>{
+  const {instance,service}=await setup();
+  const land=late(instance,'application');
+  await ask({do:'switch-set',target});
+  t.mock.method(Date,'now',()=>realNow()+130000);
+  if (!answered) instance.before=(_,method)=>method==='PATCH'?{timeout:true}:undefined;
+  assert.equal(Boolean((await service.ask('provider.update',push)).result),answered);
+  instance.before=()=>{};
+  land();
+  if (!answered) assert.match((await later(t,140))['set-status'].textContent,/not known yet/);
+  const el=await later(t,300);
+  assert.match(el['set-status'].textContent,now('Default, Global','Go back'));
+  assert.ok(button(el,'Go back'));
+  assert.equal(session()[markerKey],undefined);
+});
+
+// A write that still runs
+
+// hold keeps every write back until the returned function is called.
+function hold() {
+  const gate=Promise.withResolvers(), execute=chrome.scripting.executeScript;
+  chrome.scripting.executeScript=async request=>{ if (request.args?.length===5) await gate.promise; return execute(request); };
+  return gate.resolve;
+}
+for (const how of ['Refresh','a second popup']) test(how+' during a switch holds the rows, and the old answer changes nothing there',async()=>{
+  const {instance}=await setup();
+  let el=await popup();
+  const release=hold();
+  const running=switchTo(el,'Zulu').onclick();
+  await wait(10);
+  if (how==='Refresh') void el.refresh.onclick();
+  else el=await popup();
+  await wait(20);
+  const check=()=>{
+    assert.match(el['set-status'].textContent,/^A switch is still running.*Refresh/);
+    assert.ok(switches(el).length && switches(el).every(b=>b.disabled));
+    assert.deepEqual(el['set-actions'].all('button'),[]);
+  };
+  check();
+  release();
+  await running;
+  await wait(20);
+  check();
+  assert.equal(puts(instance).length,2);
+  await reload(el);
+  await wait(20);
+  assert.equal(el['set-current'].textContent,'Zulu · Global');
+  assert.ok(button(el,'Undo'));
+  assert.equal(switchTo(el,'Greeting work').disabled,false);
+});
+
+test('a popup during a push holds the rows and names the push',async()=>{
+  const {service}=await setup();
+  const release=hold();
+  const running=service.ask('provider.update',push);
+  await wait(10);
+  const el=await popup();
+  assert.match(el['set-status'].textContent,/^A push is still running.*Refresh/);
+  assert.ok(switches(el).length && switches(el).every(b=>b.disabled));
+  release();
+  assert.equal((await running).result.revision,'8');
+  await reload(el);
+  await wait(20);
+  assert.equal(el['set-status'].textContent,'');
+  assert.equal(switchTo(el,'Zulu').disabled,false);
 });
 
 // Disconnect in the middle of a switch
@@ -208,6 +335,38 @@ for (const isDefault of ['true','false']) test('without picker access the popup 
   assert.equal(button(el,'Undo'),undefined);
   await reload(el);
   assert.equal(el['set-current'].textContent,'','a later failed read shows nothing old');
+});
+
+for (const isDefault of ['true','false']) test('without picker access an unknown result still shows the pair that the worker read, default '+isDefault,async()=>{
+  const {instance,rows,service}=await setup();
+  instance.before=(_,method)=>method==='PATCH'?{timeout:true}:undefined;
+  await service.ask('provider.update',push);
+  rows[0].is_default=isDefault;
+  instance.denied.add('concoursepicker');
+  const el=await popup();
+  assert.equal(el['set-current'].textContent,'Greeting work · Acme App');
+  assert.match(el['set-warning'].textContent,isDefault==='true'?/will not push/:/^$/);
+  assert.match(el['set-status'].textContent,/not known yet.*Last read: Greeting work, Acme App.*until/);
+  assert.deepEqual(switches(el),[]);
+  instance.signedIn=false;
+  await el.refresh.onclick();
+  await wait(20);
+  assert.equal(el['set-current'].textContent,'','nothing old is shown without a new read');
+  assert.equal(el['set-warning'].hidden,true);
+});
+
+for (const [flag,warning] of [['true',/will not push/],['false',/^$/],['',/unknown/]]) test('a current set without a name that can be shown still gets its warning: '+(flag || 'no flag'),async()=>{
+  const {rows}=await setup();
+  Object.assign(rows[0],{name:'Rel\u200bease',is_default:flag});
+  const el=await popup();
+  assert.match(el['set-current'].textContent,/cannot be shown/);
+  assert.match(el['set-warning'].textContent,warning);
+  assert.equal(el['set-warning'].hidden,flag==='false');
+  await type(el,'Zulu');
+  assert.match(el['set-warning'].textContent,warning);
+  rows[0].is_default='false';
+  await reload(el);
+  assert.equal(el['set-warning'].hidden,true);
 });
 
 test('no warning is shown before the flag has been read, and a cleared search keeps the real one',async()=>{
@@ -507,6 +666,27 @@ test('a history that cannot be saved changes no verified result, and the popup s
   const el=await popup();
   await switchTo(el,'Zulu').onclick();
   assert.match(el['set-status'].textContent,/^Now in Zulu, Global\. Could not save switch history\./);
+});
+
+test('an Undo that cannot be saved is not offered, and the older one is forgotten',async()=>{
+  const {instance,rows}=await setup();
+  rows.push({...local});
+  await ask({do:'switch-set',target:{id:local.sys_id,name:local.name,scopeId:ids.scope,scopeName:'Acme App'}});
+  assert.ok(session()[undoKey]);
+  const el=await popup();
+  const set=chrome.storage.session.set;
+  chrome.storage.session.set=async values=>{ if (undoKey in values) throw Error('quota'); return set(values); };
+  await switchTo(el,'Zulu').onclick();
+  assert.match(el['set-status'].textContent,/^Now in Zulu, Global\. Could not save switch history\./);
+  assert.doesNotMatch(el['set-status'].textContent,/Undo/);
+  assert.deepEqual(el['set-actions'].all('button').map(b=>b.textContent),['Reload active tab']);
+  assert.equal(session()[undoKey],undefined);
+  const land=late(instance,'application');
+  await ask({do:'switch-set',target:back});
+  land();
+  const again=await popup();
+  assert.match(again['set-status'].textContent,/^Now in Same scope|not known yet/);
+  assert.equal(button(again,'Undo'),undefined);
 });
 
 // Reload

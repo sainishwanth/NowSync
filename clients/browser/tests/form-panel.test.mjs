@@ -56,7 +56,8 @@ async function panel(columns={name:{}},id=ids.record) {
     return {name,value:'saved',...field};
   });
   document.createElement=tag=>new Element(tag);
-  document.querySelectorAll=selector=>selector.includes('sys_uniqueValue')?[controls.sys_uniqueValue]:labels;
+  document.querySelectorAll=selector=>selector.includes('sys_uniqueValue')?[controls.sys_uniqueValue]
+    :selector.includes('password')?Object.keys(controls).filter(id=>controls[id].type==='password').map(id=>({id})):labels;
   document.getElementById=id=>controls[id]??null;
   const reply={record:{id,table:'incident'},fields};
   let window;
@@ -298,4 +299,56 @@ test('loading, count and errors are polite messages; a failed refresh leaves no 
     assert.doesNotMatch(root().textContent,/secret|0 of 0/);
     chrome.runtime.sendMessage=async()=>reply;root().click('Refresh');await tick();assert.equal(root().all('LI').length,1);
   }
+});
+
+// Everything in the panel that a user or a screen reader could get.
+const everything=node=>[...Object.values(node.attributes),...node.children.flatMap(c=>typeof c==='string'?[c]:everything(c))].join('\n');
+
+test('password fields are hidden by the type of the control too, and also if they appear during the read',async()=>{
+  const {dbl,root,chrome,reply,addLabel,controls,requests,clipboard}=await panel({name:{}});
+  controls['incident.bare']={type:'password',value:'typed',tagName:'INPUT'};
+  controls['sys_readonly.incident.shut']={type:'password',value:'typed',tagName:'INPUT'};
+  reply.fields.push(...['bare','shut','late','lateinput'].map(name=>({name,value:'secret-'+name,display:'secret shown'})));
+  const gate=Promise.withResolvers();
+  chrome.runtime.sendMessage=async m=>{requests.push(m);await gate.promise;return reply};
+  await dbl();
+  assert.deepEqual([...requests[0].passwords],['bare','shut']);
+  addLabel('late','password2');
+  controls['incident.late']={type:'text',value:'typed',tagName:'INPUT'};
+  controls['incident.lateinput']={type:'password',value:'typed',tagName:'INPUT'};
+  gate.resolve();await tick();
+  for (const mode of ['All','Changed']) {
+    root().click(mode);
+    assert.doesNotMatch(everything(root()),/secret|typed/,mode);
+  }
+  assert.equal(root().all('LI').length,0,'none of them is compared');
+  root().click('All');
+  assert.deepEqual(columnsShown(root()),['name','bare','shut','late','lateinput']);
+  assert.ok(root().all('LI').slice(1).every(row=>/hidden/.test(row.textContent) && row.all('BUTTON').length===1));
+  type(root(),'secret');assert.equal(root().all('LI').length,0);
+  assert.deepEqual(clipboard,[]);
+});
+test('Copy query copies the whole value, not the shortened one',async()=>{
+  const value='x'.repeat(500)+'end';
+  const {dbl,root,clipboard}=await panel({name:{value}});await dbl();
+  assert.doesNotMatch(root().textContent,/xend/);
+  root().click('Copy query');assert.deepEqual(clipboard,['name='+value]);
+});
+test('a record that turns out to be new loses the Changed filter and the old sys_id',async()=>{
+  const {dbl,root,reply}=await panel({name:{}});await dbl();
+  assert.match(root().textContent,new RegExp(ids.record));
+  root().click('Changed');assert.equal(root().all('LI').length,0);
+  reply.unsaved=true;root().click('Refresh');await tick();
+  assert.deepEqual(columnsShown(root()),['name']);
+  assert.doesNotMatch(root().textContent,new RegExp(ids.record));
+  assert.ok(!buttons(root()).includes('Copy sys_id'));
+});
+test('a closed panel is let go, and Disconnect removes the resize listener',async()=>{
+  const {dbl,root,window,chrome}=await panel();await dbl();
+  const closed=root().all('ASIDE')[0];
+  await dbl();
+  window.innerWidth=400;window.fire('resize');
+  assert.equal(closed.style.width,'380px');
+  chrome.runtime.onMessage.emit({do:'fields-disconnect'});
+  assert.equal(window.listeners.get('resize').size,0);
 });

@@ -3,7 +3,7 @@ import {outcomeOf} from './contract.js';
 import {action,el,make} from './popup-dom.js';
 import {inPage,namedDefault} from './provider.js';
 import {loadSavedSets} from './set-history.js';
-import {currentPicker,listUpdateSets,PickerError,savedRows,type PickerCurrent,type SavedSet,type SavedSets,type SwitchTarget,type UpdateSetItem} from './updatesets.js';
+import {currentPicker,listUpdateSets,PickerError,savedRows,type PairIds,type PickerCurrent,type SavedSet,type SavedSets,type SwitchTarget,type UpdateSetItem} from './updatesets.js';
 
 export const deniedText = 'Access denied. ServiceNow only lets administrators use the update set picker by default.';
 export const tableDenied = 'No access to the update set table. Check Table API permissions.';
@@ -34,16 +34,16 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
     if (warning.textContent !== text) warning.textContent = text;
     warning.hidden = !text;
   }
-  // A new pair has no warning until its Default flag has been read. The same pair keeps its warning.
+  // A new pair, or one that cannot be shown, has no warning until its Default flag has been read. The same pair keeps its warning.
   function header(selected?:PickerCurrent) {
-    if (current?.setId !== selected?.setId || current?.scopeId !== selected?.scopeId) warn('');
+    if (!selected || current?.setId !== selected.setId || current.scopeId !== selected.scopeId) warn('');
     current = selected;
     title.textContent = selected ? `${selected.setName} · ${selected.scopeName}` : '';
   }
-  // showFlag tells what was read about the current pair. Without a flag the status is unknown.
-  function showFlag(isDefault?:boolean) {
-    if (!current) return;
-    warn(isDefault || namedDefault(current.setName) ? 'Default: changes here are hard to move, and NowSync will not push.'
+  // showFlag tells what was read about the current pair, or about one that cannot be shown. Without a flag the status is unknown.
+  function showFlag(isDefault?:boolean, hidden?:PairIds) {
+    if (!current && !hidden) return;
+    warn(isDefault || current && namedDefault(current.setName) ? 'Default: changes here are hard to move, and NowSync will not push.'
       : isDefault === false ? '' : 'Default status unknown.');
   }
   function empty() {
@@ -159,10 +159,11 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
     const id = ++turn;
     filter.disabled = switching || !typing;
     note.textContent = 'Loading update sets…';
-    let readCurrent = false;
+    let readCurrent = false, hidden:PairIds|undefined;
     try {
       const selected = verified ?? await inPage(tabId,origin,currentPicker).catch(e=>{
-        if (!(e instanceof PickerError) || e.outcome !== 'current_unreadable') throw e;
+        if (!(e instanceof PickerError) || !e.hidden) throw e;
+        hidden = e.hidden;
         return undefined;
       });
       readCurrent = true;
@@ -172,7 +173,7 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
       const history = await loadSavedSets(origin);
       const {full,extra} = await inPage(tabId,origin,async fetch=>{
         const full = await listUpdateSets(fetch,selected?.scopeId);
-        const extra = await savedRows(fetch,history,full.sets,selected);
+        const extra = await savedRows(fetch,history,full.sets,selected ?? hidden);
         return {full,extra};
       });
       scopes = await readScopes;
@@ -182,7 +183,7 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
       const latest = await loadSavedSets(origin);
       if (!active(id)) return;
       saved = latest;
-      showFlag(extra.flag);
+      showFlag(extra.flag,hidden);
       byId = new Map(extra.sets.map(s=>[s.id,s]));
       missing = extra.missing;
       page = full;
@@ -192,7 +193,7 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
     } catch (e) {
       if (!active(id)) return;
       if (!readCurrent) header(known?.pair);
-      showFlag(readCurrent ? undefined : known?.isDefault);
+      showFlag(readCurrent ? undefined : known?.isDefault,hidden);
       byId.clear();
       failure(e);
       return readCurrent ? current : undefined;

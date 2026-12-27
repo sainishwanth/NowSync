@@ -4,7 +4,7 @@ import {Instance,ids,origin} from './instance.mjs';
 import {Chrome} from './chrome.mjs';
 import {Service} from './service.mjs';
 import {currentPicker,listUpdateSets,switchUpdateSet,pruneSaved,recordRecent,togglePin} from '../dist/updatesets.js';
-import {inPage} from '../dist/provider.js';
+import {inPage,update} from '../dist/provider.js';
 import {start} from '../dist/background.js';
 
 const set2='6'.repeat(32), setGlobalDef='7'.repeat(32), setGlobalWork='8'.repeat(32), setComplete='9'.repeat(32);
@@ -372,7 +372,7 @@ test('recovery skips a running write and holds the lock during its own read',asy
   const running=ask(change);
   await tick();
   assert.ok(marker());
-  assert.equal((await stateFor(tab)).recovery,undefined);
+  assert.deepEqual((await stateFor(tab)).recovery,{ok:false,problem:'switch_in_progress'});
   assert.equal(instance.calls.filter(c=>c===picker+'current').length,1);
   const saved=structuredClone(chrome.storage.session.data);
   gate.resolve();
@@ -532,7 +532,8 @@ for (const method of ['PATCH','PUT']) {
     now++;
     if (method==='PUT') assert.equal((await stateFor(tab)).recovery,undefined);
     assert.equal((await next.ask('provider.update',push)).result.revision,'8');
-    assert.equal(marker(),undefined);
+    // A switch marker no longer blocks, but it can still explain the current set. A push does not remove it.
+    assert.equal(marker()?.phase,method==='PUT'?'application':undefined);
   });
 }
 
@@ -564,4 +565,102 @@ test('session markers precede both PUTs; a restarted worker only reads and never
     assert.deepEqual(writes(instance),[]);
     assert.deepEqual(Object.keys(chrome.storage.session.data),['undo:'+origin],'the marker is gone, and the switch can be undone');
   }
+});
+
+// The answer to a PATCH
+
+const denied=status=>({status,type:'application/json',body:'{"error":{"message":"x"},"status":"failure"}'});
+for (const [name,answer,kept] of [
+  ['400',denied(400)],['401',denied(401)],['403',denied(403)],['404',denied(404)],
+  ['a redirect to sign-in',{redirect:true}],
+  ['200 without sys_updated_by',json({sys_id:ids.record,sys_mod_count:'8',sys_updated_on:'2026-01-02 03:05:06'})],
+  ['200 with a page',{status:200,type:'text/html',body:'<html>'}],
+  ['a reply over the size limit',{status:200,type:'application/json',body:' '.repeat((8<<20)+1)}],
+  ['500',denied(500),true],['502 of a proxy',{status:502,type:'text/html',body:'<html>'},true],
+  ['a timeout',{timeout:true},true],['a lost tab',undefined,true]
+]) test(`PATCH answered with ${name} ${kept?'keeps':'removes'} the marker, and stays unknown to the service`,async()=>{
+  const {instance,tab}=setup();
+  const service=await connected();
+  instance.before=(_,method)=>{
+    if (method!=='PATCH') return;
+    if (!answer) tab.document='moved';
+    return answer;
+  };
+  assert.equal((await service.ask('provider.update',push)).error.data.outcome,'instance_unavailable');
+  assert.equal(marker()?.phase,kept?'push':undefined);
+  instance.before=()=>{};
+  assert.equal((await ask(change)).problem,kept?'pending':undefined);
+  assert.equal(writes(instance).filter(c=>c.startsWith('PATCH')).length,1);
+});
+
+test('a push stops if the connection is gone right before the PATCH, and says that nothing was sent',async()=>{
+  const {instance}=setup();
+  await assert.rejects(update(push,()=>{ assert.equal(marker().phase,'push'); return false; }),e=>e.outcome==='provider_unavailable');
+  assert.deepEqual(writes(instance),[]);
+  assert.equal(marker(),undefined);
+});
+
+for (const reconnect of [false,true]) test('Disconnect during the checks of a push stops the PATCH'+(reconnect?', even after Connect':''),async()=>{
+  const {instance}=setup();
+  const service=await connected();
+  const gone=Promise.withResolvers();
+  chrome.scripting.executeScript=async i=>{
+    const answer=await chrome.execute(i);
+    if (i.args?.[1]?.includes('name=sys_update_set') || decodeURIComponent(i.args?.[1] ?? '').includes('^name=sys_update_set')) {
+      await ask({do:'disconnect',origin});
+      if (reconnect) { chrome.granted.add(origin+'/*'); await ask({do:'connect',origin}); }
+      gone.resolve();
+    }
+    return answer;
+  };
+  void service.ask('provider.update',push);
+  await gone.promise;
+  await new Promise(resolve=>setTimeout(resolve,20));
+  assert.deepEqual(writes(instance),[]);
+  assert.equal(marker(),undefined);
+  if (!reconnect) return;
+  chrome.scripting.executeScript=i=>chrome.execute(i);
+  assert.equal((await service.ask('provider.update',push)).result.revision,'8','a new push works');
+});
+
+test('a push sends nothing if the marker of an earlier write cannot be read',async()=>{
+  const {instance}=setup();
+  const service=await connected();
+  const get=chrome.storage.session.get;
+  let failed=0;
+  chrome.storage.session.get=async name=>{ if (!failed++) throw Error('no'); return get(name); };
+  assert.equal((await service.ask('provider.update',push)).error?.data.outcome,'provider_unavailable');
+  assert.equal(failed,1);
+  assert.deepEqual(writes(instance),[]);
+});
+
+test('recovery names a running push, and two popups at once get the same answer',async()=>{
+  const {instance,tab}=setup();
+  const service=await connected();
+  let during;
+  instance.before=(_,method)=>{ if (method==='PATCH') during=stateFor(tab); };
+  await service.ask('provider.update',push);
+  assert.deepEqual((await during).recovery,{ok:false,problem:'push_in_progress'});
+  instance.before=(_,method)=>method==='PUT'?{timeout:true}:undefined;
+  await ask(change);
+  const [one,two]=await Promise.all([stateFor(tab),stateFor(tab)]);
+  assert.equal(one.recovery.problem,'pending');
+  assert.deepEqual(two.recovery,one.recovery);
+});
+
+for (const phase of ['push','updateset']) test('a marker from the future does not count and is removed: '+phase,async()=>{
+  const {instance,tab}=setup();
+  const service=await connected();
+  instance.tables.sys_user_preference[0].value=setGlobalDef;
+  const previous={setId:ids.set,setName:'Greeting work',scopeId:ids.scope,scopeName:'Acme App'};
+  const future={origin,phase,...(phase==='push'?{}:{target:setGlobalDef,scopeId:'global',previous}),time:Date.now()+86400000};
+  await chrome.storage.session.set({['switch:'+origin]:future});
+  assert.equal((await stateFor(tab)).recovery,undefined);
+  assert.equal(marker(),undefined);
+  assert.equal(chrome.storage.session.data['undo:'+origin],undefined);
+  await chrome.storage.session.set({['switch:'+origin]:future});
+  assert.equal((await ask({...change,target:{id:ids.set,name:'Greeting work',scopeId:ids.scope,scopeName:'Acme App'}})).ok,true);
+  await chrome.storage.session.set({['switch:'+origin]:future});
+  assert.equal((await service.ask('provider.update',push)).result.revision,'8');
+  assert.equal(marker(),undefined);
 });

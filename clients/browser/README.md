@@ -56,7 +56,7 @@ Drag the left edge to change the width, or focus it and use the left and right a
 
 **Changed** checks the form again each time you choose it. It accepts the saved value or its display text. It ignores differences in line endings. It skips currency, prices, durations, journals and read-only text. It also skips a list if the saved choice is missing. An editor may not have put your latest text in the form yet. The panel cannot see that text.
 
-The panel hides password fields and columns whose names contain `password`, `passwd` or `secret`, or end in `_token`. A password field that is not on the form is hidden only if its name matches. The popup list uses only the name rule. An unreadable value gets its own note. **Copy query** skips `^`, control characters, line breaks, `javascript:` prefixes and special words such as `NULL`.
+The panel hides password fields and columns whose names contain `password`, `passwd` or `secret`, or end in `_token`. The type of the label or of the input tells what is a password field. The panel checks this again when the reply arrives. A password field that is not on the form is hidden only if its name matches. The popup list uses only the name rule. An unreadable value gets its own note. **Copy query** skips `^`, control characters, line breaks, `javascript:` prefixes and special words such as `NULL`.
 
 The worker checks the form URL, table, record ID and document before and after the read. It refuses an ambiguous form. Disconnecting, losing site access or reloading the extension closes the panel. The panel is in a closed shadow root, so scripts of the page cannot read its content directly. The page can still see the keys you type in the filter and the text you select in the panel.
 
@@ -64,7 +64,7 @@ This works on classic forms, directly and inside `iframe#gsft_main`. Workspace p
 
 ## Update set switcher
 
-On a connected instance, the popup shows the current set and scope first. Without access to the picker it shows what the session read found, so the current set and its warning stay visible. After **↻ Sets** it shows only what the picker answers. It warns about Default, also about any set named Default, because a push refuses both. If the flag cannot be read, it says **Default status unknown**. If the name of the current set or its scope is empty or has hidden characters, the popup says that it cannot be shown. The list is still there, but nothing can be switched, undone or pushed.
+On a connected instance, the popup shows the current set and scope first. Without access to the picker it shows what the session read found, so the current set and its warning stay visible. After **↻ Sets** it shows only what the picker answers. It warns about Default, also about any set named Default, because a push refuses both. If the flag cannot be read, it says **Default status unknown**. If the name of the current set or its scope is empty or has hidden characters, the popup says that it cannot be shown. The Default warning still works. The list is still there, but nothing can be switched, undone or pushed.
 
 The list starts with the current scope. It counts unreadable rows and skips them. Search by set name or scope. Typing always searches the instance, because the instance can leave out rows without saying so. The text can have up to 80 characters. `^`, control or hidden characters, line breaks and `javascript:` at the start are refused. Clear the box to load the first page again.
 
@@ -72,7 +72,11 @@ You can pin sets with a star. A pinned set that the instance does not find is sh
 
 A push and a switch never overlap in this extension while answers arrive in time. Try again after the first finishes. Entering a scope selects the last set used there. On a first visit, ServiceNow selects Default and can create it if missing. NowSync checks the scope before selecting another set. It skips that step if the target is already current. It checks both IDs before reporting success.
 
-Before each write (scope change, set change or push) NowSync stores a marker for that instance in session storage. If it cannot store the marker, it sends nothing. A definite answer removes the marker. Without one, for example after a timeout, a 5xx answer to a set or scope change, or a stopped worker, no push and no switch starts for 120 seconds after the write began. The popup then shows the last read set, "not known yet" and the time when the wait ends. A switch ends the wait earlier when a read shows its target scope and set. After 120 seconds the marker no longer counts, even if nobody can read the picker. A page that wakes up after the 18-second limit sends nothing.
+Before each write (scope change, set change or push) NowSync stores a marker for that instance in session storage. If it cannot store the marker, it sends nothing. A definite answer removes the marker. Every answer below 500 is definite, also a refused push, a redirect to sign-in, or a saved push whose reply lacks a field. A timeout, a 5xx answer, a lost tab or a stopped worker is not. Then no push and no switch starts for 120 seconds after the write began. The popup shows the last read set, "not known yet" and the time when the wait ends. Without access to the picker it shows the set that the session read found. A switch ends the wait earlier when a read shows its target scope and set. After 120 seconds the marker stops nothing, even if nobody can read the picker. A marker with a time in the future does not count and is removed. A page that wakes up after the 18-second limit sends nothing.
+
+The marker of a switch can explain the current set for 10 minutes after the write. The first good read after the wait, or a read that shows the target, uses it up. If the scope is the target scope and the pair differs from the one before, the popup says "Now in" with the set and scope. It offers **Undo** for the exact target and **Go back** for any other set. It cannot know whether the late switch or you chose that set. Only the exact target becomes a recent set. A push in between keeps this marker. After 10 minutes it is removed without a message.
+
+While a push or switch still runs, a refreshed or second popup says so and offers no switch, Undo or Go back. Refresh to check.
 
 Some cases are not covered:
 
@@ -80,9 +84,9 @@ Some cases are not covered:
 - An instance can finish a write after more than 120 seconds.
 - Reloading the extension or closing the browser clears session storage, and the marker with it.
 
-Use **Undo** after success or **Go back** after a partial switch. Both work after you reopen the popup in the same browser session. They stop if the current set or scope has changed. If the previous set was closed, deleted or moved, the click is refused and Undo goes away. A late switch that a later check finds in place also gets its Undo and its place in the recent sets. While a result is not known yet, the popup shows the last read set but no Undo, no Go back and no working switch button. **Reload active tab** asks for a second click on new forms, with unsaved changes or when the popup cannot tell. After a late reply or a stopped worker, NowSync only reads. It never repeats a write.
+Use **Undo** after success or **Go back** after a partial switch. Both work after you reopen the popup in the same browser session. They stop if the current set or scope has changed. If the previous set was closed, deleted or moved, the click is refused and Undo goes away. If NowSync cannot save the way back, it does not offer **Undo** or **Go back**, and it forgets the older one. While a result is not known yet, the popup shows the last read set but no Undo, no Go back and no working switch button. **Reload active tab** asks for a second click on new forms, with unsaved changes or when the popup cannot tell. After a late reply or a stopped worker, NowSync only reads. It never repeats a write.
 
-Disconnect removes pins, recent sets and Undo for that instance. It also stops a running switch before its next write. The marker of a write without a definite answer stays, because that write can still arrive. It counts until its 120 seconds are over, also after you connect again.
+Disconnect removes pins, recent sets and Undo for that instance. It also stops a running switch before its next write, and a push that has not sent its write yet. The marker of a write without a definite answer stays, because that write can still arrive. It counts until its 120 seconds are over, also after you connect again.
 
 ## What it reads
 

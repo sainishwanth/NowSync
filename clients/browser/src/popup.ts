@@ -227,6 +227,7 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
   const notKnown = (until?:number, last?:PickerCurrent) => ['The result of the last push or switch is not known yet.',
     last && `Last read: ${last.setName}, ${last.scopeName}.`,
     until && `New pushes and switches wait until ${new Date(until).toLocaleTimeString()}.`, 'Refresh to check.'].filter(Boolean).join(' ');
+  const nowIn = (p:PickerCurrent) => `Now in ${p.setName}, ${p.scopeName}.`;
   function setBusy(value:boolean) {
     busy = value;
     reloadListBtn.disabled = value;
@@ -244,14 +245,18 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
     reloadListBtn.onclick = () => void connection();
   }
 
-  function unknownResult(until?:number) {
+  function unknownResult(until?:number, known?:Known) {
     // Discard any list reads started before the switch. Refresh starts a new turn.
     ++switcherTurn;
     reloadListBtn.disabled = false;
     current = undefined;
     list.clear();
+    if (known) {
+      list.header(known.pair);
+      list.showFlag(known.isDefault);
+    }
     clearActions();
-    statusEl.textContent = until ? notKnown(until)+' Sign in first if needed.' : 'The scope or set may have changed. Sign in and refresh to check.';
+    statusEl.textContent = until ? notKnown(until,known?.pair)+' Sign in first if needed.' : 'The scope or set may have changed. Sign in and refresh to check.';
     reloadListBtn.onclick = () => void connection();
   }
 
@@ -272,7 +277,7 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
         const changed = prev && !matches(pair(prev),current);
         const destination = `${current.setName}, ${current.scopeName}.`;
         if (res.ok) {
-          statusEl.textContent = `Now in ${destination}`;
+          statusEl.textContent = nowIn(current);
         } else if (res.problem === 'scope_denied') {
           scopes?.delete(target.scopeId);
           statusEl.textContent = `${scopeDenied} Current: ${destination}`;
@@ -284,7 +289,7 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
           statusEl.textContent = `Could not switch. Current: ${destination}`;
         }
         if (res.historyFailed) statusEl.textContent += ' Could not save switch history.';
-        if (prev && changed && res.problem !== 'pending') await offerReturn(pair(prev),pair(current),res.ok);
+        if (prev && changed && res.problem !== 'pending') await offerReturn(res.historyFailed ? undefined : pair(prev),pair(current),res.ok);
       } else if (res.reason === 'changed') {
         statusEl.textContent = 'The scope or set changed since the switch. Nothing was written.';
       } else if (res.reason === 'missing') {
@@ -329,11 +334,12 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
     }
   }
 
-  async function offerReturn(previous:Pair, expected:Pair, ok:boolean) {
+  // Without previous there is no saved way back, only the reload.
+  async function offerReturn(previous:Pair|undefined, expected:Pair, ok:boolean) {
     const page = await inspect(tabId,origin);
     if (!live() || !current || !matches(expected,current)) return;
     statusEl.textContent += ' Open forms can keep the old scope until they are reloaded.';
-    if (canEnter(previous.scope)) {
+    if (previous && canEnter(previous.scope)) {
       const target = {id:previous.sys_id,name:previous.name,scopeId:previous.scope,scopeName:previous.scopeName};
       const label = ok ? 'Undo' : 'Go back', place = `${target.name}, ${target.scopeName}`;
       buttons.push(action(label,()=>doSwitch(target,expected),`${label}: back to ${place}`));
@@ -369,32 +375,34 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
     actionsEl.hidden = false;
   }
 
-  // landed is the pair of a late switch that the worker has just found in place.
+  // landed is the pair that the worker has just found after a write without an answer. It does not say who chose it.
   async function refreshSets({known,landed}:{known?:Known; landed?:PickerCurrent} = {}) {
     clearActions();
-    statusEl.textContent = !landed ? '' : `The interrupted switch has arrived. Now in ${landed.setName}, ${landed.scopeName}.`
-      + (recovery?.historyFailed ? ' Could not save switch history.' : '');
+    statusEl.textContent = !landed ? '' : nowIn(landed) + (recovery?.historyFailed ? ' Could not save switch history.' : '');
     const selected = await list.load(landed,{known});
     if (!live() || busy || !selected) return;
     current = selected;
     const undo = await lastSwitch(origin).catch(()=>undefined);
     if (!live() || busy || current !== selected || !undo || !matches(undo.current,selected)) return;
-    if (!landed) statusEl.textContent = undo.ok ? 'Last switch verified.' : 'The last switch changed your selection.';
+    statusEl.textContent = nowIn(selected);
     await offerReturn(undo.previous,undo.current,undo.ok);
   }
-  if (recovery?.problem === 'unknown') return unknownResult(recovery.until);
-  reloadListBtn.disabled = false;
-  if (recovery?.problem === 'pending') {
-    clearActions();
-    wait();
-    statusEl.textContent = notKnown(recovery.until,recovery.current);
-    current = await list.load(recovery.current);
-    return;
-  }
-  reloadListBtn.onclick = () => refreshSets();
   // Without access to the picker, what the worker has just read about the session is shown instead.
   const set = instance?.updateSet, scope = instance?.scope;
   const known = set && scope && {pair:{setId:set.id,setName:set.name,scopeId:scope.id,scopeName:scope.name},isDefault:set.isDefault};
+  if (recovery?.problem === 'unknown') return unknownResult(recovery.until,known);
+  reloadListBtn.disabled = false;
+  const held = recovery?.problem === 'pending' ? notKnown(recovery.until,recovery.current)
+    : recovery?.problem === 'switch_in_progress' ? 'A switch is still running, so this can change. Refresh to check.'
+    : recovery?.problem === 'push_in_progress' ? 'A push is still running. Refresh to check.' : '';
+  if (held) {
+    clearActions();
+    wait();
+    statusEl.textContent = held;
+    current = await list.load(recovery?.current,{known});
+    return;
+  }
+  reloadListBtn.onclick = () => refreshSets();
   await refreshSets({known,landed:recovery?.current});
 }
 const moved = 'The page changed. Refresh NowSync.';

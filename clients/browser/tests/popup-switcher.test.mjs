@@ -8,7 +8,7 @@ import {switchUpdateSet} from '../dist/updatesets.js';
 
 const setDef='6'.repeat(32), setGlobalDef='7'.repeat(32), setGlobalWork='8'.repeat(32);
 
-async function openPopup({isDefault=false,unsaved=false,denied=false,switchReply,before,recovery,scopeGate}={}) {
+async function openPopup({isDefault=false,unsaved=false,denied=false,signedOut=false,switchReply,before,recovery,scopeGate}={}) {
   const elements=dom();
   const instance=new Instance();
   instance.tables.sys_update_set=[
@@ -38,7 +38,7 @@ async function openPopup({isDefault=false,unsaved=false,denied=false,switchReply
       return {
         origin,connected:true,host:'ready',editor:'',doubleClick:true,recovery,
         look:{servicenow:true,unsaved,record:{table:'sys_script_include',id:ids.record}},
-        instance:{origin,user:{id:ids.user,name:'Dev Example'},scope:{id:ids.scope,name:'Acme App'},
+        instance:signedOut?undefined:{origin,user:{id:ids.user,name:'Dev Example'},scope:{id:ids.scope,name:'Acme App'},
           updateSet:{id:ids.set,name:'Greeting work',state:'in progress',isDefault},production:false}
       };
     }
@@ -225,8 +225,8 @@ test('recovery reports an interruption, failed read or a pending result and its 
   const current={scopeId:ids.scope,scopeName:'Acme App',setName:'Greeting work',setId:ids.set};
   const until=Date.now()+120000;
   const recovered=await openPopup({recovery:{ok:false,current}});
-  assert.match(recovered.elements['set-status'].textContent,/interrupted/i);
-  const failed=await openPopup({recovery:{ok:false,problem:'unknown',until}});
+  assert.equal(recovered.elements['set-status'].textContent,'Now in Greeting work, Acme App.');
+  const failed=await openPopup({signedOut:true,recovery:{ok:false,problem:'unknown',until}});
   assert.equal(failed.elements['set-current'].textContent,'');
   assert.match(failed.elements['set-status'].textContent,/not known yet.*until/i);
   const {elements}=await openPopup({recovery:{ok:false,problem:'pending',current,until}});

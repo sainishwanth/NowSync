@@ -85,9 +85,14 @@
     return found;
   }
 
-  function password(label:LabelInfo) {
-    const control = document.getElementById(`${label.table}.${label.column}`) as HTMLInputElement|null;
-    return label.type === 'password' || label.type === 'password2' || control?.type === 'password';
+  // passwordColumns names the password fields that the form has now, by the type of the label or of the control.
+  function passwordColumns(table?:string) {
+    const names = findLabels().filter(l => l.type === 'password' || l.type === 'password2').map(l => l.column);
+    for (const {id} of document.querySelectorAll('input[type="password"]')) {
+      const name = id.replace(/^sys_readonly\./, '');
+      if (name.startsWith(table + '.')) names.push(name.slice(name.indexOf('.') + 1));
+    }
+    return [...new Set(names)];
   }
 
   function canCopyQuery(value:string) {
@@ -399,7 +404,7 @@
       reading = true;
       noteEl.textContent = 'Reading saved record…';
       try {
-        const passwords = labels.filter(password).map(l=>l.column);
+        const passwords = passwordColumns(labels[0]?.table);
         const reply:any = await chrome.runtime.sendMessage({do:'form-fields',passwords});
         if (!open || mine !== seq || location.href !== startHref || currentUniqueValue() !== openedRecordId) return;
         if (reply?.unsaved) {
@@ -426,12 +431,14 @@
         tabs.hidden = false;
         filterInput.placeholder = 'Filter column, label, value, display…';
 
+        // A password field can appear while the record is being read.
+        const secret = new Set([...passwords, ...passwordColumns(rec.table)]);
         const fields = reply.fields as Field[];
         const data = fields.map((f):RowData => {
           const key = `${rec.table}.${f.name}`;
           const row = {column:f.name, label:labelMap.get(f.name)?.text ?? '',
             onForm:labelMap.has(f.name) || Boolean(document.getElementById(key) || document.getElementById('sys_readonly.'+key))};
-          if (f.hidden || passwords.includes(f.name)) return {...row, note:'hidden'};
+          if (f.hidden || secret.has(f.name)) return {...row, note:'hidden'};
           if (f.unavailable) return {...row, note:'Value unavailable'};
           return {...row, stored:f.value, display:f.display, refTable:f.refTable};
         });

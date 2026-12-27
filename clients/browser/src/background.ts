@@ -7,7 +7,7 @@ import {pendingWrite,readMarker} from './marker.js';
 import {capture,identity,inPage,names,read,scope,update,updates} from './provider.js';
 import {Session} from './session.js';
 import {forgetUndo,history,lastSwitch} from './set-history.js';
-import {recoverSwitch,switchUpdateSet} from './updatesets.js';
+import {recoverSwitch,switchUpdateSet,type SwitchResult} from './updatesets.js';
 
 // Without a needed operation the service is too old. Without an optional one only that operation is off.
 const needed = ['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','provider.updates','field.open'];
@@ -28,7 +28,7 @@ export function start(offers = {needed,optional}) {
   const registered = new Map<string,Instance>();
   // Claim an origin before the first await. Never queue a write behind another one.
   const writing = new Map<string,'push'|'switch'>();
-  // Origins that were disconnected since their last switch began.
+  // Origins that were disconnected since their last write began.
   const disconnected = new Set<string>();
   let session:Session|undefined, host = 'connecting';
 
@@ -151,9 +151,10 @@ export function start(offers = {needed,optional}) {
       if (!field.writable) throw new Refusal('field_read_only');
       if (writing.has(p.origin)) throw new Refusal('provider_unavailable');
       writing.set(p.origin,'push');
+      disconnected.delete(p.origin);
       try {
         if (await pendingWrite(p.origin).catch(()=>true)) throw new Refusal('provider_unavailable');
-        return await update(p);
+        return await update(p,()=>!disconnected.has(p.origin));
       } finally { writing.delete(p.origin); }
     }
     if (method === 'provider.capture') {
@@ -234,15 +235,32 @@ export function start(offers = {needed,optional}) {
     await chrome.tabs.sendMessage(tabId,{do:'toggle-fields',via},{documentId:form.documentId}).catch(()=>{});
     return {};
   }
-  async function recovery(origin:string) {
+  // Without a saved Undo there is none. An older one would lead somewhere else.
+  async function remember(origin:string,res:SwitchResult) {
+    try { await sets.remember(origin,res); }
+    catch {
+      res.historyFailed = true;
+      await forgetUndo(origin).catch(()=>{});
+    }
+  }
+  // Two popups can ask at once. Both get the same answer, so neither takes the other's read for a switch.
+  const recovering = new Map<string,Promise<SwitchResult|undefined>>();
+  function recovery(origin:string) {
+    const work = recovering.get(origin) ?? recover(origin).finally(()=>recovering.delete(origin));
+    recovering.set(origin,work);
+    return work;
+  }
+  async function recover(origin:string):Promise<SwitchResult|undefined> {
     const marker = await readMarker(origin);
-    if (!marker || writing.has(origin)) return;
+    const running = writing.get(origin);
+    if (running) return {ok:false,problem:running+'_in_progress'};
+    if (!marker) return;
     writing.set(origin,'switch');
     try {
       // Only a switch can make Undo wrong. A late push does not change the selection.
       if (marker.phase !== 'push') await forgetUndo(origin);
       const res = await recoverSwitch(origin);
-      if (res?.ok) await sets.remember(origin,res).catch(()=>{ res.historyFailed = true; });
+      if (res && !res.problem) await remember(origin,res);
       return res;
     }
     finally { writing.delete(origin); }
@@ -299,8 +317,8 @@ export function start(offers = {needed,optional}) {
       writing.set(origin,'switch');
       disconnected.delete(origin);
       try {
-        const pending = await pendingWrite(origin);
-        if (pending) return {ok:false,problem:'pending',until:pending.until};
+        const until = await pendingWrite(origin);
+        if (until) return {ok:false,problem:'pending',until};
         const undo = m.expected && await lastSwitch(origin);
         if (m.expected && (!undo || undo.current.sys_id !== m.expected.sys_id || undo.current.scope !== m.expected.scope
           || undo.previous.sys_id !== m.target.id || undo.previous.scope !== m.target.scopeId)) {
@@ -312,7 +330,7 @@ export function start(offers = {needed,optional}) {
         // The previous set is gone or has moved, or the selection changed. This Undo can never work.
         if (undo && res.reason) await forgetUndo(origin).catch(()=>{});
         // A storage failure cannot change the verified result of a write.
-        await sets.remember(origin,res).catch(()=>{ res.historyFailed = true; });
+        await remember(origin,res);
         // Re-register the instance so the service sees the new update set and scope.
         await refresh(origin).catch(()=>{});
         return res;
