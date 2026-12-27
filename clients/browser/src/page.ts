@@ -1,7 +1,7 @@
 // Chrome serializes these functions into the page's own world. Keep everything they need inside them.
 // The page can change what they return, so the caller checks it again.
 export type Reply = {kind:'reply'; status:number; type:string; body:string} | {kind:'gone'|'redirect'|'large'|'network'|'timeout'|'unsent'};
-export type Look = {servicenow:boolean; unsaved:boolean; newRecord?:boolean; record?:{table:string; id:string}};
+export type Look = {servicenow:boolean; unsaved:boolean; clean?:boolean; newRecord?:boolean; record?:{table:string; id:string}};
 type Page = Window & {
   g_ck?: unknown;
   g_form?: {getTableName():string; getUniqueValue():string; isNewRecord?():boolean; modified?:unknown};
@@ -149,6 +149,7 @@ export function look(origin:string, tables:string[]): Look {
   try {
     if (window.location.origin !== origin) return found;
     const pages:Page[] = [window];
+    let clean = false, doubt = false;
     // The navigation shell may keep its classic frame inside open shadow roots.
     const roots:(Document|ShadowRoot)[] = [window.document];
     for (const root of roots) {
@@ -162,6 +163,7 @@ export function look(origin:string, tables:string[]): Look {
     for (const page of pages) {
       try {
         if (typeof page.g_ck === 'string' && page.g_ck) found.servicenow = true;
+        if (page.g_form && page.g_form.modified !== false) doubt = true;
         const url = new URL(page.location.href);
         const table = /^\/([a-z0-9_]+)\.do$/.exec(url.pathname)?.[1];
         const ids = url.searchParams.getAll('sys_id'), form = page.g_form;
@@ -171,7 +173,10 @@ export function look(origin:string, tables:string[]): Look {
         if (form && form.getTableName() !== table) continue;
         const isNew = form?.isNewRecord?.();
         if (isNew === true) {
-          if (!ids.length || id === '-1') found.newRecord = true;
+          if (!ids.length || id === '-1') {
+            found.newRecord = true;
+            found.unsaved ||= form?.modified === true;
+          }
           continue;
         }
         if (!/^[a-f0-9]{32}$/.test(id)) continue;
@@ -182,9 +187,13 @@ export function look(origin:string, tables:string[]): Look {
         const asked = /^sys_id=([a-f0-9]{32})$/i.exec(url.searchParams.get('sysparm_query') ?? '');
         if (!ids.length && asked && asked[1].toLowerCase() !== id) continue;
         found.record = {table, id};
-        found.unsaved = form?.modified === true;
-      } catch { /* a frame that is loading or belongs to another origin */ }
+        // A URL alone cannot confirm that reloading is safe.
+        found.unsaved ||= form?.modified === true;
+        if (form?.modified === false) clean = true;
+      } catch { doubt = true; /* a frame that is loading or belongs to another origin */ }
     }
+    // One form that does not say that it is unchanged is enough to ask before reloading.
+    if (clean && !doubt) found.clean = true;
   } catch { /* the page is going away */ }
   return found;
 }

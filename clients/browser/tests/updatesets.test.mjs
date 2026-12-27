@@ -336,7 +336,8 @@ test('a late application write blocks both operations even after a partial match
   instance.tables.sys_user_preference[0].value=target.id;
   assert.equal((await state()).recovery.current.setId,target.id);
   assert.equal(writes(instance).length,1);
-  assert.deepEqual(chrome.storage.session.data,{});
+  assert.equal(marker(),undefined);
+  assert.equal(chrome.storage.session.data['undo:'+origin].previous.sys_id,ids.set,'the late switch can be undone');
 });
 
 const stateFor=tab=>ask({do:'state',tabId:tab.id,url:tab.url});
@@ -541,10 +542,14 @@ test('session markers precede both PUTs; a restarted worker only reads and never
   const markers=[];
   instance.before=(_,method)=>{ if (method==='PUT') markers.push(structuredClone(chrome.storage.session.data)); };
   await ask(change);
-  assert.deepEqual(chrome.storage.session.data,{});
+  assert.deepEqual(chrome.storage.session.data,{['undo:'+origin]:{
+    previous:{sys_id:ids.set,name:'Greeting work',scope:ids.scope,scopeName:'Acme App'},
+    current:{sys_id:target.id,name:target.name,scope:'global',scopeName:'Global'},ok:true
+  }});
+  const previous={setId:ids.set,setName:'Greeting work',scopeId:ids.scope,scopeName:'Acme App',scope:'x_acme_app'};
   for (const [index,phase] of ['application','updateset'].entries()) {
     const marker=Object.values(markers[index])[0];
-    assert.deepEqual(marker,{origin,phase,target:target.id,scopeId:target.scopeId,time:marker?.time});
+    assert.deepEqual(marker,{origin,phase,target:target.id,scopeId:target.scopeId,previous,time:marker?.time});
     assert.equal(typeof marker.time,'number');
     await chrome.storage.session.set(markers[index]);
     chrome.reloadExtension();
@@ -557,6 +562,6 @@ test('session markers precede both PUTs; a restarted worker only reads and never
     assert.equal(state.recovery.current.setId,target.id);
     assert.ok(instance.calls.includes(picker+'current'));
     assert.deepEqual(writes(instance),[]);
-    assert.deepEqual(chrome.storage.session.data,{});
+    assert.deepEqual(Object.keys(chrome.storage.session.data),['undo:'+origin],'the marker is gone, and the switch can be undone');
   }
 });

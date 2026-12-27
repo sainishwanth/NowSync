@@ -305,6 +305,9 @@ export async function updates({origin,updateSetId,offset,limit}:ProviderUpdatesP
   });
 }
 
+// A push refuses a set with this name, whatever its flag says.
+export const namedDefault = (name:string) => name.trim().toLowerCase() === 'default';
+
 const stamp =/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/;
 const counted = (v:unknown) => typeof v === 'string' && /^[0-9]{1,10}$/.test(v) ? v : undefined;
 
@@ -316,7 +319,7 @@ export async function update(p:ProviderUpdateParams): Promise<ProviderUpdateResu
     const user = await signedIn(fetch);
     const set = (await updateSet(fetch, p.updateSetId))?.set;
     // The same rule as in the service, applied again right before the request.
-    if (!set || set.isDefault !== false || set.name.trim().toLowerCase() === 'default') throw new Refusal('update_rejected');
+    if (!set || set.isDefault !== false || namedDefault(set.name)) throw new Refusal('update_rejected');
     const got = await record(fetch, p.table, p.recordId, 'sys_id,sys_mod_count,sys_scope');
     const prefs = await result(fetch, table('sys_user_preference', 'name,value', `user=${user.id}^name=sys_update_set`, 10));
     const values = !('access' in prefs) && Array.isArray(prefs.value) ? prefs.value.filter(row => row?.name === 'sys_update_set').map(row => row.value) : undefined;

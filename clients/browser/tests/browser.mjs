@@ -284,7 +284,7 @@ try {
  sessionId=await attach(await until(findPopup));
  await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Connect' && !document.querySelector('#connection').hidden"));
  await evaluate("document.querySelector('#connect').click()");
- await until(()=>evaluate("document.querySelector('#context').textContent.includes('Greeting work') && !document.querySelector('#actions').hidden"));
+ await until(()=>evaluate("document.querySelector('#set-current').textContent==='Greeting work · Acme App' && !document.querySelector('#actions').hidden"));
  async function open(expected) {
    await evaluate("document.querySelector('#editor').value='none';document.querySelector('#editor').onchange();document.querySelector('#open').click()");
    await until(()=>evaluate("!document.querySelector('#open').disabled"));
@@ -485,13 +485,59 @@ try {
  await cdp.send('Extensions.triggerAction',{id,targetId});
  sessionId=await attach(await until(findPopup));
  await until(()=>evaluate("!document.querySelector('#switcher').hidden && [...document.querySelectorAll('#set-list li')].some(li=>li.textContent.includes('Global work') && li.textContent.includes('Switch to Global and this set'))"));
- await evaluate("[...document.querySelectorAll('#set-list li')].find(li=>li.textContent.includes('Global work')).querySelectorAll('button')[1].click()");
+ const shots=process.env.SWITCHER_SHOTS;
+ async function picture(name) {
+   if (!shots) return;
+   assert.equal(await evaluate('document.body.offsetWidth'),360);
+   for (const value of ['light','dark']) {
+     await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value}]});
+     await pause();
+     const width=await evaluate(`[innerWidth,document.documentElement.scrollWidth,document.body.scrollWidth,...[...document.querySelectorAll('*')].filter(e=>e.scrollWidth>e.clientWidth && e.clientWidth).map(e=>[e.id,e.tagName,e.scrollWidth,e.clientWidth])]`);
+     assert.ok(await evaluate('document.body.scrollWidth<=360 && document.querySelector("#set-results").scrollWidth<=document.querySelector("#set-results").clientWidth'),JSON.stringify(width));
+     const image=await send('Page.captureScreenshot',{format:'png'});
+     writeFileSync(resolve(shots,`${name}-${value}.png`),Buffer.from(image.data,'base64'));
+   }
+ }
+ assert.ok(await evaluate(`[...document.querySelectorAll('#set-note,#set-status,#set-current,#set-warning')].every(e=>e.role==='status' && e.getAttribute('aria-live')==='polite')`));
+ await picture('normal');
+ if (shots) {
+   remote.tables.sys_update_set[0].is_default='true';
+   await evaluate("document.querySelector('#set-reload-list').click()");
+   await until(()=>evaluate("document.querySelector('#set-warning').textContent.startsWith('Default:')"));
+   await picture('default');
+   remote.tables.sys_update_set[0].is_default='false';
+   remote.unavailableScopes.add('global');
+   await evaluate("document.querySelector('#refresh').click()");
+   await until(()=>evaluate("!!document.querySelector('.set-denied')"));
+   await picture('denied');
+   remote.unavailableScopes.clear();
+   await evaluate("document.querySelector('#refresh').click()");
+   await until(()=>evaluate("document.querySelector('#set-list').textContent.includes('Switch to Global')"));
+ }
+ await evaluate(`(()=>{const b=[...document.querySelectorAll('#set-list li')].find(li=>li.textContent.includes('Global work')).querySelectorAll('button')[1];b.focus();b.click()})()`);
  await until(()=>evaluate("document.querySelector('#set-status').textContent.startsWith('Now in Global work, Global.')"));
+ // The pressed button is gone. The focus goes on to the way back, as soon as the list is ready.
+ await until(()=>evaluate("document.activeElement.getAttribute('aria-label')==='Undo: back to Greeting work, Acme App'"));
  assert.equal(await evaluate("document.querySelector('#set-current').textContent"),'Global work · Global');
  assert.ok(await evaluate("[...document.querySelectorAll('#set-actions button')].some(b=>b.textContent==='Undo')"),'Undo offered');
  assert.ok(await evaluate("[...document.querySelectorAll('#set-actions button')].some(b=>b.textContent==='Reload active tab')"),'Reload offered');
  assert.match(await evaluate("document.querySelector('#set-status').textContent"),/keep the old scope until they are reloaded/);
 
+ assert.doesNotMatch(await evaluate("document.querySelector('header').innerText+document.querySelector('#context').innerText"),/Read only|No request|Greeting work|Acme App/);
+ await until(()=>evaluate("document.querySelector('#set-quick').textContent.includes('Global work')"));
+ await picture('switched');
+ await closePopup();
+ await cdp.send('Extensions.triggerAction',{id,targetId});
+ sessionId=await attach(await until(findPopup));
+ await until(()=>evaluate("document.querySelector('#set-actions')?.innerText.includes('Undo')"));
+ if (shots) {
+   remote.before=(path,method)=>{ if (method==='PUT') remote.signedIn=false; };
+   await evaluate("document.querySelector('#set-actions button').click()");
+   await until(()=>evaluate("document.querySelector('#set-status').innerText.includes('may have changed')"));
+   await picture('unknown');
+   remote.signedIn=true;
+   remote.before=()=>{};
+ }
  // Disconnect tears down form-fields content script so double-click no longer opens the panel.
  await evaluate("document.querySelector('#connect').click()");
  await until(()=>evaluate("document.querySelector('#connect').textContent==='Connect'"));

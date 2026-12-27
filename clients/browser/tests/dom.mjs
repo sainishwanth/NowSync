@@ -7,11 +7,16 @@ class Element {
   value='';
   constructor(tag) { this.tag=tag; }
   get textContent() { return this.children.map(c=>typeof c==='string'?c:c.textContent).join(''); }
-  set textContent(text) { this.children=[String(text)]; }
+  set textContent(text) { this.replaceChildren(String(text)); }
   append(...all) { this.children.push(...all); }
-  replaceChildren(...all) { this.children=all; }
+  // As in a browser, removing the focused element moves the focus to the body.
+  replaceChildren(...all) {
+    if (this.children.some(c=>typeof c!=='string' && c.contains(document.activeElement))) document.activeElement=document.body;
+    this.children=all;
+  }
+  contains(other) { return this===other || this.children.some(c=>typeof c!=='string' && c.contains(other)); }
   setAttribute(name,value) { this.attributes[name]=String(value); }
-  focus() { document.activeElement=this; }
+  focus() { if (!this.disabled) document.activeElement=this; }
   // all lists the elements below this one that have the tag.
   all(tag) { return this.children.flatMap(c=>typeof c==='string'?[]:[...(c.tag===tag?[c]:[]),...c.all(tag)]); }
 }
