@@ -15,7 +15,7 @@ pkgrel=1
 pkgdesc='Edit ServiceNow scripts in Neovim, VS Code or Emacs through the signed-in browser (unsigned pre-release)'
 arch=('x86_64' 'aarch64')
 url='https://github.com/sainishwanth/NowSync'
-license=('LicenseRef-NowSync')
+license=('MIT')
 provides=('nowsync')
 conflicts=('nowsync')
 optdepends=('neovim: edit in Neovim'
@@ -58,5 +58,5 @@ package() {
   cp -r --no-preserve=ownership program/extension neovim emacs "$share/"
   install -Dm644 "nowsync-$pkgver-vscode.vsix" "$share/nowsync.vsix"
   install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" program/docs/*.md
-  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" program/THIRD-PARTY-NOTICES.txt
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" program/LICENSE program/THIRD-PARTY-NOTICES.txt
 }

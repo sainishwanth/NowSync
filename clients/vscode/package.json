@@ -2,7 +2,8 @@
   "name": "nowsync-vscode",
   "displayName": "NowSync",
   "description": "Edit saved ServiceNow scripts through the local NowSync service. Saving writes only the local file; a push is reviewed and confirmed.",
-  "version": "0.2.0",
+  "version": "0.2.1",
+  "license": "MIT",
   "publisher": "nowsync",
   "private": true,
   "engines": {

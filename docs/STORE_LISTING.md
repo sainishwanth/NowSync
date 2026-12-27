@@ -1,6 +1,6 @@
 # Chrome Web Store listing draft
 
-Draft for the owner. NowSync 0.2.0 is a pre-release. These builds are unsigned. There is no published listing yet. NowSync is independent and is not affiliated with ServiceNow.
+Draft for the owner. NowSync 0.2.1 is a pre-release. These builds are unsigned. There is no published listing yet. NowSync is independent and is not affiliated with ServiceNow.
 
 Do not submit until the TODO lines below are filled in. The privacy policy to link is `docs/PRIVACY.md` once the owner hosts it.
 
