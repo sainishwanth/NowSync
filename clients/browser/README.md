@@ -34,7 +34,7 @@ They are hidden on every other page. Each click first checks that the tab still 
 
 ## Find a script
 
-On any page of an instance, type part of a name in the popup and press Enter. It searches all 16 supported tables and shows name, type and scope. Each record appears under its own table. Choosing a result opens its form in a new tab. It needs neither the service nor Connect. Letters, digits, spaces, `_`, `.` and `-` are accepted, 2 to 80 characters. Each table shows at most 50 results and says when more exist. A table that your account may not read is named. Not proven live yet, also not from workspace pages.
+On any page of an instance, type part of a name in the popup and press Enter. It searches all 16 supported tables and shows name, type and scope. Each record appears under its own table. Choosing a result opens its form in a new tab. It needs neither the service nor Connect. Letters, digits, spaces, `_`, `.` and `-` are accepted, 2 to 80 characters. Each table shows at most 50 results and says when more exist. A table that your account may not read is named. Missing tables are listed under **Not on this instance**. Not proven live yet, also not from workspace pages.
 
 ## Field names and values
 
@@ -50,7 +50,7 @@ Each classic form label shows its column name as a small button. Click copies th
 
 **Changed** checks the form again each time you choose it. It accepts the saved value or its display text. It ignores differences in line endings. It skips currency, prices, durations, journals and read-only text. It also skips a list if the saved choice is missing. An editor may not have put your latest text in the form yet. The panel cannot see that text.
 
-The panel hides password fields and columns whose names contain `password`, `passwd` or `secret`, or end in `_token`. An unreadable value gets its own note. **Copy query** skips `^`, control characters, line breaks, `javascript:` prefixes and special words such as `NULL`.
+The panel hides password fields and columns whose names contain `password`, `passwd` or `secret`, or end in `_token`. A password field that is not on the form is hidden only if its name matches. The popup list uses only the name rule. An unreadable value gets its own note. **Copy query** skips `^`, control characters, line breaks, `javascript:` prefixes and special words such as `NULL`.
 
 The worker checks the form URL, table, record ID and document before and after the read. It refuses an ambiguous form. Disconnecting, losing site access or reloading the extension closes the panel.
 

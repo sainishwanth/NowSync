@@ -201,7 +201,69 @@ test('only the classic document receives either toggle or its own values',async(
   assert.deepEqual(instance.calls,[]);
 });
 
-for (const fault of ['silent inspect','page names another record','wrong label','unique id','sender URL','document','frame']) {
+for (const phase of ['start','connect']) {
+  test(phase+': failed and hanging injections do not block registration, later tabs or messages',async()=>{
+    const {tab}=setup();
+    const failed=chrome.tab('/closed',{injectionFailed:true});
+    const hung=chrome.tab('/blocked',{hung:true,status:'loading'});
+    chrome.open=[failed,hung,tab];
+    chrome.granted.add(origin+'/*');
+    if (phase==='start') chrome.storage.local.data.origins=[origin];
+    const service=new Service(chrome);
+    start();
+    const replies=[];
+    if (phase==='connect') chrome.runtime.onMessage.emit({do:'connect',origin},{id:chrome.runtime.id},r=>replies.push(r));
+    await new Promise(setImmediate);
+    assert.deepEqual(chrome.injected.map(i=>i.tabId),[failed.id,hung.id,tab.id]);
+    assert.ok(service.received.some(([method])=>method==='provider.register'));
+    if (phase==='connect') assert.deepEqual(replies,[{}]);
+    chrome.runtime.onMessage.emit({do:'form-fields'},chrome.sender(tab),r=>replies.push(r));
+    await new Promise(setImmediate);
+    assert.equal(replies.at(-1)?.record?.id,ids.record);
+  });
+}
+
+test('hash and pushState keep the form usable, but a conflicting record URL does not',async()=>{
+  const {tab,instance,fields}=await connected();
+  const loaded=tab.url;
+  for (const suffix of ['#section','&view=other']) {
+    tab.url=loaded+suffix;
+    assert.equal(chrome.sender(tab).url,loaded);
+    assert.equal((await fields()).record?.id,ids.record);
+  }
+  tab.url=origin+'/incident.do?sys_id='+ids.other;
+  instance.calls.length=0;
+  assert.deepEqual(await fields(),{problem:'no_record'});
+  assert.deepEqual(instance.calls,[]);
+});
+
+test('a same-document record change during the read discards the first record',async()=>{
+  const {tab,instance,fields}=await connected();
+  instance.before=path=>{
+    if (!path.includes('/incident/')) return;
+    tab.url=origin+'/incident.do?sys_id='+ids.other;
+    tab.g_form.getUniqueValue=()=>ids.other;
+    tab.unique=ids.other;
+  };
+  assert.deepEqual(await fields(),{problem:'no_record'});
+  assert.equal(tab.unique,ids.other);
+});
+
+test('a loading subframe does not delay either check of the form',async()=>{
+  const {tab,fields}=await connected();
+  chrome.frame(tab,'/loading',{loading:true});
+  assert.equal((await fields()).record?.id,ids.record);
+});
+
+test('disconnect during the read with the same document still open drops the reply',async()=>{
+  const {instance,ask,fields}=await connected();
+  let disconnected;
+  instance.before=path=>{if(path.includes('/incident/')) disconnected=ask({do:'disconnect',origin})};
+  assert.deepEqual(await fields(),{problem:'no_record'});
+  assert.deepEqual(await disconnected,{});
+});
+
+for (const fault of ['silent inspect','page names another record','wrong label','unique id','duplicate control','conflicting query','document','frame']) {
   test('no read or unsaved claim: '+fault,async()=>{
     const {tab,instance,fields}=await connected();
     const sender=chrome.sender(tab);
@@ -212,7 +274,8 @@ for (const fault of ['silent inspect','page names another record','wrong label',
     }
     if (fault==='wrong label') tab.labels=['label.sys_user.name'];
     if (fault==='unique id') tab.unique=ids.other;
-    if (fault==='sender URL') sender.url=origin+'/incident.do?sys_id='+ids.other;
+    if (fault==='duplicate control') tab.duplicateUnique=true;
+    if (fault==='conflicting query') tab.url+='&sysparm_query=sys_id='+ids.other;
     if (fault==='document') sender.documentId='old';
     if (fault==='frame') sender.frameId=10;
     assert.deepEqual(await fields(sender),{problem:'no_record'});
@@ -254,7 +317,9 @@ test('null and odd fields leave good rows intact without relaxing sys_id',async(
 test('permissions lost while the worker was asleep also clear saved access',async()=>{
   setup();
   chrome.storage.local.data.origins=[origin];
+  await chrome.alarms.create('reconnect',{periodInMinutes:1});
   start();
   await new Promise(setImmediate);
   assert.deepEqual(chrome.storage.local.data.origins,[]);
+  assert.equal(chrome.alarms.list.has('reconnect'),false);
 });

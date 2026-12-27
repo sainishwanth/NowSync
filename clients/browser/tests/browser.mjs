@@ -396,7 +396,7 @@ try {
  // Reconnect for the existing closed-tab native host check.
  await cdp.send('Extensions.triggerAction',{id,targetId});
  sessionId=await attach(await until(findPopup));
- await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Connect'"));
+ await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Connect' && !document.querySelector('#connection').hidden"));
  await evaluate("document.querySelector('#connect').click()");
  await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Disconnect'"));
  await closePopup();
@@ -447,7 +447,7 @@ try {
  await tab.bringToFront();
  await cdp.send('Extensions.triggerAction',{id,targetId});
  sessionId=await attach(await until(findPopup));
- await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Connect'"));
+ await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Connect' && !document.querySelector('#connection').hidden"));
  await evaluate("document.querySelector('#connect').click()");
  await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Disconnect'"));
  await closePopup();

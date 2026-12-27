@@ -98,6 +98,10 @@ test('finds the saved record of a form, directly and in the classic frame',()=>{
   window.document.querySelectorAll=s=>s==='*'?[shell]:[];
   assert.deepEqual(look(origin,tables),{servicenow:true,unsaved:true,record:{table:'sys_script_include',id}});
 });
+test('a form claiming to be new with a saved URL is neither saved nor new',()=>{
+  show(form,{g_ck:'t',g_form:loaded({isNewRecord:()=>true})});
+  assert.deepEqual(look(origin,tables),{servicenow:true,unsaved:false});
+});
 const query='/sys_script_include.do?sysparm_query=name=Greeting';
 const loaded=(more={})=>({getTableName:()=>'sys_script_include',getUniqueValue:()=>id,isNewRecord:()=>false,...more});
 test('finds the saved record of a form that was opened with a query link',()=>{

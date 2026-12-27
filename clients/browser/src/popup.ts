@@ -553,16 +553,19 @@ function brief(value:string) {
   // Neither half a character nor half a line ending.
   return cut.length < value.length ? cut.replace(/[\r\ud800-\udbff]$/,'')+'…' : value;
 }
-function fieldRow({name,value,display}:Field, copy:(what:string,text:string)=>unknown) {
-  const label = make('span','',...shown(name)).textContent;
+function fieldRow(field:Field, copy:(what:string,text:string)=>unknown) {
+  const {name} = field;
+  const title = make('b','',...shown(name)), label = title.textContent;
+  const buttons = make('div','list',action('Copy name',()=>copy('Name',name),'Copy name of '+label));
+  if (!('value' in field)) return make('li','',title,' ',make('i','','hidden' in field ? 'hidden' : 'unavailable'),buttons);
+  const {value,display} = field;
   const stored = make('div','value'), other = make('span','value');
   const fill = (target:HTMLElement, whole:string, all:boolean)=>target.replaceChildren(
     ...whole === '' ? [make('i','','(empty)')] : shown(all ? whole : brief(whole)),
     ...whole === '(empty)' ? [' ',make('i','','(7 characters of text)')] : []);
   const draw = (all:boolean)=>{ fill(stored,value,all); if (display !== undefined) fill(other,display,all); };
   draw(false);
-  const buttons = make('div','list',action('Copy name',()=>copy('Name',name),'Copy name of '+label),
-    action('Copy value',()=>copy('Stored value',value),'Copy value of '+label));
+  buttons.append(action('Copy value',()=>copy('Stored value',value),'Copy value of '+label));
   if ([value,display ?? ''].some(whole=>brief(whole) !== whole)) {
     let all = false;
     const more = action('',()=>{
@@ -578,7 +581,7 @@ function fieldRow({name,value,display}:Field, copy:(what:string,text:string)=>un
     update();
     buttons.append(more);
   }
-  return make('li','',make('b','',...shown(name)),stored,...display === undefined ? [] : [make('div','',make('span','kind','Shown as '),other)],buttons);
+  return make('li','',title,stored,...display === undefined ? [] : [make('div','',make('span','kind','Shown as '),other)],buttons);
 }
 function fieldValues(tabId:number, origin:string, table:string, id:string, same:()=>Promise<boolean>) {
   show.onclick = async ()=>{
@@ -616,8 +619,9 @@ function fieldValues(tabId:number, origin:string, table:string, id:string, same:
         filter.oninput = ()=>{
           const wanted = filter.value.toLowerCase();
           let count = 0;
-          fields.forEach(({name,value,display},i)=>{
-            rows[i].hidden = ![name,value,display ?? ''].some(s=>s.toLowerCase().includes(wanted));
+          fields.forEach((field,i)=>{
+            const texts = 'value' in field ? [field.name,field.value,field.display ?? ''] : [field.name];
+            rows[i].hidden = !texts.some(s=>s.toLowerCase().includes(wanted));
             if (!rows[i].hidden) count++;
           });
           el('count').textContent = `${count} of ${rows.length} fields`;
