@@ -38,18 +38,20 @@ body:not(.home) .top {border-bottom:1px solid var(--line)}
 .button:hover {background:#1f3650}
 .button.plain {background:none; color:var(--ink); box-shadow:inset 0 0 0 2px var(--ink)}
 .button.plain:hover {background:var(--ink); color:white}
-.stage {position:relative; margin-top:clamp(36px,5vw,60px); background:linear-gradient(var(--mint) 62%,var(--paper) 62%)}
-.stage .editor {width:90%; border-radius:10px; box-shadow:0 24px 60px #0c152147}
-.stage .popup {position:absolute; right:0; bottom:-34px; width:29%; border-radius:10px; box-shadow:0 0 0 1px #39516c,0 20px 44px #0c152166}
+.stage {margin-top:clamp(36px,5vw,60px); background:linear-gradient(var(--mint) 62%,var(--paper) 62%)}
+.stage .shot {box-shadow:0 24px 60px #0c152147}
+.caption {font-size:.9rem; color:var(--muted); margin:14px 0 0}
 
 .block {padding-block:clamp(60px,8vw,108px)}
 .block:not(.dark) + .block:not(.dark) {padding-top:0}
 .split {display:grid; grid-template-columns:minmax(0,5fr) minmax(0,7fr); gap:32px 60px; align-items:center}
-.split.flip {grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
-.split.flip > :first-child {order:2}
-.split.flip > :last-child {order:1}
 .split h2,.lead h2 {margin-bottom:18px}
-.shot {border-radius:10px}
+.shot {display:block; overflow:hidden; border-radius:10px; box-shadow:0 0 0 1px var(--line)}
+.shot img {width:100%}
+.split.picture {grid-template-columns:minmax(0,8fr) minmax(0,4fr); gap:32px 48px; margin-top:36px}
+.split.proof {grid-template-columns:minmax(0,4fr) minmax(0,7fr)}
+.split.beta {align-items:start}
+.picture .shot {box-shadow:0 0 0 1px var(--line),0 18px 44px #0c152122}
 figure {margin:0}
 figcaption {font-size:.9rem; color:var(--muted); margin-top:10px}
 .steps {padding:0; margin:0; list-style:none; counter-reset:step; border-top:2px solid var(--ink)}
@@ -67,7 +69,7 @@ figcaption {font-size:.9rem; color:var(--muted); margin-top:10px}
 
 .keys {display:flex; flex-wrap:wrap; gap:8px; margin:24px 0 12px}
 .keys button {font:500 14px/1 "JetBrains Mono",monospace; padding:11px 13px; border:1.5px solid var(--ink); border-radius:6px; background:none; color:var(--ink); cursor:pointer}
-.keys button:hover {background:var(--ink); color:white}
+.keys button:hover {background:var(--panel)}
 .keys.touch {display:none; margin:12px 0 0}
 .term {position:relative; background:#14161b; border-radius:10px; padding:16px 18px}
 .term:focus-within {outline:3px solid #0056bc; outline-offset:3px}
@@ -92,14 +94,12 @@ figcaption {font-size:.9rem; color:var(--muted); margin-top:10px}
 .wide {width:min(1640px,100% - 40px)}
 .pair {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:64px 48px}
 .pair .lead {min-height:140px}
-.slides {display:flex; overflow-x:auto; scroll-snap-type:x mandatory; list-style:none; margin:24px 0 0; padding:0; border-radius:10px; scrollbar-width:none}
+.slides {display:flex; overflow-x:auto; scroll-snap-type:x mandatory; list-style:none; margin:0; padding:0; border-radius:10px; scrollbar-width:none}
 .slides::-webkit-scrollbar {display:none}
 .slides li {flex:0 0 100%; scroll-snap-align:start; scroll-snap-stop:always}
-.slides img {width:100%; border-radius:10px; box-shadow:inset 0 0 0 1px var(--line)}
-.slides figcaption {font-size:1rem; color:inherit; min-height:3.2em}
-.slider .keys {align-items:center; margin:6px 0 0}
-.keys button:disabled {opacity:.4; cursor:default; background:none; color:var(--ink)}
-.keys [role=status] {margin-left:6px}
+.slides .shot {margin:1px; box-shadow:0 0 0 1px #27374a}
+.slides figcaption {font-size:1rem; color:inherit}
+.keys button[aria-current],.keys button[aria-current]:hover {background:var(--ink); color:white}
 .hidden {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); margin:0}
 
 .page {padding-block:clamp(40px,6vw,76px)}
@@ -108,6 +108,7 @@ figcaption {font-size:.9rem; color:var(--muted); margin-top:10px}
 .features section:first-of-type {border-top:2px solid var(--ink); margin-top:40px}
 .features h2 {font-size:1.5rem}
 .features ul {margin:0; padding:0; list-style:none}
+.features figure {margin:0 0 26px}
 .features li {padding:0 0 14px}
 .features li strong {display:block}
 .scroll {overflow-x:auto; margin:0 0 1.4em}
@@ -145,19 +146,22 @@ footer nav a {display:inline-block; margin-right:20px; padding:4px 0; color:inhe
   .pair .lead {min-height:0}
 }
 @media (max-width:860px) {
-  .intro,.split,.split.flip,.features section,.docs {grid-template-columns:minmax(0,1fr)}
-  .split.flip > * {order:initial!important}
+  .intro,.split,.split.picture,.split.proof,.features section,.docs {grid-template-columns:minmax(0,1fr)}
   .docs {gap:24px; padding-top:20px}
   .side {position:static; max-height:none; border-bottom:1px solid var(--line); padding-bottom:12px}
   .side > ul {display:flex; flex-wrap:wrap; gap:0 18px}
   .side ul ul {display:none}
   .side a {line-height:32px}
   .contents {display:block; margin-bottom:24px}
-  .stage .editor {width:100%}
-  .stage .popup {width:46%; bottom:-56px}
-  .home .hero + .block {padding-top:112px}
 }
 @media (pointer:coarse) {.keys.touch {display:flex}}
+@media (max-width:560px) {
+  /* A whole window is too small to read here. Show the part that matters at full height; a tap opens all of it. */
+  .shot img {height:auto; aspect-ratio:5/6; object-fit:cover; object-position:left}
+  .shot.right img {object-position:78%}
+  .shot.middle img {object-position:center}
+  .keys button {padding:14px 11px}
+}
 @media (max-width:480px) {
   .term {padding:12px}
   .term pre {font-size:12px}

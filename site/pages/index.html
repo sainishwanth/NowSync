@@ -13,25 +13,25 @@ kind: home
 </div>
 </div>
 </div>
-<div class="stage"><div class="wrap" style="position:relative">
-<img class="editor" src="images/vscode.webp" width="2480" height="1400" alt="VS Code showing a NowSync push review with the instance, record, user, scope, update set and revision, above a diff of the script">
-<img class="popup" src="images/popup.webp" width="760" height="1200" alt="The NowSync browser popup, connected to an instance, with an Open in editor button">
+<div class="stage"><div class="wrap">
+<a class="shot middle" href="images/vscode.webp"><img src="images/vscode.webp" width="2480" height="1600" alt="VS Code with a push review: instance, record, user, scope, update set and revision. Below it, the diff shows one removed and two added lines"></a>
+<p class="caption">A push review in VS Code. All pictures here show the real programs with a simulated instance.</p>
 </div></div>
 </section>
 
-<section class="block"><div class="wrap split">
-<div>
-<h2>From the form to a file</h2>
-<p>Open a saved record in ServiceNow and press Alt+Shift+O. The script becomes a normal file on your computer, so your keymaps, linters and search all work on it.</p>
-<p>You can also pull every supported script in an application scope with one command. If you've edited a file, refreshing it keeps your version.</p>
-<p><a href="features.html">See all features</a></p>
-</div>
+<section class="block"><div class="wrap">
+<div class="lead"><h2>From the form to a file</h2>
+<p>Open a saved record in ServiceNow and send its script to your editor. It becomes a normal file on your computer, so your keymaps, linters and search all work on it.</p></div>
+<div class="split picture">
+<a class="shot right" href="images/browser.webp"><img src="images/browser.webp" width="2400" height="1520" loading="lazy" alt="A browser with a Script Include. The NowSync popup shows the instance, user, scope and update set, with Send scripts to set to VS Code and a button Open in VS Code"></a>
 <ol class="steps">
-<li><div><strong>Connect the instance</strong>Click the NowSync icon in your browser. Access is granted for that one instance.</div></li>
-<li><div><strong>Open the script</strong>Choose Open in editor on the record, or run <code>nowsync open</code>.</div></li>
+<li><div><strong>Connect the instance</strong>Click the NowSync icon. Access is granted for that one instance.</div></li>
+<li><div><strong>Open the script</strong>Pick your editor in the popup, or press Alt+Shift+O on the record.</div></li>
 <li><div><strong>Edit and save</strong>Saving writes the local file only. It never pushes.</div></li>
 <li><div><strong>Review and push</strong>Check the diff and the update set, then confirm.</div></li>
 </ol>
+</div>
+<p class="after">You can also pull every supported script of an application scope with one command. <a href="features.html">See all features</a></p>
 </div></section>
 
 <section class="block demo" id="try"><div class="wrap wide">
@@ -45,21 +45,21 @@ kind: home
 <div class="keys touch"><button type="button" data-key="Escape">Esc</button><button type="button" data-key="Enter">Enter</button><button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="k">Up</button><button type="button" data-key="j">Down</button></div>
 <p class="hidden" role="status"></p>
 </div>
-<noscript><img class="shot" src="images/neovim.webp" width="1828" height="1290" alt="Neovim showing the NowSync push review above a side-by-side diff of the instance text and the saved file"></noscript>
+<noscript><img class="shot" src="images/neovim.webp" width="1962" height="1454" alt="Neovim showing the NowSync push review above a side-by-side diff of the instance text and the saved file"></noscript>
 <p class="after">The real plugin has no Lua dependencies and sets no key maps for you. <a href="docs/neovim.html">Set it up in Neovim</a> or <a href="docs/vscode.html">use VS Code</a>.</p>
 </div>
 <div class="half" id="emacs">
 <div class="lead"><h2>See it in Emacs</h2>
-<p>These are pictures of the real extension and Emacs client, with a simulated instance.</p></div>
+<p>Follow one fix from the browser to a verified push. These are pictures of the real extension and Emacs client.</p></div>
 <div class="slider" role="region" aria-roledescription="carousel" aria-label="NowSync in Emacs">
+<div class="keys" hidden><button type="button" data-to="0">1 Open</button><button type="button" data-to="1">2 Read</button><button type="button" data-to="2">3 Edit</button><button type="button" data-to="3">4 Review</button><button type="button" data-to="4">5 Verified</button></div>
 <ol class="slides" tabindex="0">
-<li><figure><img src="images/emacs-1-browser.webp" width="1800" height="1400" loading="lazy" alt="A browser with a Script Include and the NowSync popup. Send scripts to is set to Emacs, and the popup says Opened in Emacs"><figcaption><strong>1. Send it to Emacs.</strong> Pick Emacs in the popup and open the script. The choice is kept.</figcaption></figure></li>
-<li><figure><img src="images/emacs-2-open.webp" width="1800" height="1400" loading="lazy" alt="Emacs showing GreetingService.script.js. The mode line says NowSync synced"><figcaption><strong>2. It opens in Emacs.</strong> The mode line shows that the file is the same as on the instance.</figcaption></figure></li>
-<li><figure><img src="images/emacs-3-edit.webp" width="1800" height="1400" loading="lazy" alt="Emacs with two changed lines. The mode line says NowSync modified"><figcaption><strong>3. Edit and save.</strong> Saving changes only the file on your computer.</figcaption></figure></li>
-<li><figure><img src="images/emacs-4-review.webp" width="1800" height="1400" loading="lazy" alt="Emacs with the push review below the script: field, user, scope, update set, revision and a diff"><figcaption><strong>4. Review the push.</strong> See the user, scope, update set and every changed line first.</figcaption></figure></li>
-<li><figure><img src="images/emacs-5-verified.webp" width="1800" height="1400" loading="lazy" alt="Emacs after the push. The message says verified, the instance has the text as revision 8, and the update set Greeting work has captured it"><figcaption><strong>5. Know that it arrived.</strong> NowSync checks the record and the update set after the push.</figcaption></figure></li>
+<li><figure><a class="shot right" href="images/emacs-1-browser.webp"><img src="images/emacs-1-browser.webp" width="1800" height="1362" loading="lazy" alt="A browser with a Script Include and the NowSync popup. Send scripts to is set to Emacs, and the popup says Opened in Emacs"></a><figcaption><strong>Open.</strong> Pick Emacs in the popup and open the script. The choice is kept.</figcaption></figure></li>
+<li><figure><a class="shot " href="images/emacs-2-open.webp"><img src="images/emacs-2-open.webp" width="1400" height="1060" loading="lazy" alt="Emacs showing ApproverFinder.script.js. The mode line says NowSync synced"></a><figcaption><strong>Read.</strong> The mode line shows that the file is the same as on the instance.</figcaption></figure></li>
+<li><figure><a class="shot " href="images/emacs-3-edit.webp"><img src="images/emacs-3-edit.webp" width="1400" height="1060" loading="lazy" alt="Emacs with two changed lines. The mode line says NowSync modified"></a><figcaption><strong>Edit.</strong> Saving changes only the file on your computer.</figcaption></figure></li>
+<li><figure><a class="shot " href="images/emacs-4-review.webp"><img src="images/emacs-4-review.webp" width="1400" height="1060" loading="lazy" alt="The push review in Emacs: field, user, scope, update set, revision and the whole diff"></a><figcaption><strong>Review.</strong> See the user, scope, update set and every changed line first.</figcaption></figure></li>
+<li><figure><a class="shot " href="images/emacs-5-verified.webp"><img src="images/emacs-5-verified.webp" width="1400" height="1060" loading="lazy" alt="Emacs after the push. The message says verified, the instance has the text as revision 8, and the update set Approval fixes has captured it"></a><figcaption><strong>Verified.</strong> NowSync checks the record and the update set after the push.</figcaption></figure></li>
 </ol>
-<div class="keys" hidden><button type="button" data-step="-1">Previous</button><button type="button" data-step="1">Next</button><span role="status"></span></div>
 </div>
 <p class="after">The client is one file without other packages, and it works with Doom Emacs and evil. <a href="docs/emacs.html">Read the Emacs guide</a>.</p>
 </div>
@@ -67,7 +67,7 @@ kind: home
 <script type="module" src="terminal.js"></script>
 <script type="module" src="slider.js"></script>
 
-<section class="block dark"><div class="wrap split flip">
+<section class="block dark"><div class="wrap split proof">
 <div>
 <h2>Know what happened to your push</h2>
 <p>NowSync reads the record again just before it sends, and stops if the text, user, scope or update set has changed since your review.</p>
@@ -75,12 +75,12 @@ kind: home
 <p>Pushing is off until you turn it on for an instance. Instances that look like production stay read-only, and pushes to the Default update set are blocked.</p>
 <p><a href="docs/user-guide.html#push">How pushing works</a></p>
 </div>
-<figure><img class="shot" src="images/push.webp" width="1828" height="1048" loading="lazy" alt="A terminal running nowsync push: the review, a diff, the confirmation, and the result verified, value matched, capture proven">
-<figcaption>A push from the command line. The pictures on this site use a simulated instance.</figcaption></figure>
+<a class="shot " href="images/push.webp"><img src="images/push.webp" width="1492" height="1048" loading="lazy" alt="A terminal running nowsync push: the review, a diff, the confirmation, and the result verified, value matched, capture proven"></a>
 </div></section>
 
-<section class="block"><div class="wrap"><div class="lead">
+<section class="block"><div class="wrap split beta">
 <h2>It's a beta</h2>
+<div>
 <p>The builds are unsigned, so Windows and macOS may warn you about them. Pushes to a live instance have been tested with Script Includes, from Brave on Linux. The other supported tables are covered by automated tests with a simulated instance.</p>
 <p>ServiceNow can't lock a record while a script is being saved this way. If someone else saves in the moment between the last check and your update, their change can be overwritten. NowSync keeps the text that it read before the push, so you can compare or restore it.</p>
 <a class="button" href="download.html">Download {{version}}</a>
