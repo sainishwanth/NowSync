@@ -69,7 +69,7 @@ The toolbar can still preview a Script Include when the service is not running. 
 
 The popup can also do two things without the service or Connect. Both only read.
 
-- **Find a script.** On any page of the instance, type part of the name and press Enter. Choose a result to open its form in a new tab, then use Open in editor there. The search covers all 16 supported tables. Each record appears under its own table. The popup names tables it could not read and tables with more than 50 matches. It shows up to 50 per table. "None that your account can see" does not prove that the script does not exist.
+- **Find a script.** On any page of the instance, type part of the name and press Enter. Choose a result to open its form in a new tab, then use Open in editor there. The search covers all 16 supported tables. It skips records from unsupported child tables. Each record appears under its own table. The popup names missing tables, tables it could not read and tables with more than 50 matches. It shows up to 50 per table. If access rules hide some matches, the list may be shorter without a “more exist” notice. "None that your account can see" does not prove that the script does not exist.
 - **Show field names and values.** On a saved record of any table, this lists the technical name and stored value of each field, and the display value where it differs. Filter the list, or copy a name or a value. Unsaved form edits are not included, and fields that your account may not read can be missing. The values are cleared when you refresh the popup or the page changes.
 
 After you connect an instance, two more tools are available in the browser:

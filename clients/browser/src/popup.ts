@@ -474,12 +474,13 @@ function finder(tabId:number, origin:string) {
     el('found').textContent = 'Searching…';
     let message = '';
     try {
-      const {matches,denied,more} = await inPage(tabId,origin,fetch=>find(fetch,text.value));
+      const {matches,denied,missing,more} = await inPage(tabId,origin,fetch=>find(fetch,text.value));
       if (mine !== turn) return;
       const names = (tables:string[])=>tables.map(t=>kinds[t]).join(', ')+'.';
       message = denied.length === Object.keys(kinds).length ? 'Access denied. No script table could be read.' : [
         matches.length ? matches.length+(matches.length === 1 ? ' script.' : ' scripts.') : 'None that your account can see.',
         more.length && 'Only the first 50 are shown and more exist: '+names(more),
+        missing.length && 'Not on this instance: '+names(missing),
         denied.length && 'Could not be read: '+names(denied)].filter(Boolean).join(' ');
       el('matches').replaceChildren(...matches.map(({table,id,name,scope})=>{
         const button = action('',()=>chrome.tabs.create({url:`${origin}/${table}.do?sys_id=${id}`}));

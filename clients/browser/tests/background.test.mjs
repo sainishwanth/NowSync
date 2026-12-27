@@ -252,6 +252,7 @@ test('a missing needed operation still asks for a newer service',async()=>{
   assert.equal(service.sent('provider.register').length,0);
 });
 test('every connection has the optional operations of its own service',async()=>{
+  remote.tables.sys_update_xml=[];
   browser.tab(form);start(offers);
   const all=service.answers['session.hello'], old=lacks('provider.updates');
   service.answers['session.hello']=old;await connected();
