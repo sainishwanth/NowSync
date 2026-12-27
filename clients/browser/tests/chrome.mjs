@@ -37,8 +37,8 @@ export class Chrome {
       contains:async({origins})=>origins.every(o=>this.granted.has(o)),
       remove:async({origins})=>{origins.forEach(o=>this.granted.delete(o));this.permissions.onRemoved.emit({origins});return true}};
     this.tabs={onUpdated:event(),
-      query:async q=>this.open.filter(t=>q.url?t.url.startsWith(q.url.slice(0,-1)):t.active).map(({page,...t})=>t),
-      sendMessage:async(tabId,message)=>{ this.sent.push({tabId,message}); return {}; },
+      query:async q=>this.open.filter(t=>q.url?this.granted.has(q.url) && t.url.startsWith(q.url.slice(0,-1)):!q.active || t.active).map(({page,...t})=>t),
+      sendMessage:async(tabId,message,options)=>{ this.sent.push({tabId,message,...options}); return {}; },
       reload:async tabId=>{ this.reloaded.push(tabId); }};
     this.scripting={
       executeScript:i=>this.execute(i),
@@ -56,17 +56,38 @@ export class Chrome {
   }
   tab(url,more={}) {
     const id=++this.serial;
-    const tab={id,url:new URL(url,home).href,active:false,status:'complete',discarded:false,lastAccessed:id,document:'d'+id,g_ck:token,...more};
+    const tab={id,frameId:0,children:[],url:new URL(url,home).href,active:false,status:'complete',discarded:false,lastAccessed:id,document:'d'+id,g_ck:token,...more};
     this.open.push(tab);
     return tab;
   }
+  frame(tab,url,more={}) {
+    const frameId=++this.serial;
+    const frame={frameId,document:'d'+frameId,url:new URL(url,home).href,...more};
+    tab.children.push(frame);
+    return frame;
+  }
+  sender(tab,frame=tab) {
+    return {id:this.runtime.id,tab:{id:tab.id,url:tab.url},url:frame.url,documentId:frame.document,frameId:frame.frameId};
+  }
+  reloadExtension() {
+    const old=this.runtime;
+    this.runtime={...old,onMessage:event()};
+    old.id=undefined;
+    old.sendMessage=()=>{throw Error('Extension context invalidated')};
+  }
   async execute({target,func,files,args=[],world='ISOLATED'}) {
     const tab=this.open.find(t=>t.id===target.tabId);
-    if (!tab || target.documentIds && target.documentIds[0]!==tab.document) throw Error('No document');
+    if (!tab) throw Error('No tab');
     if (files) {
       this.injected.push({tabId:target.tabId,files:[...files],allFrames:Boolean(target.allFrames),world});
       return [{documentId:tab.document,result:undefined}];
     }
+    const frames=[tab,...tab.children].filter(f=>target.allFrames || (target.documentIds
+      ? target.documentIds.includes(f.document) : (target.frameIds??[0]).includes(f.frameId)));
+    if (!frames.length) throw Error('No document');
+    return Promise.all(frames.map(frame=>this.executeFrame(tab,frame,func,args,world)));
+  }
+  async executeFrame(tab,frame,func,args,world) {
     if (tab.hung) return new Promise(()=>{});
     const fetch=async(url,o)=>{
       const u=new URL(url), r=this.instance.reply(u.pathname+u.search,o.headers['X-UserToken'],o.method,o.body);
@@ -74,13 +95,23 @@ export class Chrome {
       if (r.timeout) throw new DOMException('secret','TimeoutError'); // as from AbortSignal.timeout
       return new Response(r.body,{status:r.status,headers:{'content-type':r.type}});
     };
-    globalThis.window={location:new URL(tab.url),document:{querySelectorAll:()=>[]},frames:[],fetch,g_form:tab.g_form,
-      g_ck:world==='MAIN'?tab.g_ck:undefined};
+    const page=f=>({location:new URL(f.url),g_form:world==='MAIN'?f.g_form:undefined,g_ck:world==='MAIN'?f.g_ck:undefined});
+    const labels=(frame.labels??[]).map(id=>({id,getAttribute:()=>null}));
+    const unique={value:frame.unique};
+    const document={getElementById:id=>id==='sys_uniqueValue'?unique:null,
+      querySelectorAll:selector=>{
+        if (selector.startsWith('iframe')) return tab.children.filter(f=>f.main).map(f=>({contentWindow:page(f)}));
+        if (selector.includes('label.')) return labels;
+        if (selector.includes('sys_uniqueValue')) return frame.unique?[unique]:[];
+        return [];
+      }};
+    globalThis.window={...page(frame),document,frames:[],fetch,frameElement:frame.main?{id:'gsft_main'}:null};
+    window.top=frame===tab?window:{};
+    window.parent=window.top;
     globalThis.location=window.location;
-    // As in Chrome, the function arrives as text and its result is copied.
-    const documentId=tab.document;
+    const documentId=frame.document;
     const result=await (0,eval)('('+func+')')(...args);
-    if (tab.document!==documentId) throw Error('Frame removed');
-    return [{documentId,result:structuredClone(result)}];
+    if (frame.document!==documentId) throw Error('Frame removed');
+    return {frameId:frame.frameId,documentId,result:structuredClone(result)};
   }
 }

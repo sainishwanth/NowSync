@@ -173,7 +173,8 @@ async function connection() {
   showFieldsBtn.hidden = !connected;
   showFieldsBtn.onclick = async ()=>{
     if (tabId == null) return;
-    await send({do:'toggle-fields',origin,tabId,via:'popup'}).catch(()=>{});
+    const reply = await send({do:'toggle-fields',origin,tabId,via:'popup'}).catch(()=>undefined);
+    if (!reply || reply.problem) feedback.textContent = 'Could not identify a classic form in this tab.';
   };
   editor.value = state.editor ?? '';
   label();

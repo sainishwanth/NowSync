@@ -68,16 +68,24 @@ function referenceTable(link:unknown, origin:string, value:string): string|undef
 
 // values reads every field that the account may see of one saved record.
 // Passing origin requests reference links so the caller can link to referenced records safely.
-export async function values(fetch:Fetch, table:string, id:string, origin?:string): Promise<Field[]> {
+type PanelField = Field | {name:string; hidden:true} | {name:string; unavailable:true};
+export function values(fetch:Fetch,table:string,id:string,origin?:string):Promise<Field[]>;
+export function values(fetch:Fetch,table:string,id:string,origin:string,passwords:Set<string>):Promise<PanelField[]>;
+export async function values(fetch:Fetch, table:string, id:string, origin?:string, passwords?:Set<string>): Promise<PanelField[]> {
   return asOneUser(fetch, async () => {
     const exclude = origin ? 'false' : 'true';
     const got = await result(fetch, `/api/now/table/${table}/${id}?sysparm_display_value=all&sysparm_exclude_reference_link=${exclude}`);
     if ('access' in got) throw new Refusal('field_unavailable');
     const row = got.value as Record<string,{value?:unknown; display_value?:unknown; link?:unknown}|null>|null|undefined;
     if (row === null || typeof row !== 'object' || Array.isArray(row)) throw new Refusal('invalid_reply');
-    const fields = Object.entries(row).map(([name,field]):Field => {
+    const fields = Object.entries(row).map(([name,field]):PanelField => {
       const value = field?.value, display = field?.display_value;
-      if (typeof value !== 'string' || name === 'sys_id' && value !== id) throw new Refusal('invalid_reply');
+      if (name === 'sys_id' && value !== id) throw new Refusal('invalid_reply');
+      if (passwords && (passwords.has(name) || /password|passwd|secret|_token$/i.test(name))) return {name,hidden:true};
+      if (typeof value !== 'string') {
+        if (passwords) return {name,unavailable:true};
+        throw new Refusal('invalid_reply');
+      }
       const refTable = origin ? referenceTable(field?.link, origin, value) : undefined;
       return {name, value, ...(typeof display === 'string' && display !== value && {display}), ...(refTable && {refTable})};
     });

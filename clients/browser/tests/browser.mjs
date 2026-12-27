@@ -352,14 +352,20 @@ try {
  const axNames=await axText();
  assert.ok(axNames.includes('Record fields'),'panel region labelled');
  assert.ok(axNames.some(t=>t.includes('Printer jam')),'stored value shown');
- assert.ok(axNames.some(t=>t.includes('Form (unsaved):') || t.includes('Edited printer')),'unsaved form value shown');
+ const staticText=(await tabCdp.send('Accessibility.getFullAXTree',{frameId:iframeId})).nodes
+   .filter(n=>n.role?.value==='StaticText').map(n=>n.name?.value).join(' ');
+ assert.match(staticText,/Form \(unsaved\):\s*Edited printer/,'unsaved form value shown');
  assert.ok(axNames.includes('Open sys_user'),'reference link shown for same-origin link');
- assert.ok(!axNames.some(t=>t.startsWith('Copy query notes=')),'encoded query omitted when value has ^');
+ assert.ok(!axNames.some(t=>t.startsWith('Copy query notes')),'encoded query omitted when value has ^');
  // Click a label badge to copy column name (Playwright pierces closed shadow root? No — use real mouse click at badge bounding box).
  const badgeBox=await formFrame.locator('[data-nowsync-badge]').first().boundingBox();
  assert.ok(badgeBox,'badge visible');
  await tab.mouse.click(badgeBox.x+badgeBox.width/2,badgeBox.y+badgeBox.height/2);
  await until(async()=>(await axText()).some(t=>/short_description copied\./.test(t)));
+ await formFrame.locator('[id="incident.short_description"]').focus();
+ await tab.keyboard.press('Control+a');
+ await tab.keyboard.press('Control+v');
+ assert.equal(await formFrame.locator('[id="incident.short_description"]').inputValue(),'short_description','badge clipboard text');
  // Escape closes the panel and removes label badges.
  await tab.keyboard.press('Escape');
  await until(async()=>(await formFrame.locator('[data-nowsync-panel]').count())===0 && (await formFrame.locator('[data-nowsync-badge]').count())===0);
@@ -393,7 +399,57 @@ try {
  await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Disconnect'"));
  await closePopup();
 
- await ctx.newPage();
+ // Browser settings can withhold even the pregranted site. Use a new tab without activeTab.
+ const fresh=await ctx.newPage();
+ await fresh.goto(origin+'/incident.do?sys_id='+sys_id);
+ await fresh.locator('#empty-area').dblclick();
+ await until(async()=>await fresh.locator('[data-nowsync-panel]').count()===1);
+ const loadedPanel=async()=>{
+   const ax=await freshCdp.send('Accessibility.getFullAXTree');
+   return ax.nodes.some(n=>n.role?.value==='StaticText' && n.name?.value==='Printer jam' && ax.nodes.some(m=>m.name?.value==='Copy value of caller_id'));
+ };
+ const freshCdp=await ctx.newCDPSession(fresh);
+ await until(loadedPanel);
+ const activeWorker=()=>ctx.serviceWorkers().find(w=>w.url().includes(id));
+ const settings=await ctx.newPage();
+ await settings.goto('chrome://extensions/');
+ const oldWorker=activeWorker();
+ await oldWorker.evaluate(()=>{
+   globalThis.beforeReload=true;
+ });
+ const reloaded=await cdp.send('Extensions.loadUnpacked',{path:extension});
+ assert.equal(reloaded.id,id);
+ await fresh.bringToFront();
+ await until(async()=>await fresh.locator('[data-nowsync-panel],[data-nowsync-badge]').count()===0);
+ // Playwright can reuse its Worker object. Check the execution context instead.
+ await until(()=>activeWorker()?.evaluate(()=>!globalThis.beforeReload && !!chrome.runtime.id).catch(()=>false));
+ await fresh.locator('#empty-area').dblclick();
+ await until(loadedPanel);
+ assert.equal(await fresh.locator('[data-nowsync-panel]').count(),1);
+ assert.equal(await fresh.locator('[data-nowsync-badge]').count(),4);
+ const access=hostAccess=>settings.evaluate(({id,hostAccess})=>chrome.developerPrivate.updateExtensionConfiguration({extensionId:id,hostAccess}),{id,hostAccess});
+ const worker=activeWorker();
+ const granted=()=>worker.evaluate(origin=>chrome.permissions.contains({origins:[origin+'/*']}),origin);
+ assert.equal(await granted(),true);
+ await access('ON_CLICK');
+ await until(async()=>!await granted());
+ const found=await worker.evaluate(async origin=>(await chrome.tabs.query({url:origin+'/*'})).map(t=>t.url),origin);
+ assert.ok(!found.includes(fresh.url()),'revoked tab is no longer visible by URL');
+ await fresh.bringToFront();
+ await until(async()=>await fresh.locator('[data-nowsync-panel],[data-nowsync-badge]').count()===0);
+ await fresh.locator('#empty-area').dblclick();await pause();
+ assert.equal(await fresh.locator('[data-nowsync-panel]').count(),0);
+ await access('ON_ALL_SITES');
+ await until(granted);
+ await fresh.close();
+ await tab.bringToFront();
+ await cdp.send('Extensions.triggerAction',{id,targetId});
+ sessionId=await attach(await until(findPopup));
+ await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Connect'"));
+ await evaluate("document.querySelector('#connect').click()");
+ await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Disconnect'"));
+ await closePopup();
+ console.log('PASS extension reload and site access removed while panel open');
  await tab.close();
  const closed=cli('open',origin,sys_id,'--json');
  assert.ok(closed.status!==0 && (closed.stdout+closed.stderr).includes('tab_unavailable'),'closed tab');
