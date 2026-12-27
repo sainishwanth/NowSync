@@ -1,31 +1,28 @@
-// Buttons for a row of pictures. Without this script the row still scrolls.
+// A labelled button for each picture. Without this script the row still scrolls. Nothing moves by itself.
 for (const slider of document.querySelectorAll('.slider')) {
   const row = slider.querySelector('.slides'), slides = [...row.children], bar = slider.querySelector('.keys');
-  const [back, next] = bar.querySelectorAll('button'), status = bar.querySelector('[role=status]');
-  let at = 0;
-  const show = () => {
-    back.disabled = at === 0;
-    next.disabled = at === slides.length - 1;
-    const text = `${at + 1} of ${slides.length}`;
-    if (status.textContent !== text) status.textContent = text;
+  const buttons = [...bar.querySelectorAll('button')];
+  let at = 0, timer;
+  const show = to => {
+    at = to;
+    buttons.forEach((button, i) => i === at ? button.setAttribute('aria-current', 'step') : button.removeAttribute('aria-current'));
   };
   const go = to => {
-    at = Math.max(0, Math.min(slides.length - 1, to));
+    clearTimeout(timer); // An earlier move must not undo this choice.
+    show(Math.max(0, Math.min(slides.length - 1, to)));
     row.scrollTo({left: slides[at].offsetLeft - slides[0].offsetLeft, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
-    show();
   };
-  bar.addEventListener('click', event => { if (event.target.dataset.step) go(at + Number(event.target.dataset.step)); });
+  bar.addEventListener('click', event => { if (event.target.dataset.to) go(Number(event.target.dataset.to)); });
   row.addEventListener('keydown', event => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
     go(at + (event.key === 'ArrowRight' ? 1 : -1));
   });
   // After a swipe, once the row rests.
-  let timer;
   row.addEventListener('scroll', () => {
     clearTimeout(timer);
-    timer = setTimeout(() => { at = Math.round(row.scrollLeft / row.clientWidth); show(); }, 120);
+    timer = setTimeout(() => show(Math.round(row.scrollLeft / row.clientWidth)), 200);
   });
   bar.hidden = false;
-  show();
+  show(0);
 }
