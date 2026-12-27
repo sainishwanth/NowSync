@@ -1,25 +1,29 @@
 title: Download · NowSync
-description: Download the NowSync {{version}} beta for Windows, macOS or Linux from GitHub Releases.
+description: Download the NowSync {{version}} beta for Windows, macOS or Linux.
 section: download
 
 <div class="wrap page"><div class="lead">
 <h1>Download</h1>
-<p>Version {{version}} is on GitHub Releases. Get the zip for your computer, plus the package for your editor.</p>
-<a class="button" href="{{releases}}">Open GitHub Releases</a>
-</div>
-<div class="scroll" style="margin-top:36px" tabindex="0" role="region" aria-label="Release files"><table>
-<thead><tr><th>For</th><th>File</th></tr></thead><tbody>
-<tr><td>Windows</td><td><code>nowsync-{{version}}-windows-amd64.zip</code></td></tr>
-<tr><td>macOS, Apple silicon</td><td><code>nowsync-{{version}}-darwin-arm64.zip</code></td></tr>
-<tr><td>macOS, Intel</td><td><code>nowsync-{{version}}-darwin-amd64.zip</code></td></tr>
-<tr><td>Linux, Intel and AMD</td><td><code>nowsync-{{version}}-linux-amd64.zip</code></td></tr>
-<tr><td>Linux, ARM</td><td><code>nowsync-{{version}}-linux-arm64.zip</code></td></tr>
-<tr><td>Arch Linux package files</td><td><code>nowsync-{{version}}-aur.zip</code></td></tr>
-<tr><td>VS Code extension</td><td><code>nowsync-{{version}}-vscode.vsix</code></td></tr>
-<tr><td>Neovim plugin</td><td><code>nowsync-{{version}}-neovim.zip</code></td></tr>
+<p>This is version {{version}}, a beta. Get the zip for your computer, plus the package for your editor.</p></div>
+<h2 class="table">Program and browser extension</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="Program files"><table>
+<thead><tr><th>For</th><th>File</th><th>Size</th></tr></thead><tbody>
+<tr><td>Windows</td>{{file windows-amd64.zip}}</tr>
+<tr><td>macOS, Apple silicon</td>{{file darwin-arm64.zip}}</tr>
+<tr><td>macOS, Intel</td>{{file darwin-amd64.zip}}</tr>
+<tr><td>Linux, Intel and AMD</td>{{file linux-amd64.zip}}</tr>
+<tr><td>Linux, ARM</td>{{file linux-arm64.zip}}</tr>
+<tr><td>Arch Linux package files</td>{{file aur.zip}}</tr>
+<tr><td>Browser extension only</td>{{file extension.zip}}</tr>
+</tbody></table></div>
+<h2 class="table">Editors</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="Editor files"><table>
+<thead><tr><th>For</th><th>File</th><th>Size</th></tr></thead><tbody>
+<tr><td>VS Code</td>{{file vscode.vsix}}</tr>
+<tr><td>Neovim</td>{{file neovim.zip}}</tr>
 </tbody></table></div>
 <div class="lead">
-<p>The browser extension is inside each Windows, macOS and Linux zip. <code>SHA256SUMS</code> has a checksum for every file.</p>
+<p>The Windows, macOS and Linux zips already contain the browser extension. To check a download, compare it with <a href="files/SHA256SUMS" download>SHA256SUMS</a>.</p>
 <div class="note"><p>These builds are unsigned, so Windows and macOS may warn you or block them. The user guide covers <a href="docs/user-guide.html#windows">Windows</a> and <a href="docs/user-guide.html#macos">macOS</a>.</p></div>
 <p>Next: <a href="docs/index.html">install it and open your first script</a>.</p>
 </div></div>

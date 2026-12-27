@@ -47,3 +47,11 @@ test('each page has one h1, a title, a description and described pictures', () =
 test('names no real instance or home folder', () => {
   for (const page of pages) assert.doesNotMatch(read(page), /dev\d{6}\.service-now|\/home\/(?!dev\/)\w|irmdev/, page);
 });
+
+test('links to every release file, and never to the private repository', () => {
+  const page = read('download.html');
+  for (const line of readFileSync(join(dist, 'files/SHA256SUMS'), 'utf8').trim().split('\n')) assert.ok(page.includes(`href="files/${line.split(/\s+\*?/)[1]}"`), line);
+  for (const name of pages) assert.doesNotMatch(read(name), /href="https:\/\/github\.com\/sainishwanth/, name);
+  // Cloudflare Pages refuses files above 25 MiB.
+  for (const name of files) assert.ok(statSync(join(dist, name)).size < 25 * 1024 * 1024, name);
+});

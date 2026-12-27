@@ -65,6 +65,31 @@ figcaption {font-size:.9rem; color:var(--muted); margin-top:10px}
 .dark figcaption {color:#a8bbce}
 .lead {max-width:680px}
 
+.keys {display:flex; flex-wrap:wrap; gap:8px; margin:24px 0 12px}
+.keys button {font:500 14px/1 "JetBrains Mono",monospace; padding:11px 13px; border:1.5px solid var(--ink); border-radius:6px; background:none; color:var(--ink); cursor:pointer}
+.keys button:hover {background:var(--ink); color:white}
+.keys.touch {display:none; margin:12px 0 0}
+.term {position:relative; background:#14161b; border-radius:10px; padding:16px 18px}
+.term:focus-within {outline:3px solid #0056bc; outline-offset:3px}
+.term textarea {position:absolute; left:18px; bottom:16px; width:2px; height:20px; padding:0; border:0; opacity:0; resize:none; font-size:16px}
+.term pre {background:none; color:#e0e2ea; padding:0; border-radius:0; margin:0; font-size:14px; line-height:1.45; overflow:hidden; cursor:text}
+.term .dim {color:#7c828f}
+.term .number,.term .warn {color:#fce094}
+.term .comment {color:#9b9ea4}
+.term .string,.term .added {color:#b3f6c0}
+.term .keyword {font-weight:700}
+.term .removed {color:#ffc0b9}
+.term .bar {background:#c4c6cd; color:#14161b}
+.term .head {background:#07080d; color:#c4c6cd; font-weight:700}
+.term .line {background:#2c2e33}
+.term .diffadd {background:#005523}
+.term .diffchange {background:#4f5258}
+.term .cursor {box-shadow:inset 0 0 0 1px #e0e2ea}
+.term:focus-within .cursor {background:#e0e2ea; color:#14161b}
+.term:focus-within .insert .cursor {background:none; color:inherit; box-shadow:inset 2px 0 #56e2bd}
+.after {margin-top:18px}
+.hidden {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); margin:0}
+
 .page {padding-block:clamp(40px,6vw,76px)}
 .page h1 {font-size:clamp(2.2rem,5vw,3.6rem); margin-bottom:20px}
 .features section {display:grid; grid-template-columns:minmax(0,4fr) minmax(0,8fr); gap:16px 48px; padding:32px 0; border-top:1px solid var(--line)}
@@ -77,6 +102,7 @@ figcaption {font-size:.9rem; color:var(--muted); margin-top:10px}
 table {border-collapse:collapse; width:100%; font-size:.95rem}
 th,td {text-align:left; vertical-align:top; padding:10px 18px 10px 0; border-bottom:1px solid var(--line)}
 th {border-bottom:2px solid var(--ink); font-weight:700}
+.table {font-size:1.4rem; margin:36px 0 10px}
 .note {background:var(--panel); padding:20px 24px; border-radius:8px; margin:28px 0}
 .note > :last-child {margin-bottom:0}
 
@@ -115,6 +141,9 @@ footer nav a {display:inline-block; margin-right:20px; padding:4px 0; color:inhe
   .stage .popup {width:46%; bottom:-56px}
   .home .hero + .block {padding-top:112px}
 }
+@media (pointer:coarse) {.keys.touch {display:flex}}
 @media (max-width:480px) {
+  .term {padding:12px}
+  .term pre {font-size:12px}
   .top nav {gap:0 18px}
 }

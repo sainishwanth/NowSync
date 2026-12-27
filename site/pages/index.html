@@ -34,6 +34,20 @@ kind: home
 </ol>
 </div></section>
 
+<section class="block demo" id="try"><div class="wrap">
+<div class="lead"><h2>Try it in Neovim</h2>
+<p>This is a small imitation of Neovim with the NowSync plugin. Edit the script, save it and push it to a pretend instance. Nothing leaves this page.</p></div>
+<div id="demo" hidden>
+<div class="keys"><button type="button" data-run="edit">Make an edit</button><button type="button" data-run="w">:w</button><button type="button" data-run="NowSyncLocal diff">:NowSyncLocal diff</button><button type="button" data-run="NowSyncLocal push">:NowSyncLocal push</button><button type="button" data-run="NowSyncLocal explorer">:NowSyncLocal explorer</button><button type="button" data-run="help">:help</button><button type="button" data-run="reset">Reset</button></div>
+<div class="term"><textarea aria-label="Neovim demo. Type Neovim commands here. In normal mode, Tab leaves the demo." autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" rows="1"></textarea><pre aria-hidden="true"></pre></div>
+<div class="keys touch"><button type="button" data-key="Escape">Esc</button><button type="button" data-key="Enter">Enter</button><button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="k">Up</button><button type="button" data-key="j">Down</button></div>
+<p class="hidden" role="status"></p>
+</div>
+<noscript><img class="shot" src="images/neovim.webp" width="1828" height="1290" alt="Neovim showing the NowSync push review above a side-by-side diff of the instance text and the saved file"></noscript>
+<p class="after">The real plugin has no Lua dependencies and sets no key maps for you. <a href="docs/neovim.html">Set it up in Neovim</a> or <a href="docs/vscode.html">use VS Code</a>.</p>
+</div></section>
+<script type="module" src="terminal.js"></script>
+
 <section class="block dark"><div class="wrap split flip">
 <div>
 <h2>Know what happened to your push</h2>
@@ -44,15 +58,6 @@ kind: home
 </div>
 <figure><img class="shot" src="images/push.webp" width="1828" height="1048" loading="lazy" alt="A terminal running nowsync push: the review, a diff, the confirmation, and the result verified, value matched, capture proven">
 <figcaption>A push from the command line. The pictures on this site use a simulated instance.</figcaption></figure>
-</div></section>
-
-<section class="block"><div class="wrap split">
-<div>
-<h2>The same review in Neovim</h2>
-<p>The Neovim plugin has a file explorer, a side-by-side diff, conflict handling and saved versions. It has no Lua dependencies and sets no key maps for you.</p>
-<p><a href="docs/neovim.html">Neovim setup</a> or <a href="docs/vscode.html">VS Code setup</a></p>
-</div>
-<img class="shot" src="images/neovim.webp" width="1828" height="1290" loading="lazy" alt="Neovim showing the NowSync push review above a side-by-side diff of the instance text and the saved file">
 </div></section>
 
 <section class="block"><div class="wrap"><div class="lead">

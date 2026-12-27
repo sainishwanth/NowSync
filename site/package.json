@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "release-files": "node release-files.mjs",
     "build": "node build.mjs",
-    "test": "npm run build && node --test site.test.mjs"
+    "test": "npm run build && node --test"
   },
   "devDependencies": {
     "@fontsource-variable/jetbrains-mono": "6.0.0",

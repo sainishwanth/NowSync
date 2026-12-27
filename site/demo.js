@@ -1,0 +1,672 @@
+// A small imitation of Neovim with the NowSync plugin, for the website. Everything stays in this page: it contacts no instance.
+// The messages are those of clients/neovim. The class has no DOM, so that demo.test.mjs can test it.
+
+const origin = 'https://acmedev.service-now.com';
+const named = {
+  user: 'Dev Example (3f7a20d5872211103c51ea070cbb35c1)',
+  scope: 'Acme App (51e0f9c287a631107b21cb7e0ebb35f6)',
+  set: 'Greeting work (c84d6b1a47123110a9f0b5e2f26d4307)',
+};
+const start = 'acmedev/x_acme_app/sys_script_include/GreetingService.script.js';
+const sources = [
+  ['sys_script', 'Set greeting', '2d90b7c147d2311068e5a1f3f26d4311', 3, `(function executeRule(current, previous) {
+  var service = new GreetingService();
+  current.greeting = service.welcome(gs.getUser());
+})(current, previous);`],
+  ['sys_script_client', 'Show greeting', '71c3e58947d2311068e5a1f3f26d4352', 2, `function onLoad() {
+  if (g_form.isNewRecord()) return;
+  g_form.addInfoMessage(g_form.getValue('greeting'));
+}`],
+  ['sys_script_include', 'GreetingService', '9b41c07e47d2311068e5a1f3f26d43aa', 7, `var GreetingService = Class.create();
+GreetingService.prototype = {
+  initialize: function (locale) {
+    this.locale = locale || 'en';
+  },
+
+  welcome: function (user) {
+    return 'Hello ' + user.getDisplayName();
+  },
+
+  type: 'GreetingService'
+};`],
+];
+const actions = ['conflict', 'diff', 'explorer', 'history', 'info', 'open', 'pull', 'push', 'queue', 'refresh', 'report', 'start', 'status', 'stop'];
+const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
+const wrap = (text, width) => text.split('\n').flatMap(line => line.match(new RegExp(`.{1,${width}}`, 'g')) ?? ['']);
+
+/** Pairs the line numbers of two texts; null means that the line is missing on that side. */
+export function compare(a, b) {
+  const size = Array.from({length: a.length + 1}, () => new Uint16Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) {
+    size[i][j] = a[i] === b[j] ? size[i + 1][j + 1] + 1 : Math.max(size[i + 1][j], size[i][j + 1]);
+  }
+  const pairs = [];
+  let i = 0, j = 0, left = [], right = [];
+  const flush = () => {
+    for (let k = 0; k < Math.max(left.length, right.length); k++) pairs.push([left[k] ?? null, right[k] ?? null]);
+    left = []; right = [];
+  };
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) { flush(); pairs.push([i++, j++]); }
+    else if (j === b.length || i < a.length && size[i + 1][j] >= size[i][j + 1]) left.push(i++);
+    else right.push(j++);
+  }
+  flush();
+  return pairs;
+}
+
+function highlight(line) {
+  const parts = [];
+  const words = /(\/\/.*)|('(?:[^'\\]|\\.)*'?|"(?:[^"\\]|\\.)*"?)|\b(var|function|return|if|else|new|this|for|while|true|false|null)\b|\b(\d+)\b/g;
+  let at = 0;
+  for (const match of line.matchAll(words)) {
+    if (match.index > at) parts.push([line.slice(at, match.index), '']);
+    parts.push([match[0], match[1] ? 'comment' : match[2] ? 'string' : match[3] ? 'keyword' : 'number']);
+    at = match.index + match[0].length;
+  }
+  parts.push([line.slice(at), '']);
+  return parts;
+}
+
+/** Cuts coloured parts to the columns from..from+width and fills the rest. */
+function fit(parts, width, style = '', from = 0) {
+  const out = [];
+  let skip = from, room = width;
+  for (const [text, own] of parts) {
+    const piece = text.slice(skip, skip + room);
+    skip = Math.max(0, skip - text.length);
+    if (piece) out.push([piece, [style, own].filter(Boolean).join(' ')]);
+    room -= piece.length;
+  }
+  if (room > 0) out.push([' '.repeat(room), style]);
+  return out;
+}
+
+export class Demo {
+  constructor(cols = 90, rows = 28) {
+    this.size(cols, rows);
+    this.reset();
+  }
+
+  size(cols, rows) { this.cols = cols; this.rows = rows; }
+
+  reset() {
+    this.files = {};
+    for (const [table, name, id, revision, text] of sources) {
+      const path = `acmedev/x_acme_app/${table}/${name}.script.js`;
+      this.files[path] = {path, table, name, id, revision, remote: text, base: text, disk: text, history: []};
+    }
+    Object.assign(this, {jobs: [], captured: [], buffers: {}, views: [], mode: 'normal', message: '', warned: false, input: '', pending: '', count: '',
+      register: [], choice: null, question: null, log: [], shell: '', typed: [], recall: 0, connected: true});
+    this.edit(start);
+    this.say('Try i to edit, Esc, :w, then :NowSyncLocal push');
+  }
+
+  get view() { return this.views.at(-1); }
+  get buffer() { return this.view?.kind === 'file' ? this.buffers[this.view.path] : undefined; }
+  get file() { return this.files[this.views.findLast(view => view.kind === 'file')?.path]; }
+
+  say(text, warned = false) { this.message = text; this.warned = warned; }
+  info(text) { this.say('NowSync: ' + text); }
+  warn(text) { this.say('NowSync: ' + text, true); }
+
+  edit(path) {
+    this.buffers[path] ??= {path, lines: this.files[path].disk.split('\n'), row: 0, col: 0, top: 0, undo: [], redo: []};
+    this.views = [{kind: 'file', path}];
+    this.mode = 'normal';
+  }
+  modified(path) { return !!this.buffers[path] && this.buffers[path].lines.join('\n') !== this.files[path].disk; }
+  state(file) { return this.modified(file.path) ? 'unsaved' : file.disk === file.base ? 'synced' : 'modified'; }
+
+  key(key) {
+    if (!this.view) return this.shellKey(key);
+    if (this.choice) return this.choiceKey(key);
+    if (this.mode === 'command' || this.mode === 'search') return this.lineKey(key);
+    if (this.mode === 'insert') return this.insertKey(key);
+    return this.normalKey(key);
+  }
+
+  // Editing
+
+  remember() {
+    const b = this.buffer;
+    b.undo.push({lines: [...b.lines], row: b.row, col: b.col});
+    b.redo = [];
+  }
+  travel(from, to) {
+    const b = this.buffer, past = b[from].pop();
+    if (!past) return this.say(from === 'undo' ? 'Already at oldest change' : 'Already at newest change');
+    b[to].push({lines: b.lines, row: b.row, col: b.col});
+    Object.assign(b, past);
+  }
+
+  move(key, times) {
+    const b = this.buffer, line = () => b.lines[b.row];
+    const kind = c => c === undefined || /\s/.test(c) ? 0 : /\w/.test(c) ? 1 : 2;
+    for (let n = 0; n < times; n++) {
+      if (key === 'h' || key === 'ArrowLeft') b.col--;
+      else if (key === 'l' || key === 'ArrowRight') b.col++;
+      else if (key === 'j' || key === 'ArrowDown') b.row++;
+      else if (key === 'k' || key === 'ArrowUp') b.row--;
+      else if (key === '0' || key === 'Home') b.col = 0;
+      else if (key === '^') b.col = Math.max(0, line().search(/\S/));
+      else if (key === '$' || key === 'End') b.col = line().length;
+      else if (key === 'w') {
+        const now = kind(line()[b.col]);
+        while (b.col < line().length && kind(line()[b.col]) === now) b.col++;
+        while (b.col < line().length && !kind(line()[b.col])) b.col++;
+        if (b.col >= line().length && b.row < b.lines.length - 1) { b.row++; b.col = Math.max(0, line().search(/\S/)); }
+      } else if (key === 'e') {
+        b.col++;
+        while (b.col < line().length && !kind(line()[b.col])) b.col++;
+        const now = kind(line()[b.col]);
+        while (kind(line()[b.col + 1]) === now && now) b.col++;
+      } else if (key === 'b') {
+        if (!line().slice(0, b.col).trim() && b.row) { b.row--; b.col = line().length; }
+        b.col--;
+        while (b.col > 0 && !kind(line()[b.col])) b.col--;
+        while (b.col > 0 && kind(line()[b.col - 1]) === kind(line()[b.col])) b.col--;
+      } else return false;
+      this.settle();
+    }
+    return true;
+  }
+  settle() {
+    const b = this.buffer;
+    if (!b) return;
+    b.row = clamp(b.row, 0, b.lines.length - 1);
+    b.col = clamp(b.col, 0, Math.max(0, b.lines[b.row].length - (this.mode === 'insert' ? 0 : 1)));
+  }
+
+  normalKey(key) {
+    if (key === ':' || key === '/') {
+      this.mode = key === ':' ? 'command' : 'search';
+      this.input = this.pending = this.count = '';
+      return this.say('');
+    }
+    if (key === 'Escape') { this.pending = this.count = ''; return; }
+    if (!this.buffer) return this.pageKey(key);
+    const b = this.buffer;
+    if (/^[1-9]$/.test(key) || key === '0' && this.count) { this.count += key; return; }
+    const counted = this.count, times = clamp(Number(counted) || 1, 1, 999);
+    const command = this.pending + key;
+    this.pending = '';
+    if (/^[dcyg]$/.test(command)) { this.pending = command; return; }
+    this.count = '';
+    const insert = () => { this.mode = 'insert'; this.settle(); };
+    if (command === 'gg') { b.row = counted ? times - 1 : 0; b.col = 0; }
+    else if (command === 'G') { b.row = counted ? times - 1 : b.lines.length - 1; b.col = 0; }
+    else if (command === 'i') { this.remember(); insert(); }
+    else if (command === 'a') { this.remember(); this.mode = 'insert'; b.col++; }
+    else if (command === 'I') { this.remember(); this.move('^', 1); insert(); }
+    else if (command === 'A') { this.remember(); this.mode = 'insert'; b.col = Infinity; }
+    else if (command === 'o' || command === 'O') {
+      this.remember();
+      const indent = b.lines[b.row].match(/^\s*/)[0];
+      if (command === 'o') b.row++;
+      b.lines.splice(b.row, 0, indent);
+      b.col = indent.length;
+      this.mode = 'insert';
+    } else if (command === 'x' || command === 'Delete') {
+      this.remember();
+      const line = b.lines[b.row];
+      b.lines[b.row] = line.slice(0, b.col) + line.slice(b.col + times);
+    } else if (command === 'D' || command === 'C') {
+      this.remember();
+      b.lines[b.row] = b.lines[b.row].slice(0, b.col);
+      if (command === 'C') this.mode = 'insert';
+    } else if (command === 'dd' || command === 'yy' || command === 'cc') {
+      this.register = b.lines.slice(b.row, b.row + times);
+      if (command !== 'yy') {
+        this.remember();
+        b.lines.splice(b.row, times, ...(command === 'cc' ? [''] : []));
+        if (!b.lines.length) b.lines.push('');
+        if (command === 'cc') this.mode = 'insert'; else b.col = 0;
+      }
+    } else if (command === 'dw' || command === 'cw') {
+      this.remember();
+      const line = b.lines[b.row], rest = line.slice(b.col);
+      const word = rest.match(command === 'cw' ? /^(\w+|[^\w\s]+|\s+)/ : /^(\w+|[^\w\s]+|)\s*/)?.[0] ?? '';
+      b.lines[b.row] = line.slice(0, b.col) + rest.slice(word.length);
+      if (command === 'cw') this.mode = 'insert';
+    } else if (command === 'p' || command === 'P') {
+      if (!this.register.length) return;
+      this.remember();
+      if (command === 'p') b.row++;
+      b.lines.splice(b.row, 0, ...this.register);
+      b.col = 0;
+    } else if (command === 'u') this.travel('undo', 'redo');
+    else if (command === 'redo') this.travel('redo', 'undo');
+    else if (command === 'n') this.search(this.last);
+    else if (command === 'Enter') { b.row++; b.col = 0; }
+    else if (!this.move(command, times)) return;
+    this.settle();
+  }
+
+  insertKey(key) {
+    const b = this.buffer, line = b.lines[b.row];
+    if (key === 'Escape') {
+      this.mode = 'normal';
+      b.col--;
+      const past = b.undo.at(-1);
+      if (past?.lines.join('\n') === b.lines.join('\n')) b.undo.pop();
+      this.say('');
+    } else if (key === 'Enter') {
+      const indent = line.match(/^\s*/)[0].slice(0, b.col);
+      b.lines.splice(b.row, 1, line.slice(0, b.col), indent + line.slice(b.col));
+      b.row++;
+      b.col = indent.length;
+    } else if (key === 'Backspace') {
+      if (b.col) { b.lines[b.row] = line.slice(0, b.col - 1) + line.slice(b.col); b.col--; }
+      else if (b.row) { b.col = b.lines[b.row - 1].length; b.lines.splice(b.row - 1, 2, b.lines[b.row - 1] + line); b.row--; }
+    } else if (key === 'Delete') b.lines[b.row] = line.slice(0, b.col) + line.slice(b.col + 1);
+    else if (key === 'Tab' || key.length === 1) {
+      const text = key === 'Tab' ? '  ' : key;
+      b.lines[b.row] = line.slice(0, b.col) + text + line.slice(b.col);
+      b.col += text.length;
+    } else if (/^(Arrow|Home|End)/.test(key)) this.move(key, 1);
+    this.settle();
+  }
+
+  pageKey(key) {
+    const view = this.view;
+    const last = (view.kind === 'explorer' ? this.tree().length : view.lines.length) - 1;
+    if (key === 'j' || key === 'ArrowDown') view.row++;
+    else if (key === 'k' || key === 'ArrowUp') view.row--;
+    else if (key === 'G') view.row = last;
+    else if (key === 'g') view.row = 0;
+    else if (key === 'Enter') view.enter?.();
+    else if (view.kind === 'explorer' && 'dr'.includes(key)) {
+      const node = this.tree()[view.row];
+      if (node?.file) {
+        this.edit(node.file.path);
+        this.sync(key === 'd' ? 'diff' : 'refresh');
+      }
+    }
+    view.row = clamp(view.row, 0, last);
+  }
+
+  // The command line
+
+  lineKey(key) {
+    if (key === 'Escape' || key === 'Backspace' && !this.input) this.mode = 'normal';
+    else if (key === 'Backspace') this.input = this.input.slice(0, -1);
+    else if (key === 'Tab') this.complete();
+    else if (key === 'Enter') {
+      const {input, mode} = this;
+      this.mode = 'normal';
+      if (mode === 'search') this.search(input); else this.command(input);
+    } else if (key.length === 1) this.input += key;
+  }
+  complete() {
+    const [, before, word] = this.input.match(/^(.*?)([^ ]*)$/);
+    const open = this.input.match(/^NowSyncLocal open (.*)$/);
+    const from = open ? Object.keys(this.files) : before === '' ? ['NowSyncLocal'] : before === 'NowSyncLocal ' ? actions : [];
+    const found = from.filter(name => name.startsWith(open ? open[1] : word));
+    if (!found.length) return;
+    let shared = found[0];
+    while (!found.every(name => name.startsWith(shared))) shared = shared.slice(0, -1);
+    this.input = (open ? 'NowSyncLocal open ' : before) + shared + (from[0] === 'NowSyncLocal' ? ' ' : '');
+    if (found.length > 1) this.say(found.join('  '));
+  }
+  search(word) {
+    const b = this.buffer;
+    if (!b || !word) return;
+    this.last = word;
+    for (let n = 0; n <= b.lines.length; n++) {
+      const row = (b.row + n) % b.lines.length;
+      const col = b.lines[row].indexOf(word, n ? 0 : b.col + 1);
+      if (col >= 0) { b.row = row; b.col = col; return this.say('/' + word); }
+    }
+    this.say('E486: Pattern not found: ' + word, true);
+  }
+
+  command(input) {
+    const text = input.trim().replace(/^:+/, '');
+    this.say(':' + text);
+    if (!text) return this.say('');
+    const change = text.match(/^(%?)s\/((?:[^/\\]|\\.)+)\/((?:[^/\\]|\\.)*)(?:\/(g?))?$/);
+    if (change && this.buffer) return this.substitute(change);
+    if (/^\d+$/.test(text) && this.buffer) { this.buffer.row = text - 1; this.buffer.col = 0; return this.settle(); }
+    const [name, ...words] = text.split(/\s+/);
+    if (/^(w|wa|write|update)!?$/.test(name)) return this.write();
+    if (/^(wq|x|wqa|xa)!?$/.test(name)) { if (this.write()) this.quit(false, name.length > 2 || name === 'xa'); return; }
+    if (/^(q|quit|close|clo|tabclose|tabc|qa|qall)!?$/.test(name)) return this.quit(name.endsWith('!'), name.startsWith('qa'));
+    if (/^(e|edit)!?$/.test(name) && this.buffer) {
+      if (words.length) return this.open(words.join(' '));
+      if (!name.endsWith('!') && this.modified(this.view.path)) return this.say('E37: No write since last change (add ! to override)', true);
+      delete this.buffers[this.view.path];
+      return this.edit(this.view.path);
+    }
+    if (/^h(elp)?$/.test(name)) return this.page('help', help);
+    if (name === 'NowSyncLocal') return this.sync(words[0] ?? '', words.slice(1).join(' '));
+    this.say('E492: Not an editor command: ' + text, true);
+  }
+  substitute([, all, from, to, many]) {
+    const b = this.buffer;
+    let pattern;
+    try { pattern = new RegExp(from, many ? 'g' : ''); } catch { return this.say('E486: Pattern not found: ' + from, true); }
+    const lines = b.lines.map((line, row) => all || row === b.row ? line.replace(pattern, () => to) : line);
+    if (lines.join('\n') === b.lines.join('\n')) return this.say('E486: Pattern not found: ' + from, true);
+    this.remember();
+    b.lines = lines;
+    this.settle();
+  }
+  write() {
+    const b = this.buffer;
+    if (!b) { this.say("E45: 'readonly' option is set (add ! to override)", true); return false; }
+    const file = this.files[b.path];
+    file.disk = b.lines.join('\n');
+    this.say(`"${b.path}" ${b.lines.length}L, ${file.disk.length + 1}B written`);
+    return true;
+  }
+  quit(force, all) {
+    if (this.views.length > 1 && !all) return this.close();
+    const path = this.views[0].path;
+    if (!force && this.modified(path)) return this.say('E37: No write since last change (add ! to override)', true);
+    this.buffers = {};
+    this.views = [];
+    this.message = '';
+    if (!this.log.length) this.log.push('Type help to see what works here.');
+  }
+  close() {
+    const review = this.views.pop();
+    if (review.kind === 'review' && review.push) this.jobs.pop();
+    this.say('');
+  }
+  open(path) {
+    if (!this.files[path]) return this.warn('Choose a workspace file with :NowSyncLocal open and Tab');
+    this.edit(path);
+    this.say(`"${path}"`);
+  }
+
+  // The plugin
+
+  page(name, lines, more = {}) { this.views.push({kind: 'page', name, lines, row: 0, ...more}); }
+
+  sync(action, rest = '') {
+    if (!actions.includes(action)) return this.warn('Choose ' + actions.join(', '));
+    if (action === 'explorer' || action === 'open' && !rest) {
+      this.views.push({kind: 'explorer', row: 0, closed: new Set(), enter: () => this.enter()});
+      this.view.row = this.tree().findIndex(node => node.file === this.file);
+      return;
+    }
+    if (action === 'open') return this.open(rest);
+    if (action === 'start') { this.connected = true; return this.info('connected'); }
+    if (action === 'stop') { this.connected = false; return this.info('stopped'); }
+    const file = this.file;
+    if (action === 'status') return this.info(this.connected ? `connected 1.0 ~/NowSync ${this.state(file)}` : 'stopped');
+    if (!this.connected) return this.warn('not connected. Run :NowSyncLocal start');
+    if (action === 'queue') return this.queue();
+    if (!this.buffer) return this.warn('Open a projected file first');
+    if (action === 'info') return this.info(`${origin} ${file.name}  ${file.table}.script  ${file.id}  revision ${file.revision}  ${this.state(file) === 'synced' ? 'synced' : file.disk === file.base ? 'synced' : 'modified'}`);
+    if (action === 'refresh') {
+      return this.modified(file.path) ? this.warn('unsaved changes were kept. Run :NowSyncLocal diff')
+        : this.info(file.disk === file.base ? 'unchanged' : 'kept (local edits). Run :NowSyncLocal diff');
+    }
+    if (action === 'diff') return void this.views.push({kind: 'review', name: 'diff', row: 0, lines: [], sides: [['local', file.disk], ['remote', file.remote]]});
+    if (action === 'conflict') return this.info('the instance has not changed since the last read');
+    if (action === 'report') {
+      const count = this.captured.length;
+      return this.page('report', ['Instance    ' + origin, 'User        ' + named.user, 'Update set  ' + named.set + ', in progress', '',
+        count + (count === 1 ? ' record' : ' records'), ...this.captured.map(f => `    ${f.table}  ${f.id}  ${f.name}`)]);
+    }
+    if (action === 'history') return this.history(file);
+    if (action === 'pull') {
+      return this.page('pull', ['Pull x_acme_app from ' + origin, '', ...Object.values(this.files).map(f => (f.disk === f.base ? 'opened  ' : 'kept    ') + f.path)]);
+    }
+    this.push(file);
+  }
+
+  push(file) {
+    if (this.modified(file.path)) return this.warn('save the file first. Only saved text is pushed');
+    if (file.disk === file.base) return this.info('nothing to push: the file is the same as its base');
+    this.jobs.push({id: (this.jobs.at(-1)?.id ?? 0) + 1, file, from: file.revision});
+    this.views.push({kind: 'review', name: 'push', push: true, row: 0, sides: [['instance', file.remote], ['saved', file.disk]], enter: () => this.ask(file), lines: [
+      `Push ${file.name} to ${origin}`, '',
+      `Field       ${file.table}/${file.id}.script`,
+      'User        ' + named.user,
+      'Scope       ' + named.scope,
+      'Update set  ' + named.set + ', in progress',
+      'Instance    revision ' + file.revision, '',
+      'Press Enter here to decide. Closing this review cancels it.']});
+  }
+  ask(file) {
+    this.choose(`Push this text to ${origin}?`, ['No, keep it local', 'Yes, push once'], answer => {
+      if (answer !== 1) { this.close(); return this.info('push cancelled. The text stays in the file'); }
+      this.views.pop();
+      this.send(file);
+      this.info(`verified: the instance has the text as revision ${file.revision}, and the update set Greeting work has captured it`);
+    });
+  }
+  send(file) {
+    file.history.unshift({text: file.remote, revision: file.revision, at: new Date().toISOString().slice(0, 19) + 'Z'});
+    file.remote = file.base = file.disk;
+    file.revision++;
+    if (!this.captured.includes(file)) this.captured.push(file);
+  }
+  queue() {
+    if (!this.jobs.length) return this.info('the queue is empty');
+    this.page('queue', ['Press Enter on an unknown job to check it on the instance. This only reads.', '', ...this.jobs.toReversed().flatMap(job => [
+      `Job ${job.id}: verified: the instance has the text as revision ${job.from + 1}, and the update set Greeting work has captured it`,
+      `    ${origin}  ${job.file.name}  ${job.file.table}.script`, ''])],
+    {row: 2, enter: () => this.info('only a job with an unknown result can be checked')});
+  }
+  history(file) {
+    if (!file.history.length) return this.info('this file has no saved versions');
+    const label = entry => `${entry.at}, revision ${entry.revision}, replaced by a push`;
+    this.choose('Show which version?', file.history.map(label), answer => {
+      const entry = file.history[answer];
+      if (entry) this.page('history', entry.text.split('\n'), {label: label(entry) + ' LF', code: true});
+    });
+  }
+  choose(prompt, items, done) { this.choice = {prompt, items, done}; this.input = ''; this.say(''); }
+  choiceKey(key) {
+    if (key === 'Backspace') this.input = this.input.slice(0, -1);
+    else if (/^[\dq]$/.test(key)) this.input += key;
+    else if (key === 'Enter' || key === 'Escape') {
+      const {done, items} = this.choice, picked = key === 'Enter' ? Number(this.input) - 1 : -1;
+      this.choice = null;
+      done(picked >= 0 && picked < items.length ? picked : -1);
+    }
+  }
+
+  tree() {
+    const rows = [], seen = new Set(), closed = this.view.closed;
+    for (const file of Object.values(this.files)) {
+      const parts = file.path.split('/');
+      let hidden = false;
+      parts.forEach((name, depth) => {
+        const path = parts.slice(0, depth + 1).join('/'), folder = depth < 3;
+        if (!hidden && !seen.has(path)) {
+          seen.add(path);
+          const sign = folder ? closed.has(path) ? '+ ' : '- ' : '  ';
+          rows.push({path, file: folder ? null : file, text: '  '.repeat(depth) + sign + name + (folder ? '/' : '  ' + this.state(file))});
+        }
+        if (closed.has(path)) hidden = true;
+      });
+    }
+    return rows;
+  }
+  enter() {
+    const node = this.tree()[this.view.row], {closed} = this.view;
+    if (node.file) return this.open(node.file.path);
+    if (!closed.delete(node.path)) closed.add(node.path);
+  }
+
+  // The shell behind the editor
+
+  shellKey(key) {
+    if (key === 'Enter') {
+      const line = this.shell;
+      this.shell = '';
+      if (this.question) {
+        const {done, prompt} = this.question;
+        this.question = null;
+        this.log.push(prompt + line);
+        return done(/^y(es)?$/i.test(line.trim()));
+      }
+      this.log.push('$ ' + line);
+      if (line.trim()) this.typed.push(line);
+      this.recall = this.typed.length;
+      this.run(line.trim());
+    } else if (key === 'Backspace') this.shell = this.shell.slice(0, -1);
+    else if (key === 'Tab') {
+      const [, before, word] = this.shell.match(/^(.*?)([^ ]*)$/);
+      const found = Object.keys(this.files).filter(path => path.replaceAll(' ', '\\ ').startsWith(word));
+      if (before && found.length) {
+        let shared = found[0];
+        while (!found.every(name => name.startsWith(shared))) shared = shared.slice(0, -1);
+        this.shell = before + shared;
+      }
+    } else if (key === 'ArrowUp' || key === 'ArrowDown') {
+      this.recall = clamp(this.recall + (key === 'ArrowUp' ? -1 : 1), 0, this.typed.length);
+      this.shell = this.typed[this.recall] ?? '';
+    } else if (key === 'Escape') this.shell = '';
+    else if (key.length === 1) this.shell += key;
+    this.log = this.log.slice(-200);
+  }
+  run(line) {
+    const [name, ...words] = line.split(/\s+/);
+    const print = (...lines) => this.log.push(...lines);
+    const path = text => text.replace(/^['"]|['"]$/g, '').replaceAll('\\ ', ' ').replace(/^(\.|~\/NowSync)\//, '');
+    if (!name) return;
+    if (name === 'clear') { this.log = []; return; }
+    if (name === 'help') return print('nvim <file>            Edit a file', 'nowsync push <file>    Review and push a saved file', 'nowsync help           List the demo commands of nowsync', 'ls, cat <file>, clear  Tab completes file names');
+    if (name === 'ls') return print(...Object.keys(this.files));
+    if (/^(nvim|vim|vi)$/.test(name)) {
+      const wanted = words.length ? path(words.join(' ')) : start;
+      return this.files[wanted] ? (this.open(wanted)) : print(`The demo has no file ${wanted}. Try ls`);
+    }
+    if (name === 'cat') {
+      const file = this.files[path(words.join(' '))];
+      return file ? print(...file.disk.split('\n')) : print(`cat: ${words.join(' ')}: No such file or directory`);
+    }
+    if (name !== 'nowsync') return print(`bash: ${name}: command not found`);
+    const [action, ...rest] = words, file = this.files[path(rest.join(' '))];
+    if (action === 'push' && file) return this.shellPush(file, print);
+    if (action === 'diff' && file) return print(...this.unified(file));
+    if (action === 'push' || action === 'diff') return print(`Usage: nowsync ${action} <file>. Try ls`);
+    if (action === 'open') { print('Opened in neovim'); return this.open(start); }
+    if (action && action !== 'help') print(`The demo does not have nowsync ${action}.`);
+    print('nowsync open           Open the Script Include in Neovim', 'nowsync diff <file>    Compare the instance with the file', 'nowsync push <file>    Review, then push after a yes');
+  }
+  unified(file) {
+    const a = file.remote.split('\n'), b = file.disk.split('\n');
+    const out = compare(a, b).flatMap(([i, j]) => i !== null && j !== null && a[i] === b[j] ? [' ' + a[i]]
+      : [...i === null ? [] : ['-' + a[i]], ...j === null ? [] : ['+' + b[j]]]);
+    return ['--- server ' + file.revision, '+++ ' + file.path, ...out];
+  }
+  shellPush(file, print) {
+    if (file.disk === file.base) return print('Nothing to push: the file is the same as its base');
+    print(`Checked push ${origin} ${file.table}/${file.id}.script`, 'revision ' + file.revision, 'User: ' + named.user, 'Scope: ' + named.scope,
+      'Update set: ' + named.set + ' in progress', 'Production: false', ...this.unified(file));
+    this.question = {prompt: 'Continue? [y/N] ', done: yes => {
+      if (!yes) return print('Not pushed. The text stays in the file');
+      const job = {id: (this.jobs.at(-1)?.id ?? 0) + 1, file, from: file.revision};
+      this.jobs.push(job);
+      this.send(file);
+      print(`Job ${job.id} verified ${origin} ${file.table}.script`, 'Value: matched', 'Capture: proven');
+    }};
+  }
+
+  // The screen: rows of [text, style], each exactly as wide as the terminal
+
+  screen() {
+    const {cols, rows} = this;
+    if (!this.view) {
+      const last = (this.question?.prompt ?? '$ ') + this.shell;
+      const all = [...this.log.flatMap(line => wrap(line, cols).map(part => [part, /^\+(?!\+)/.test(line) ? 'added' : /^-(?!-)/.test(line) ? 'removed' : ''])),
+        ...wrap(last, cols).map(part => [part, ''])];
+      const shown = all.slice(-rows), row = shown.length - 1, col = Math.min(shown[row][0].length, cols - 1);
+      while (shown.length < rows) shown.push(['', '']);
+      return {rows: shown.map(([text, style]) => fit([[text, style]], cols)), cursor: {row, col}};
+    }
+    let bottom, cursor;
+    if (this.choice) {
+      const {prompt, items} = this.choice;
+      bottom = [prompt, ...items.map((item, n) => `${n + 1}: ${item}`), 'Type number and <Enter> (q or empty cancels): ' + this.input].flatMap(line => wrap(line, cols));
+    } else if (this.mode === 'command' || this.mode === 'search') bottom = wrap((this.mode === 'command' ? ':' : '/') + this.input, cols);
+    else bottom = this.mode === 'insert' ? ['-- INSERT --'] : wrap(this.message, cols);
+    bottom = bottom.slice(-Math.floor(rows / 2));
+    const room = rows - bottom.length;
+    const body = this.buffer ? this.fileRows(room) : this.view.kind === 'review' ? this.reviewRows(room) : this.pageRows(room);
+    cursor = body.cursor;
+    if (this.choice || this.mode === 'command' || this.mode === 'search') cursor = {row: rows - 1, col: bottom.at(-1).length};
+    const style = this.choice || this.mode !== 'normal' ? '' : this.warned ? 'warn' : '';
+    return {rows: [...body.rows, ...bottom.map(line => fit([[line, '']], cols, style))], cursor: {row: cursor.row, col: clamp(cursor.col, 0, cols - 1)}};
+  }
+  bar(left, right, width = this.cols, style = 'bar') {
+    const space = width - right.length - 1;
+    const name = left.length > space ? '<' + left.slice(left.length - space + 1) : left;
+    return fit([[name.padEnd(space) + ' ' + right, '']], width, style);
+  }
+  fileRows(room) {
+    const b = this.buffer, height = room - 1, width = this.cols - 4;
+    b.top = clamp(b.top, Math.max(0, b.row - height + 1), b.row);
+    const from = Math.max(0, b.col - width + 1), rows = [];
+    for (let n = 0; n < height; n++) {
+      const line = b.lines[b.top + n];
+      rows.push(line === undefined ? fit([['~', 'dim']], this.cols) : [[String(b.top + n + 1).padStart(3) + ' ', b.top + n === b.row ? 'number' : 'dim'], ...fit(highlight(line), width, '', from)]);
+    }
+    const file = this.files[b.path];
+    rows.push(this.bar(b.path + (this.modified(b.path) ? ' [+]' : ''), `NowSync ${this.state(file)}  ${b.row + 1},${b.col + 1}`));
+    return {rows, cursor: {row: b.row - b.top, col: 4 + b.col - from}};
+  }
+  pageRows(room) {
+    const view = this.view, height = room - 2;
+    const lines = view.kind === 'explorer' ? this.tree().map(node => node.text) : view.lines;
+    const top = Math.max(0, view.row - height + 1), rows = [fit([[view.label ?? 'NowSync ' + (view.name ?? 'explorer'), '']], this.cols, 'head')];
+    for (let n = 0; n < height; n++) {
+      const line = lines[top + n];
+      rows.push(fit(line === undefined ? [['~', 'dim']] : view.code ? highlight(line) : [[line, '']], this.cols, top + n === view.row ? 'line' : ''));
+    }
+    rows.push(this.bar(view.kind === 'explorer' ? 'Enter open  d diff  r refresh  :q close' : ':q closes this page', `${view.row + 1},1`));
+    return {rows, cursor: {row: 1 + view.row - top, col: 0}};
+  }
+  reviewRows(room) {
+    const {view, cols} = this, rows = [];
+    const upper = Math.min(view.lines.length, Math.max(1, room - 8));
+    const top = Math.max(0, view.row - upper + 1);
+    if (view.lines.length) {
+      rows.push(fit([['NowSync ' + view.name, '']], cols, 'head'));
+      for (const line of view.lines.slice(top, top + upper)) rows.push(fit([[line, '']], cols));
+      rows.push(this.bar('nowsync-local://' + view.name + ' [RO]', 'Enter decides'));
+    }
+    const left = Math.floor((cols - 1) / 2), right = cols - 1 - left;
+    const sides = view.sides.map(([, text]) => text.split('\n')), pairs = compare(...sides);
+    rows.push([...fit([[view.sides[0][0] + ' LF', '']], left, 'head'), ['│', 'dim'], ...fit([[view.sides[1][0] + ' LF', '']], right, 'head')]);
+    const height = room - rows.length - 1;
+    const changed = pairs.findIndex(([i, j]) => i === null || j === null || sides[0][i] !== sides[1][j]);
+    const from = pairs.length > height ? clamp(changed - 2, 0, pairs.length - height) : 0;
+    const side = (lines, at, width, other) => {
+      if (at === null) return fit([['-'.repeat(width), 'removed']], width);
+      const style = other === null ? 'diffadd' : other === lines[at] ? '' : 'diffchange';
+      return [[String(at + 1).padStart(3) + ' ', 'dim'], ...fit(highlight(lines[at]), width - 4, style)];
+    };
+    for (let n = 0; n < height; n++) {
+      const pair = pairs[from + n];
+      if (!pair) { rows.push([...fit([['~', 'dim']], left), ['│', 'dim'], ...fit([['~', 'dim']], right)]); continue; }
+      const [i, j] = pair, a = i === null ? null : sides[0][i], b = j === null ? null : sides[1][j];
+      rows.push([...side(sides[0], i, left, b), ['│', 'dim'], ...side(sides[1], j, right, a)]);
+    }
+    rows.push(this.bar(':q closes this ' + (view.push ? 'review' : 'comparison'), 'All'));
+    return {rows, cursor: {row: view.lines.length ? 1 + view.row - top : 0, col: 0}};
+  }
+}
+
+const help = `This is a small imitation of Neovim. Nothing leaves this page.
+
+Move      h j k l  w b e  0 ^ $  gg G  /text n
+Edit      i a I A o O  x D C  dd cc yy p  dw cw  u Ctrl-r
+Save      :w     Quit  :q  :q!  :wq     Replace  :%s/old/new/g
+
+:NowSyncLocal push       Review the saved text and push it
+:NowSyncLocal diff       Compare the file with the instance
+:NowSyncLocal explorer   Browse the workspace
+:NowSyncLocal history    Show a version that a push replaced
+:NowSyncLocal report     List the records in the update set
+:NowSyncLocal info       Show the record of this file
+:NowSyncLocal queue      List the pushes
+
+Tab completes commands. :q closes this page.`.split('\n');

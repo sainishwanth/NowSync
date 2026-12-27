@@ -1,5 +1,6 @@
 // Builds the website into site/dist. The guides come from the Markdown files of the repository, so there is one copy to edit.
-import {copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
+import {copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {dirname, join, posix} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Marked} from 'marked';
@@ -18,7 +19,21 @@ const docs = [
   {out: 'docs/privacy.html', from: 'docs/PRIVACY.md', nav: 'Privacy', description: 'What NowSync reads, stores and sends.'},
 ];
 
-const fill = text => text.replace(/\{\{(\w+)\}\}/g, (all, name) => values[name] ?? all);
+// The repository is private, so the site carries the files of the release itself: npm run release-files gets them.
+const release = join(site, 'release', version), checksums = new Map();
+for (const line of readFileSync(join(release, 'SHA256SUMS'), 'utf8').trim().split('\n')) {
+  const [sum, name] = line.split(/\s+\*?/);
+  if (createHash('sha256').update(readFileSync(join(release, name))).digest('hex') !== sum) throw Error(`${name} does not match SHA256SUMS`);
+  checksums.set(name, sum);
+}
+function file(ending) {
+  const name = `nowsync-${version}-${ending}`;
+  if (!checksums.has(name)) throw Error(`SHA256SUMS does not list ${name}`);
+  const bytes = statSync(join(release, name)).size;
+  return `<td><a href="files/${name}" download>${name}</a></td><td>${bytes > 1e6 ? (bytes / 1e6).toFixed(1) + ' MB' : Math.ceil(bytes / 1e3) + ' kB'}</td>`;
+}
+
+const fill = text => text.replace(/\{\{file ([\w.-]+)\}\}/g, (all, ending) => file(ending)).replace(/\{\{(\w+)\}\}/g, (all, name) => values[name] ?? all);
 const plain = html => html.replace(/<[^>]+>/g, '');
 
 function layout({out, title, description, body, section, kind = ''}) {
@@ -39,14 +54,14 @@ function layout({out, title, description, body, section, kind = ''}) {
 <a class="skip" href="#main">Skip to content</a>
 <header class="top"><div class="wrap">
 <a class="brand" href="${up}index.html"><img src="${up}images/icon.png" width="28" height="28" alt="">NowSync</a>
-<nav aria-label="Main">${link('features.html', 'Features', 'features')}${link('docs/index.html', 'Docs', 'docs')}${link('download.html', 'Download', 'download')}<a href="${github}">GitHub</a></nav>
+<nav aria-label="Main">${link('features.html', 'Features', 'features')}${link('docs/index.html', 'Docs', 'docs')}${link('download.html', 'Download', 'download')}</nav>
 </div></header>
 <main id="main">
 ${body}
 </main>
 <footer><div class="wrap">
 <p>NowSync ${version} is a beta. It is an independent tool and is not affiliated with ServiceNow.</p>
-<nav aria-label="Footer"><a href="${up}docs/privacy.html">Privacy</a><a href="${up}docs/troubleshooting.html">Troubleshooting</a><a href="${values.releases}">Releases</a></nav>
+<nav aria-label="Footer"><a href="${up}docs/privacy.html">Privacy</a><a href="${up}docs/troubleshooting.html">Troubleshooting</a><a href="${up}download.html">Download</a></nav>
 </div></footer>
 </body>
 </html>
@@ -73,11 +88,14 @@ function markdown({from, out}) {
       },
       link({href, tokens}) {
         const text = this.parser.parseInline(tokens);
+        if (href === values.releases) return `<a href="../download.html">the download page</a>`;
+        if (href.startsWith(github)) return text;
         if (/^(https?:|mailto:|#)/.test(href)) return `<a href="${href}">${text}</a>`;
         const [path, anchor] = href.split('#');
         const target = posix.normalize(posix.join(dirname(from), path));
         const page = docs.find(doc => doc.from === target);
-        const to = page ? posix.relative(dirname(out), page.out) : `${github}/blob/main/${target}`;
+        if (!page) return text; // The repository is private.
+        const to = posix.relative(dirname(out), page.out);
         return `<a href="${to}${anchor ? '#' + anchor : ''}">${text}</a>`;
       },
     },
@@ -102,7 +120,9 @@ rmSync(dist, {recursive: true, force: true});
 mkdirSync(join(dist, 'fonts'), {recursive: true});
 cpSync(join(site, 'images'), join(dist, 'images'), {recursive: true});
 copyFileSync(join(repo, 'clients/browser/public/icon128.png'), join(dist, 'images/icon.png'));
-copyFileSync(join(site, 'style.css'), join(dist, 'style.css'));
+for (const name of ['style.css', 'demo.js', 'terminal.js']) copyFileSync(join(site, name), join(dist, name));
+mkdirSync(join(dist, 'files'));
+for (const name of [...checksums.keys(), 'SHA256SUMS']) copyFileSync(join(release, name), join(dist, 'files', name));
 for (const font of ['schibsted-grotesk', 'jetbrains-mono']) {
   const from = join(site, 'node_modules/@fontsource-variable', font);
   copyFileSync(join(from, `files/${font}-latin-wght-normal.woff2`), join(dist, `fonts/${font}.woff2`));
