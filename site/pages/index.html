@@ -1,0 +1,63 @@
+title: NowSync: edit ServiceNow scripts in your own editor
+description: Open saved ServiceNow scripts in VS Code, Neovim or a terminal, through the browser tab you are already signed in to.
+kind: home
+
+<section class="hero">
+<div class="wrap">
+<div class="intro">
+<h1>Edit ServiceNow scripts in your own editor</h1>
+<div>
+<p>NowSync opens a saved script in VS Code or Neovim and pushes it back when you say so. It works through the browser tab you're already signed in to, so there's no OAuth app to register and nothing to change on the instance.</p>
+<a class="button" href="download.html">Download the beta</a><a class="button plain" href="docs/index.html">Read the docs</a>
+<p class="small">Windows, macOS and Linux. Chrome, Brave, Chromium and Edge.</p>
+</div>
+</div>
+</div>
+<div class="stage"><div class="wrap" style="position:relative">
+<img class="editor" src="images/vscode.webp" width="2480" height="1400" alt="VS Code showing a NowSync push review with the instance, record, user, scope, update set and revision, above a diff of the script">
+<img class="popup" src="images/popup.webp" width="760" height="1200" alt="The NowSync browser popup, connected to an instance, with an Open in editor button">
+</div></div>
+</section>
+
+<section class="block"><div class="wrap split">
+<div>
+<h2>From the form to a file</h2>
+<p>Open a saved record in ServiceNow and press Alt+Shift+O. The script becomes a normal file on your computer, so your keymaps, linters and search all work on it.</p>
+<p>You can also pull every supported script in an application scope with one command. If you've edited a file, refreshing it keeps your version.</p>
+<p><a href="features.html">See all features</a></p>
+</div>
+<ol class="steps">
+<li><div><strong>Connect the instance</strong>Click the NowSync icon in your browser. Access is granted for that one instance.</div></li>
+<li><div><strong>Open the script</strong>Choose Open in editor on the record, or run <code>nowsync open</code>.</div></li>
+<li><div><strong>Edit and save</strong>Saving writes the local file only. It never pushes.</div></li>
+<li><div><strong>Review and push</strong>Check the diff and the update set, then confirm.</div></li>
+</ol>
+</div></section>
+
+<section class="block dark"><div class="wrap split flip">
+<div>
+<h2>Know what happened to your push</h2>
+<p>NowSync reads the record again just before it sends, and stops if the text, user, scope or update set has changed since your review.</p>
+<p>Afterwards it reads the record back and looks for the change in your update set. You see "verified" only when both are confirmed.</p>
+<p>Pushing is off until you turn it on for an instance. Instances that look like production stay read-only, and pushes to the Default update set are blocked.</p>
+<p><a href="docs/user-guide.html#push">How pushing works</a></p>
+</div>
+<figure><img class="shot" src="images/push.webp" width="1828" height="1048" loading="lazy" alt="A terminal running nowsync push: the review, a diff, the confirmation, and the result verified, value matched, capture proven">
+<figcaption>A push from the command line. The pictures on this site use a simulated instance.</figcaption></figure>
+</div></section>
+
+<section class="block"><div class="wrap split">
+<div>
+<h2>The same review in Neovim</h2>
+<p>The Neovim plugin has a file explorer, a side-by-side diff, conflict handling and saved versions. It has no Lua dependencies and sets no key maps for you.</p>
+<p><a href="docs/neovim.html">Neovim setup</a> or <a href="docs/vscode.html">VS Code setup</a></p>
+</div>
+<img class="shot" src="images/neovim.webp" width="1828" height="1290" loading="lazy" alt="Neovim showing the NowSync push review above a side-by-side diff of the instance text and the saved file">
+</div></section>
+
+<section class="block"><div class="wrap"><div class="lead">
+<h2>It's a beta</h2>
+<p>The builds are unsigned, so Windows and macOS may warn you about them. Pushes to a live instance have been tested with Script Includes, from Brave on Linux. The other supported tables are covered by automated tests with a simulated instance.</p>
+<p>ServiceNow can't lock a record while a script is being saved this way. If someone else saves in the moment between the last check and your update, their change can be overwritten. NowSync keeps the text that it read before the push, so you can compare or restore it.</p>
+<a class="button" href="download.html">Download {{version}}</a>
+</div></div></section>

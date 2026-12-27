@@ -1,0 +1,15 @@
+{
+  "name": "nowsync-site",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "npm run build && node --test site.test.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/jetbrains-mono": "6.0.0",
+    "@fontsource-variable/schibsted-grotesk": "6.0.0",
+    "marked": "18.4.4"
+  }
+}

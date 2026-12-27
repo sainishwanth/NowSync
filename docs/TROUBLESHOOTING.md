@@ -1,6 +1,6 @@
 # Troubleshooting
 
-This is a pre-release, and the builds are unsigned. Nothing is published. Someone has to give you the zip, or you build an unsigned one with `go run ./packaging` in the source repository. How to check it is in [USER_GUIDE.md](USER_GUIDE.md). Start with `nowsync doctor`. It prints what is wrong and the next step.
+This is a pre-release, and the builds are unsigned. Get the zip from [GitHub Releases](https://github.com/sainishwanth/NowSync/releases), or build an unsigned one with `go run ./packaging` in the source repository. How to check it is in [USER_GUIDE.md](USER_GUIDE.md). Start with `nowsync doctor`. It prints what is wrong and the next step.
 
 The command, the popup, Neovim and VS Code each print their own sentence. Do what that sentence says. This page does not list those sentences again. It covers the program name, the service, install and removal, a push that did not come back verified, and the exit codes.
 
