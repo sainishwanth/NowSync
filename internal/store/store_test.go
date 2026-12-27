@@ -408,12 +408,16 @@ func TestFull(t *testing.T) {
 
 func TestDispatchCommitFailure(t *testing.T) {
 	s := openTest(t, pathFor(t))
-	j := ready(t, s, fixture(t, "send"))
-	if _, err := s.db.Exec(`CREATE TABLE fault(id INTEGER REFERENCES jobs(id) DEFERRABLE INITIALLY DEFERRED);
+	// The returned job has the time before its last step, so compare with the stored one.
+	j, err := s.Job(ready(t, s, fixture(t, "send")).ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.Exec(`CREATE TABLE fault(id INTEGER REFERENCES jobs(id) DEFERRABLE INITIALLY DEFERRED);
  CREATE TRIGGER fail AFTER INSERT ON outbox BEGIN INSERT INTO fault VALUES(-1); END;`); err != nil {
 		t.Fatal(err)
 	}
-	_, err := s.Dispatch(j.ID, j.Version, func(domain.Update) error { t.Fatal("sent before durable commit"); return nil })
+	_, err = s.Dispatch(j.ID, j.Version, func(domain.Update) error { t.Fatal("sent before durable commit"); return nil })
 	if err == nil {
 		t.Fatal("failed commit returned success")
 	}

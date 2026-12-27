@@ -13,10 +13,10 @@ section: docs
 <p>Move the <code>extension</code> folder from the zip somewhere it can stay. Open your browser's extensions page, turn on developer mode and load that folder as an unpacked extension. Then check the setup:</p>
 <pre><code>nowsync doctor</code></pre>
 <h2 id="editor">3. Set up your editor</h2>
-<p>Follow the <a href="user-guide.html#vs-code">VS Code</a> or <a href="user-guide.html#neovim">Neovim</a> steps, then make it the default:</p>
-<pre><code>nowsync config set default-editor vscode    # or neovim</code></pre>
+<p>Follow the <a href="user-guide.html#vs-code">VS Code</a>, <a href="user-guide.html#neovim">Neovim</a> or <a href="user-guide.html#emacs">Emacs</a> steps, then make it the default:</p>
+<pre><code>nowsync config set default-editor vscode    # or neovim, emacs</code></pre>
 <h2 id="open">4. Open a script</h2>
-<p>Go to your instance, click the NowSync icon and choose Connect. Open a saved Script Include and press Alt+Shift+O. NowSync uses an editor that is already running and connected. To let it start one for you, <a href="user-guide.html#open-a-first-script">set the editor command</a>.</p>
+<p>Go to your instance, click the NowSync icon and choose Connect. Open a saved Script Include, pick your editor under Send scripts to and press Alt+Shift+O. NowSync uses an editor that is already running and connected. To let it start one for you, <a href="user-guide.html#open-a-first-script">set the editor command</a>.</p>
 <h2 id="push">5. Push a change</h2>
 <p>Select an in-progress update set that isn't the Default set, and turn on pushing for the instance:</p>
 <pre><code>nowsync push enable https://acmedev.service-now.com

@@ -29,6 +29,7 @@ func write(t *testing.T, text string, mode os.FileMode, path ...string) {
 // guides adds the documents that go into a zip, and one that does not.
 func guides(t *testing.T, root string) {
 	t.Helper()
+	write(t, "own licence", 0600, root, "LICENSE")
 	for _, name := range []string{"USER_GUIDE.md", "TROUBLESHOOTING.md", "PRIVACY.md", "RELEASING.md"} {
 		write(t, name, 0600, root, "docs", name)
 	}
@@ -73,7 +74,7 @@ func packed(t *testing.T, root string) (names []string, content map[string]strin
 
 func TestZipWithoutAnExtension(t *testing.T) {
 	names, content, modes := packed(t, t.TempDir())
-	if !slices.Equal(names, []string{"INSTALL.txt", "SHA256SUMS", "THIRD-PARTY-NOTICES.txt", "docs/PRIVACY.md", "docs/TROUBLESHOOTING.md", "docs/USER_GUIDE.md", "nowsync"}) {
+	if !slices.Equal(names, []string{"INSTALL.txt", "LICENSE", "SHA256SUMS", "THIRD-PARTY-NOTICES.txt", "docs/PRIVACY.md", "docs/TROUBLESHOOTING.md", "docs/USER_GUIDE.md", "nowsync"}) {
 		t.Fatal(names)
 	}
 	if content["THIRD-PARTY-NOTICES.txt"] != notices || content["docs/USER_GUIDE.md"] != "USER_GUIDE.md" {
@@ -189,7 +190,7 @@ func TestZipWithTheExtension(t *testing.T) {
 	write(t, "{}", 0644, dist, "manifest.json")
 	write(t, "code", 0644, dist, "lib", "worker.js")
 	names, content, _ := packed(t, root)
-	if !slices.Equal(names, []string{"INSTALL.txt", "SHA256SUMS", "THIRD-PARTY-NOTICES.txt", "docs/PRIVACY.md", "docs/TROUBLESHOOTING.md", "docs/USER_GUIDE.md", "extension/lib/worker.js", "extension/manifest.json", "nowsync"}) {
+	if !slices.Equal(names, []string{"INSTALL.txt", "LICENSE", "SHA256SUMS", "THIRD-PARTY-NOTICES.txt", "docs/PRIVACY.md", "docs/TROUBLESHOOTING.md", "docs/USER_GUIDE.md", "extension/lib/worker.js", "extension/manifest.json", "nowsync"}) {
 		t.Fatal(names)
 	}
 	var sums string
@@ -208,5 +209,15 @@ func TestAnUnfinishedExtensionIsNotPacked(t *testing.T) {
 	write(t, "code", 0644, root, "clients", "browser", "dist", "worker.js")
 	if _, err := assemble(dir, root, ""); err == nil || !strings.Contains(err.Error(), "manifest.json") {
 		t.Fatal(err)
+	}
+}
+
+// Each client is handed out on its own, so each one needs the licence.
+func TestClientsHoldTheLicense(t *testing.T) {
+	want := text(t, "..", "LICENSE")
+	for _, dir := range []string{"neovim", "emacs", "vscode", "browser/public"} {
+		if text(t, "..", "clients", filepath.FromSlash(dir), "LICENSE") != want {
+			t.Error(dir, "has another licence")
+		}
 	}
 }

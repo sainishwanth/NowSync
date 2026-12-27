@@ -484,7 +484,7 @@ func TestAllZipsWithoutVSIX(t *testing.T) {
 				t.Error(f.Name, f.Mode())
 			}
 		}
-		if !slices.Equal(names, []string{"INSTALL.txt", "THIRD-PARTY-NOTICES.txt", "docs/PRIVACY.md", "docs/TROUBLESHOOTING.md", "docs/USER_GUIDE.md", "extension/manifest.json", s.program(), "SHA256SUMS"}) {
+		if !slices.Equal(names, []string{"INSTALL.txt", "LICENSE", "THIRD-PARTY-NOTICES.txt", "docs/PRIVACY.md", "docs/TROUBLESHOOTING.md", "docs/USER_GUIDE.md", "extension/manifest.json", s.program(), "SHA256SUMS"}) {
 			t.Error(names)
 		}
 	}
@@ -631,7 +631,7 @@ func TestArchPackageBuilds(t *testing.T) {
 		slices.Sort(names)
 		want := []string{".BUILDINFO", ".INSTALL", ".MTREE", ".PKGINFO", "usr/bin/nowsync",
 			"usr/share/doc/nowsync-bin/PRIVACY.md", "usr/share/doc/nowsync-bin/TROUBLESHOOTING.md", "usr/share/doc/nowsync-bin/USER_GUIDE.md",
-			"usr/share/licenses/nowsync-bin/THIRD-PARTY-NOTICES.txt",
+			"usr/share/licenses/nowsync-bin/LICENSE", "usr/share/licenses/nowsync-bin/THIRD-PARTY-NOTICES.txt",
 			"usr/share/nowsync/emacs/README.md", "usr/share/nowsync/emacs/nowsync.el",
 			"usr/share/nowsync/extension/manifest.json", "usr/share/nowsync/extension/worker.js",
 			"usr/share/nowsync/neovim/README.md", "usr/share/nowsync/neovim/doc/help.txt", "usr/share/nowsync/neovim/lua/client/init.lua", "usr/share/nowsync/neovim/plugin/client.lua",
