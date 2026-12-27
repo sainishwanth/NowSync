@@ -65,13 +65,13 @@ A release has these files. You need the zip for your computer, and the package o
 |---|---|
 | `nowsync-0.2.0-<system>.zip` | The program, the browser extension, this guide and the licences of third-party code |
 | `nowsync-0.2.0-neovim.zip` | The Neovim plugin |
-| `nowsync-0.2.0-emacs.zip` | The Emacs client. The first 0.2.0 files did not have it |
+| `nowsync-0.2.0-emacs.zip` | The Emacs client. The 0.2.0 release does not have it |
 | `nowsync-0.2.0-vscode.vsix` | The VS Code extension |
 | `nowsync-0.2.0-aur.zip` | The files that build a package for Arch Linux |
 | `nowsync-0.2.0-extension.zip` | Only the browser extension |
 | `SHA256SUMS` | The checksum of each file above |
 
-There is no public release yet. Someone has to give you these files, or you build them in the source repository. In its top folder, `go run ./packaging` writes one zip for this computer there, and prints its path. `go run ./packaging release` writes all files of the table into `dist/`. The steps are in the file `docs/RELEASING.md` of the source repository.
+Download them from [GitHub Releases](https://github.com/sainishwanth/NowSync/releases), or build them in the source repository. In its top folder, `go run ./packaging` writes one zip for this computer there, and prints its path. `go run ./packaging release` writes all files of the table into `dist/`. The steps are in the file `docs/RELEASING.md` of the source repository.
 
 Use the zip for your computer. The names use `amd64` for 64-bit Intel and `arm64` for 64-bit ARM: `windows-amd64`, `linux-amd64`, `linux-arm64`, `darwin-amd64`, `darwin-arm64`. A release file is named `nowsync-0.2.0-` plus that system, such as `nowsync-0.2.0-windows-amd64.zip`.
 
@@ -126,7 +126,7 @@ Put that line in the shell file you already use if you want it after a new login
 
 ### Arch Linux
 
-`nowsync-0.2.0-aur.zip` holds a `PKGBUILD`. It is not in the AUR. Unpack it into an empty folder, and copy the `linux` zip for your computer, the `neovim` and `emacs` zips and the `vsix` into the same folder. They are not public, so `makepkg` cannot download them. In that folder, as your own user:
+`nowsync-0.2.0-aur.zip` holds a `PKGBUILD`. It is not in the AUR. Unpack it into an empty folder, and copy the `linux` zip for your computer, the `neovim` and `emacs` zips and the `vsix` into the same folder. `makepkg` reads them from that folder and does not download them. In that folder, as your own user:
 
 ```sh
 makepkg -si
