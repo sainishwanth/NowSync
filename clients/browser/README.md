@@ -13,7 +13,7 @@ Development ID: `fkkjlbnipecgbggiglbjmjhidjjemmgp`
 
    `brave`, `chromium` and `edge` work the same way. `nowsync host status` shows what is installed.
 3. Open the instance, click the toolbar icon, then Connect. That grants this origin only.
-4. On the form of a saved Script Include, business rule, client script, UI script or widget, choose Open in editor. For a widget, choose the field first: `script`, `template` or `css`. **Send scripts to** chooses Neovim, VS Code, Emacs or only a file. The choice is kept, and Alt+Shift+O opens the `script` field there too.
+4. On a saved [supported record](../../docs/USER_GUIDE.md#what-it-does), choose a field if offered, then Open in editor. **Send scripts to** chooses Neovim, VS Code, Emacs or only a file. Alt+Shift+O uses the saved choice and opens `script` or the first listed field if there is no `script`.
 
 The Phase 0 preview still works when the service is not running.
 

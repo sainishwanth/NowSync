@@ -25,10 +25,10 @@ NowSync is an independent project. It is not affiliated with ServiceNow, and it 
 What you can do:
 
 - Connect an instance from the toolbar. The site permission is that origin only, and only after you click Connect.
-- On a saved Script Include, business rule, client script, UI script, or widget, open one field in Neovim, VS Code or Emacs, or save the file without starting an editor. A widget is separate files for server script, HTML template, and CSS.
+- Open a supported field in Neovim, VS Code or Emacs, or save the file without starting an editor. Each widget field has its own file.
 - Refresh the file. Local edits are kept.
 - Compare the file with the instance.
-- Push that one field after a review, and only if you have turned push on for a `https://name.service-now.com` instance. An instance that NowSync treats as production stays read-only. Choose an in-progress update set that is not the default. If NowSync cannot verify that, it will not send the change. Saving a file does not push.
+- Push a writable field after a review, and only if you have turned push on for a `https://name.service-now.com` instance. An instance that NowSync treats as production stays read-only. Choose an in-progress update set that is not the default. If NowSync cannot verify that, it will not send the change. Saving a file does not push.
 - Copy a record's sys_id, link, or encoded query, or open its table list. Those do not need the local program.
 
 The signed-in page does the reading and the one update. The session cookie and the user token stay in the page. Script text you open is sent only over the private connection between the browser and a program on your computer. A Script Include preview stays in the toolbar popup. It is not written to extension storage.
@@ -85,7 +85,7 @@ Web history. No. The extension does not read browser history. It looks at the ta
 
 User activity. No product analytics. Job status stays in the local queue so a push can be finished or discarded. It is not uploaded as activity data.
 
-Website content. Yes, for app functionality only. The field you open (script, HTML template, or CSS), plus the record name, scope, revision, and update-set name. Stored on your computer. Sent back only to that same instance, and only when you push that field after a review. The read requests also return this content from the instance to your browser. It is not sent anywhere else.
+Website content. Yes, for app functionality only. The field you open (script, HTML, XML, or CSS), plus the record name, scope, revision, and update-set name. Stored on your computer. Sent back only to that same instance, and only when you push that field after a review. The read requests also return this content from the instance to your browser. It is not sent anywhere else.
 
 The local program keeps workspace files, field copies, job text, history and upgrade backups on your computer. Rejected and abandoned jobs do not expire. Export any text you need before discarding them. Disconnecting the extension does not delete these copies.
 

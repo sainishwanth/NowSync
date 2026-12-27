@@ -2,7 +2,7 @@
 
 This is a pre-release. The builds are unsigned and not notarized, and the extension is not from a browser store. Windows and macOS may warn about the program or block it. Run it only if you trust the person you got it from.
 
-A program you build yourself reports `nowsync dev`. A packaged build reports its version and, when it was set, the commit. This guide is for version 0.2.1.
+A program you build yourself reports `nowsync dev`. A packaged build reports its version and, when it was set, the commit. The installation examples use version 0.2.1. The second table below describes unreleased additions.
 
 NowSync opens a saved ServiceNow script as a file on your computer. The browser tab you are already signed in to does the reading and writing. NowSync does not need an application registry, an OAuth setup, or any other change on the instance. The session cookie and the user token stay in the page.
 
@@ -13,7 +13,7 @@ Examples below use `https://acmedev.service-now.com`.
 - Reads one supported field into a file, and can read every supported field of one application scope.
 - Keeps local edits, including unsaved text in an editor. A refresh never overwrites them.
 - Compares the file with the instance, with a saved copy, or with the same record on another connected instance.
-- Pushes that one field after you review it. Pushing is off until you turn it on for that instance.
+- Pushes a writable field after you review it. Pushing is off until you turn it on for that instance.
 - Lists the records in your current update set. That list is read-only.
 
 These fields can be opened and pushed. Each one is its own file. A second table below lists fields that can only be opened. Any other table or field is refused.
@@ -28,7 +28,7 @@ These fields can be opened and pushed. Each one is its own file. A second table 
 | Widget CSS (`sp_widget`) | `css` | `.css.css` |
 | UI script (`sys_ui_script`) | `script` | `.script.js` |
 
-These can be opened, refreshed and compared, but not pushed yet. A push review of one says that NowSync cannot push the field. Each is enabled after a push of its table was confirmed on an instance.
+**Unreleased:** The following fields are not in 0.2.1. Update the program and browser extension together to open, refresh and compare them. A scope pull can now create additional files. These fields cannot be pushed, even when push is enabled for the instance.
 
 | Record | Field | File name ends with |
 |---|---|---|
@@ -48,7 +48,7 @@ These can be opened, refreshed and compared, but not pushed yet. A push review o
 | Service Portal style sheet (`sp_css`) | `css` | `.css.css` |
 | Header or footer (`sp_header_footer`) | `script`, `template`, `css`, `client_script`, `link` | as for a widget |
 
-A widget is five files, three of which can be pushed. Review and push each one on its own. The fields share one record revision, so after you push one, an edited file of the same widget is out of date. Run `nowsync conflict <file> --keep local`, then push that file.
+A widget has five files. Choose a field in the popup or pass `--field`. Only `script`, `template` and `css` can be pushed, one at a time. All five share one record revision, so pushing one can leave another edited file out of date. Compare that file before resolving the conflict.
 
 The file is `<workspace>/<instance>/<scope>/<table>/<name>.<field>.<extension>`. The instance folder is the host without `.service-now.com`, such as `acmedev`. If two records would share a name, the later file gets the first eight characters of its sys_id, or the whole sys_id. The database, not the file name, decides which record a file belongs to. A renamed or copied file is not connected to a record.
 
@@ -264,7 +264,7 @@ A personal developer instance whose host is `dev` and at least five digits, such
 
 ## Open a first script
 
-Open the form of a saved Script Include, business rule, client script, UI script or widget. In the popup, pick your editor under **Send scripts to** and choose Open. The choice is kept. For a widget, choose `script`, `template` or `css` first. The shortcut Alt+Shift+O is the one the extension suggests. It opens the `script` field.
+Open the form of a saved record listed above. If the popup offers several fields, choose one. Pick your editor under **Send scripts to** and choose Open. The extension keeps your editor choice. Alt+Shift+O opens `script` or, if the table has no `script` field, the first listed field.
 
 From a terminal, a Script Include is:
 
@@ -284,7 +284,7 @@ The command prints the file path. It also says whether an editor opened it, is s
 nowsync config set default-editor neovim
 ```
 
-`vscode` works the same way. `ask` is the default and does not start an editor. `none` only writes the file. In the popup, **Send scripts to** chooses Neovim, VS Code, Emacs or only a file. The browser keeps that choice for Open and for Alt+Shift+O on every instance. Default editor uses the setting above.
+`vscode` and `emacs` work the same way. `ask` is the default and does not start an editor. `none` only writes the file. In the popup, **Send scripts to** chooses Neovim, VS Code, Emacs or only a file. The browser keeps that choice for Open and for Alt+Shift+O on every instance. Default editor uses the setting above.
 
 To start an editor from NowSync, set the program and its arguments. `{file}` becomes the file path. Arguments are passed as they are. There is no shell, so quotes, `$` and `~` are not special. The program is looked up once and stored as an absolute path.
 

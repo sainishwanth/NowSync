@@ -12,7 +12,7 @@ New users: [docs/USER_GUIDE.md](docs/USER_GUIDE.md). When something fails, [docs
 - Open a saved script, or one field of a widget, into a file under `~/NowSync`, or a folder you choose.
 - Refresh it. Local edits, including unsaved text in an editor, are kept and reported. They are never overwritten.
 - Compare the file with the instance.
-- Push that one field after a review. Pushing is off until you turn it on for that instance. An instance that looks like production stays read-only.
+- Push a writable field after a review. Pushing is off until you turn it on for that instance. An instance that looks like production stays read-only.
 
 These fields can be opened and pushed. The second table lists fields that can only be opened. Any other table or field is refused.
 
@@ -26,7 +26,7 @@ These fields can be opened and pushed. The second table lists fields that can on
 | Widget, CSS | `sp_widget.css` | `<name>.css.css` |
 | UI script | `sys_ui_script.script` | `<name>.script.js` |
 
-These can be opened, refreshed and compared, but not pushed yet. A push review of one says that NowSync cannot push the field. Each is enabled after a push of its table was confirmed on an instance.
+**Unreleased:** The following fields are not in 0.2.1. Update the program and browser extension together to open, refresh and compare them. A scope pull can now create additional files. These fields cannot be pushed, even when push is enabled for the instance.
 
 | Record | Field | File |
 |---|---|---|
@@ -46,7 +46,7 @@ These can be opened, refreshed and compared, but not pushed yet. A push review o
 | Service Portal style sheet | `sp_css.css` | `<name>.css.css` |
 | Header or footer | the five fields of a widget, on `sp_header_footer` | as for a widget |
 
-A widget is five separate files, three of which can be pushed. Choose the field in the toolbar, or pass `--field`. Each file is reviewed and pushed on its own. The fields share one record revision, so after you push one, an edited file of the same widget is out of date. Run `nowsync conflict <file> --keep local` to compare it again and keep your edits, then push it.
+A widget has five files. Choose a field in the popup or pass `--field`. Only `script`, `template` and `css` can be pushed, one at a time. All five share one record revision, so pushing one can leave another edited file out of date. Compare that file before resolving the conflict.
 
 The toolbar can still preview a Script Include when the service is not running. That preview does not open a file.
 
