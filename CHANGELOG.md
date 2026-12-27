@@ -6,6 +6,7 @@
 - The popup keeps the chosen editor under Send scripts to: Neovim, VS Code, Emacs or only a file. Alt+Shift+O uses it too. Before, the choice was lost when the popup closed.
 - NowSync has the MIT licence. Every package holds it.
 - The privacy policy no longer has a placeholder for a contact.
+- To go back to 0.2.0, first clear `default-editor` and `editor.emacs` if they name Emacs, because 0.2.0 refuses them.
 - Update the program and the browser extension together. An older extension refuses replies that name Emacs.
 
 ## 0.2.0
