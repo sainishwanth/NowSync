@@ -7,6 +7,8 @@ Set NowSync up as your own user, not as root:
      (or chrome, chromium, edge)
   3. Load /usr/share/nowsync/extension as an unpacked extension in that browser.
   4. Neovim: vim.opt.runtimepath:prepend("/usr/share/nowsync/neovim")
+     Emacs: (add-to-list 'load-path "/usr/share/nowsync/emacs")
+            (require 'nowsync) (nowsync-mode 1)
      VS Code: code --install-extension /usr/share/nowsync/nowsync.vsix
   5. /usr/bin/nowsync doctor
 Do not run "nowsync install" now: it makes a second copy that pacman does not
@@ -23,7 +25,7 @@ post_upgrade() {
 NowSync was updated. As your own user:
   1. /usr/bin/nowsync stop
   2. Reload the extension on the extensions page of the browser.
-  3. Restart Neovim. For VS Code install /usr/share/nowsync/nowsync.vsix again.
+  3. Restart Neovim and Emacs. For VS Code install /usr/share/nowsync/nowsync.vsix again.
 TEXT
 }
 

@@ -6,6 +6,7 @@ import {capture,identity,names,read,scope,update,updates} from './provider.js';
 import {Session} from './session.js';
 
 const wanted = ['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','provider.updates','field.open'].map(name => ({name,version:1}));
+const editors = ['neovim','vscode','emacs'], targets = [...editors,'none'];
 const permission = (origin:string) => ({origins:[origin+'/*']});
 
 // The editor only takes the records of supported tables. Any other record is none at all here.
@@ -128,8 +129,8 @@ export function start() {
       if (![handle,revision,remoteRevision].every(s=>typeof s === 'string') ||
         !['created','updated','unchanged','local_changes'].includes(state) ||
         typeof production !== 'boolean' || typeof remoteChanged !== 'boolean' ||
-        !choices.every(c=>c === 'neovim' || c === 'vscode') ||
-        chosen !== undefined && chosen !== 'vscode' && chosen !== 'neovim' ||
+        !choices.every(c=>editors.includes(c)) ||
+        chosen !== undefined && !editors.includes(chosen) ||
         cause !== undefined && !['disk','unsaved','no_answer'].includes(cause)) throw new Refusal('invalid_reply');
       return {result:{handle,path,revision,remoteRevision,state,remoteChanged,route,choices,production,
         ...(chosen && {editor:chosen}),...(cause && {cause})}};
@@ -139,7 +140,16 @@ export function start() {
       return {problem,...(access && {access}),...(host !== 'ready' && {host})};
     }
   }
+  // Empty means the default editor of the nowsync settings.
+  async function chosenEditor():Promise<string> {
+    const {editor} = await chrome.storage.local.get('editor');
+    return targets.includes(editor as string) ? editor as string : '';
+  }
   async function handle(m:any) {
+    if (m.do === 'editor') {
+      await chrome.storage.local.set({editor:targets.includes(m.editor) ? m.editor : ''});
+      return {};
+    }
     if (m.do === 'state') {
       if (!m.url) return {};
       const origin = new URL(m.url).origin;
@@ -150,7 +160,7 @@ export function start() {
       await chrome.action.setBadgeText({tabId:m.tabId,text:''});
       const saved = (await chrome.storage.session.get(origin))[origin] as {tabId:number,id?:string,last:unknown}|undefined;
       const last = saved?.tabId === m.tabId && saved?.id === page.record?.id ? saved?.last : undefined;
-      const state = {origin,connected,look:page,last};
+      const state = {origin,connected,look:page,last,editor:await chosenEditor()};
       if (!connected) {
         if (new URL(m.url).pathname === '/login.do') return {...state,problem:'not_signed_in'};
         return state;
@@ -227,7 +237,7 @@ export function start() {
     const origin = new URL(tab.url).origin, tabId = tab.id;
     if (!isOrigin(origin)) return;
     const {record,unsaved} = await editable(tabId,origin);
-    const last = record ? await open({origin,tabId,table:record.table,recordId:record.id}) : {problem:'no_record'};
+    const last = record ? await open({origin,tabId,table:record.table,recordId:record.id,editor:await chosenEditor()}) : {problem:'no_record'};
     await chrome.storage.session.set({[origin]:{tabId,id:record?.id,last}});
     const ok = last.result && ['delivered','launched','none'].includes(last.result.route);
     await chrome.action.setBadgeText({tabId,text:ok && !unsaved ? '' : '!'});

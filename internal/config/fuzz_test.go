@@ -14,11 +14,13 @@ import (
 // Every refusal Load may give. None of them holds anything from the file.
 var refusals = []string{
 	"the configuration file is not valid JSON or has an unknown setting",
-	"default-editor must be neovim, vscode, ask or none",
+	"default-editor must be neovim, vscode, emacs, ask or none",
 	"workspace must be an absolute path",
-	"only neovim and vscode can be configured",
+	"only neovim, vscode and emacs can be configured",
 	"editor.neovim must start with the absolute path of a program",
 	"editor.vscode must start with the absolute path of a program",
+	"editor.emacs must start with the absolute path of a program",
+	"editor.emacs must be a program, not a batch file; for VS Code use Code.exe",
 	"editor.neovim must be a program, not a batch file; for VS Code use Code.exe",
 	"editor.vscode must be a program, not a batch file; for VS Code use Code.exe",
 }
@@ -67,7 +69,7 @@ func FuzzLoad(f *testing.F) {
 			}
 			return
 		}
-		if c.DefaultEditor != "" && !slices.Contains([]string{Ask, None, "neovim", "vscode"}, c.DefaultEditor) {
+		if c.DefaultEditor != "" && !slices.Contains([]string{Ask, None, "neovim", "vscode", "emacs"}, c.DefaultEditor) {
 			t.Fatal("accepted an unknown editor")
 		}
 		if c.Workspace != "" && (!filepath.IsAbs(c.Workspace) || strings.ContainsFunc(c.Workspace, unicode.IsControl)) {

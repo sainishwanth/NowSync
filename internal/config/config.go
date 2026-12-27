@@ -15,7 +15,7 @@ import (
 )
 
 // Editors are the ones with a client of their own.
-var Editors = []string{"neovim", "vscode"}
+var Editors = []string{"neovim", "vscode", "emacs"}
 
 const (
 	Ask  = "ask"
@@ -34,7 +34,7 @@ type Config struct {
 }
 
 // Keys in the order in which they are listed.
-var Keys = []string{"default-editor", "editor.neovim", "editor.vscode", "workspace"}
+var Keys = []string{"default-editor", "editor.neovim", "editor.vscode", "editor.emacs", "workspace"}
 
 func Load(file string) (Config, error) {
 	b, err := os.ReadFile(file)
@@ -53,14 +53,14 @@ func Load(file string) (Config, error) {
 
 func (c Config) check() error {
 	if c.DefaultEditor != "" && c.DefaultEditor != Ask && c.DefaultEditor != None && !slices.Contains(Editors, c.DefaultEditor) {
-		return errors.New("default-editor must be neovim, vscode, ask or none")
+		return errors.New("default-editor must be neovim, vscode, emacs, ask or none")
 	}
 	if c.Workspace != "" && (!filepath.IsAbs(c.Workspace) || strings.ContainsFunc(c.Workspace, unicode.IsControl)) {
 		return errors.New("workspace must be an absolute path")
 	}
 	for editor, command := range c.Editors {
 		if !slices.Contains(Editors, editor) {
-			return errors.New("only neovim and vscode can be configured")
+			return errors.New("only neovim, vscode and emacs can be configured")
 		}
 		if len(command) == 0 || !filepath.IsAbs(command[0]) {
 			return errors.New("editor." + editor + " must start with the absolute path of a program")

@@ -63,7 +63,7 @@ func (c *party) report() p.ReportUpdatesResult {
 
 func TestReportUpdates(t *testing.T) {
 	// Every client but a browser gets the same answer.
-	for _, kind := range []string{"cli", "neovim", "vscode"} {
+	for _, kind := range []string{"cli", "neovim", "vscode", "emacs"} {
 		h, b, c := reportParties(t, kind)
 		b.on("provider.updates", entries(2500, 2400))
 		r := c.report()

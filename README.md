@@ -64,7 +64,7 @@ Use `brave`, `chromium` or `edge` instead of `chrome` if that is the browser you
 | `nowsync doctor` | Say what is missing and the next step |
 | `nowsync stop` | Stop the service so an upgrade can replace it |
 
-The same steps work inside an editor. In Neovim use `:NowSyncLocal push`, `conflict`, `history`, `queue` and `report`. `explorer` in Neovim lists the workspace files, and `pull <origin> <scope>` reads a whole scope. The browser popup can copy a record's sys_id, link or query and open its table list without the service. In VS Code use the NowSync commands and sidebar. A push shows a review first and is sent once, after you confirm it. Saving a file never pushes.
+The same steps work inside an editor. In Emacs use `nowsync-push` and the other `nowsync-` commands. In Neovim use `:NowSyncLocal push`, `conflict`, `history`, `queue` and `report`. `explorer` in Neovim lists the workspace files, and `pull <origin> <scope>` reads a whole scope. The browser popup can copy a record's sys_id, link or query and open its table list without the service. In VS Code use the NowSync commands and sidebar. A push shows a review first and is sent once, after you confirm it. Saving a file never pushes.
 
 To keep the program outside this folder, run `./nowsync install`. It copies the program into a folder of your own, registers it in the browsers it finds, and prints what to add to your PATH. Run `install` of a newer build to update, and `nowsync uninstall` to remove it. Your files, queue and settings stay.
 
@@ -72,7 +72,7 @@ This build upgrades the queue to schema version 6. Programs that only understand
 
 The service starts when a command needs it. `nowsync status` does not start it unless you pass `--start`.
 
-Settings live in `nowsync config`. `default-editor` is `neovim`, `vscode`, `ask` or `none`. `editor.neovim` and `editor.vscode` are the program and its arguments, passed literally, with `{file}` replaced by the path. There is no shell. Details are in [cmd/nowsync/README.md](cmd/nowsync/README.md).
+Settings live in `nowsync config`. `default-editor` is `neovim`, `vscode`, `emacs`, `ask` or `none`. `editor.neovim`, `editor.vscode` and `editor.emacs` are the program and its arguments, passed literally, with `{file}` replaced by the path. There is no shell. Details are in [cmd/nowsync/README.md](cmd/nowsync/README.md).
 
 ## How a push stays honest
 
@@ -96,6 +96,7 @@ Every REST call the extension makes is listed in [clients/browser/README.md](cli
 ```sh
 go test -race ./...
 nvim -l clients/neovim/tests/run.lua
+emacs -Q --batch -L clients/emacs -l clients/emacs/tests/nowsync-test.el -f ert-run-tests-batch-and-exit
 (cd clients/browser && npm test)
 (cd clients/vscode && npm ci && npm test)
 ```
@@ -114,6 +115,7 @@ On 2026-12-26 one Script Include was pushed four times to a personal developer i
 | `contracts/v1` | The messages the service and its clients share |
 | `clients/browser` | The extension |
 | `clients/neovim` | The Neovim client (`:NowSyncLocal`) |
+| `clients/emacs` | The Emacs client (`nowsync-mode`) |
 | `clients/vscode` | The VS Code client |
 | `packaging` | The unsigned zips and the other files of a release, with checksums and third-party notices |
 | `docs/USER_GUIDE.md` | Install, first script, push, editors, and where files are kept |

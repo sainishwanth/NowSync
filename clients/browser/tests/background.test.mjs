@@ -249,6 +249,23 @@ test('open sends the current identity first and then the target with the chosen 
   assert.deepEqual(service.received.slice(2).map(r=>r[0]),['provider.register','field.open','field.open']);
   assert.deepEqual(service.sent('field.open'),[{...target,field:'script',preferredEditor:'vscode'},{...target,field:'script'}]);
 });
+test('the chosen editor is kept and used by the keyboard command, until the default is chosen again',async()=>{
+  const tab=browser.tab(form,{active:true}), incident=browser.tab('/incident.do?sys_id='+ids.record);start();await connected();
+  const press=async()=>{ browser.commands.onCommand.emit('open-in-editor',tab);await settled();return service.sent('field.open').at(-1).preferredEditor; };
+  assert.equal((await state(tab)).editor,'');
+  for (const editor of ['emacs','neovim','vscode','none']) {
+    await say({do:'editor',editor});
+    assert.equal((await state(tab)).editor,editor);
+    assert.equal((await state(incident)).editor,editor,'also away from a supported record');
+    assert.equal(await press(),editor);
+  }
+  await say({do:'editor',editor:'nano'});
+  assert.equal((await state(tab)).editor,'');
+  assert.equal(await press(),undefined);
+  browser.storage.local.data.editor='nano';
+  assert.equal((await state(tab)).editor,'');
+  assert.equal(await press(),undefined);
+});
 test('open needs a connected instance and a supported table',async()=>{
   const tab=browser.tab(form);start();
   assert.deepEqual(await open(tab),{problem:'not_connected'});
@@ -286,10 +303,10 @@ test('the keyboard command opens the record of the tab in the default editor',as
 });
 test('the keyboard command asks for attention; the popup shows why and clears it',async()=>{
   const tab=browser.tab(form,{active:true}), list=browser.tab('/sys_script_include_list.do');start();await connected();
-  service.answers['field.open']=()=>({...opened,route:'choose',editor:undefined,choices:['neovim','vscode']});
+  service.answers['field.open']=()=>({...opened,route:'choose',editor:undefined,choices:['neovim','vscode','emacs']});
   browser.commands.onCommand.emit('open-in-editor',tab);await settled();
   assert.equal(browser.badge,'!');
-  assert.deepEqual((await state(tab)).last.result.choices,['neovim','vscode']);
+  assert.deepEqual((await state(tab)).last.result.choices,['neovim','vscode','emacs']);
   assert.equal(browser.badge,'');
   assert.equal((await state(list)).last,undefined);
   browser.commands.onCommand.emit('open-in-editor',list);await settled();

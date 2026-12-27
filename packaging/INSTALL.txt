@@ -36,6 +36,8 @@ first command, on Linux and macOS ./nowsync
             code --install-extension nowsync-@VERSION@-vscode.vsix
             If "code" is not found, choose Install from VSIX in the Extensions
             view.
+   Emacs    Unpack nowsync-@VERSION@-emacs.zip and add that folder to the
+            load-path. Its README.md shows how.
 4. nowsync doctor
 
 Pushing stays off until: nowsync push enable <origin>

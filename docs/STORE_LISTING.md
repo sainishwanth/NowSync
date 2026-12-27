@@ -25,7 +25,7 @@ NowSync is an independent project. It is not affiliated with ServiceNow, and it 
 What you can do:
 
 - Connect an instance from the toolbar. The site permission is that origin only, and only after you click Connect.
-- On a saved Script Include, business rule, client script, UI script, or widget, open one field in Neovim or VS Code, or save the file without starting an editor. A widget is separate files for server script, HTML template, and CSS.
+- On a saved Script Include, business rule, client script, UI script, or widget, open one field in Neovim, VS Code or Emacs, or save the file without starting an editor. A widget is separate files for server script, HTML template, and CSS.
 - Refresh the file. Local edits are kept.
 - Compare the file with the instance.
 - Push that one field after a review, and only if you have turned push on for a `https://name.service-now.com` instance. An instance that NowSync treats as production stays read-only. Choose an in-progress update set that is not the default. If NowSync cannot verify that, it will not send the change. Saving a file does not push.
@@ -55,7 +55,7 @@ nativeMessaging. The extension talks to the local program through the native hos
 
 scripting. The extension runs a function in the page so the page itself can call the instance API with the session that is already there, and so it can read the form's table and sys_id. The session token is not returned to the extension.
 
-storage. Local extension storage keeps the list of origins you connected. Session storage keeps the origin you are about to grant, and, until the browser session ends, the tab id, record sys_id, and last open result (path and status, not the script text). Disconnect clears that origin.
+storage. Local extension storage keeps the list of origins you connected and the chosen editor. Session storage keeps the origin you are about to grant, and, until the browser session ends, the tab id, record sys_id, and last open result (path and status, not the script text). Disconnect clears that origin.
 
 optional_host_permissions, `https://*/*`. This is not granted at install. Connect asks for one origin, `https://that-host/*`, and only if you accept the browser prompt. A wildcard origin is rejected and is never stored as an instance. The host does not have to be `service-now.com`: a page that defines `g_ck` can be connected. Later reads use a tab already open on that origin. They can see every open tab on that origin, not only the tab you invoked. That is not the browser history API. They do not open a new tab to call the API. Disconnect removes the permission.
 
