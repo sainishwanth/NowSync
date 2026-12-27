@@ -1,41 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setTimeout as wait} from 'node:timers/promises';
-import {start} from '../dist/background.js';
-import {Instance,origin,ids} from './instance.mjs';
-import {Chrome} from './chrome.mjs';
-import {dom} from './dom.mjs';
-import {Service} from './service.mjs';
-
-const globalSet={sys_id:ids.other,name:'Zulu',application:'global','application.name':'Global','application.scope':'global',state:'in progress',is_default:'false'};
-const target={id:ids.other,name:'Zulu',scopeId:'global',scopeName:'Global'};
-const saved=row=>({sys_id:row.sys_id,name:row.name,scope:row['application.name']});
-const many=row=>Array.from({length:201},(_,i)=>({...row,sys_id:i.toString(16).padStart(32,'0'),name:'Alpha '+i}));
-const ask=m=>new Promise(resolve=>chrome.runtime.onMessage.emit({origin,...m},{id:chrome.runtime.id},resolve));
-async function setup() {
-  const instance=new Instance();
-  const rows=instance.tables.sys_update_set;
-  rows.push({...globalSet});
-  globalThis.chrome=new Chrome(instance);
-  const tab=chrome.tab('/sys_script_include.do?sys_id='+ids.record,{active:true});
-  chrome.granted.add(origin+'/*');
-  new Service(chrome);
-  start();
-  await ask({do:'connect'});
-  chrome.runtime.sendMessage=ask;
-  return {instance,rows,tab};
-}
-async function popup() {
-  const el=dom();
-  await import('../dist/popup.js?flow='+Math.random());
-  await wait(10);
-  return el;
-}
-const button=(el,text)=>el['set-actions'].all('button').find(b=>b.textContent===text);
-const list=el=>el['set-list'].all('li').map(li=>li.all('b')[0].textContent);
-const reload=async el=>{await el['set-reload-list'].onclick();await wait(5)};
-const type=(el,text)=>{el['set-filter'].value=text;el['set-filter'].oninput();return wait(320)};
-const puts=instance=>instance.calls.filter(c=>c.startsWith('PUT '));
+import {origin,ids} from './instance.mjs';
+import {ask,button,globalSet,list,many,popup,puts,reload,saved,setup,target,type} from './switcher.mjs';
 
 test('worker records recent without a popup; reopening offers Undo to the exact pair, no stale context',async()=>{
   const {instance}=await setup();
@@ -80,7 +47,7 @@ test('off-page Default, pins and recent survive truncation; only confirmed close
   const {instance,rows}=await setup();
   rows[0].is_default='true';
   rows.push(...many(rows[0]));
-  const absent={...saved(globalSet),sys_id:ids.record};
+  const absent={...saved(globalSet),sys_id:ids.record,name:'Absent'};
   await chrome.storage.local.set({updateSets:{[origin]:{pinned:[saved(globalSet),absent],recent:[saved(rows[0])]}}});
   const el=await popup();
   assert.match(el['set-quick'].textContent,/Pinned.*Zulu.*Recent.*Greeting work/);

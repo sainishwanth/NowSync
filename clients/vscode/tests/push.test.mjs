@@ -125,7 +125,7 @@ test('a review that fails is cancelled', async t => {
   const w = await start(t, { 'edit.review': () => refuse('provider_unavailable') }, []);
   await w.run('nowsync.push');
   assert.deepEqual(edits(w), ['edit.stage', 'edit.review', 'edit.cancel']);
-  assert.match(w.said('error')[0], /no browser is connected/i);
+  assert.match(w.said('error')[0], /no browser is connected.*update set switch.*earlier push.*two minutes.*NowSync popup/i);
 });
 
 test('a lost commit reply is reported as unknown and never sent again', async t => {

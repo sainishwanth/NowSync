@@ -5,9 +5,9 @@ import {find,values,kinds,type Field} from './lookup.js';
 import type {Look} from './page.js';
 import {currentDocument,inPage} from './provider.js';
 import {probe} from './probe.js';
-import {pickerScopes,type PickerCurrent,type SwitchResult,type SavedSet,type SwitchTarget} from './updatesets.js';
-import {lastSwitch,matches,pair} from './set-history.js';
-import {setList,deniedText,tableDenied,scopeDenied} from './set-list.js';
+import {pickerScopes,type PickerCurrent,type SwitchResult,type SwitchTarget} from './updatesets.js';
+import {lastSwitch,matches,pair,type Pair} from './set-history.js';
+import {setList,deniedText,tableDenied,scopeDenied,currentHidden,type Known} from './set-list.js';
 import {action,el,make,shown} from './popup-dom.js';
 const refresh = el('refresh') as HTMLButtonElement;
 const wrap = el('wrap') as HTMLInputElement;
@@ -182,7 +182,7 @@ async function connection() {
   offer(record?.table);
   feedback.textContent = explain(state.problem || state.host && state.host !== 'ready' ? state : state.last ?? state);
   ++switcherTurn;
-  if (connected && tabId != null) void setupSwitcher(tabId, origin, state.recovery);
+  if (connected && tabId != null) void setupSwitcher(tabId, origin, state.recovery, instance);
   connect.onclick = async ()=>{
     connect.disabled = true;
     try {
@@ -210,7 +210,7 @@ async function connection() {
 }
 
 let switcherTurn = 0;
-async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult) {
+async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult, instance?:Instance) {
   if (typeof document.createElement !== 'function') return;
   const mine = switcherTurn;
   const live = ()=>mine === switcherTurn;
@@ -218,39 +218,53 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
   const reloadListBtn = el('set-reload-list') as HTMLButtonElement;
   let busy = false;
   let current:PickerCurrent|undefined;
-  const scopes = await inPage(tabId,origin,pickerScopes).catch(()=>undefined);
-  if (!live()) return;
-  const canEnter = (id:string) => scopes ? scopes.has(id) : current?.scopeId === id;
-  const list = setList(tabId,origin,live,scopes,doSwitch,advice);
+  let buttons:HTMLButtonElement[] = []; // Undo or Go back, then Reload
+  // The list of scopes can take long. The current choice is shown before it arrives.
+  let scopes:Set<string>|undefined;
+  const readScopes = inPage(tabId,origin,pickerScopes).catch(()=>undefined).then(found=>scopes = found);
+  const canEnter = (id:string) => current?.scopeId === id || scopes?.has(id) === true;
+  const list = setList(tabId,origin,live,readScopes,doSwitch,advice);
+  const notKnown = (until?:number, last?:PickerCurrent) => ['The result of the last push or switch is not known yet.',
+    last && `Last read: ${last.setName}, ${last.scopeName}.`,
+    until && `New pushes and switches wait until ${new Date(until).toLocaleTimeString()}.`, 'Refresh to check.'].filter(Boolean).join(' ');
   function setBusy(value:boolean) {
     busy = value;
     reloadListBtn.disabled = value;
+    for (const button of buttons) button.disabled = value;
     list.busy(value);
   }
+  function clearActions() {
+    buttons = [];
+    actionsEl.replaceChildren();
+    actionsEl.hidden = true;
+  }
+  // An earlier write can still arrive. Only the worker can tell when the wait is over.
+  function wait() {
+    list.hold();
+    reloadListBtn.onclick = () => void connection();
+  }
 
-  function unknownResult() {
+  function unknownResult(until?:number) {
     // Discard any list reads started before the switch. Refresh starts a new turn.
     ++switcherTurn;
     reloadListBtn.disabled = false;
     current = undefined;
     list.clear();
-    actionsEl.replaceChildren();
-    actionsEl.hidden = true;
-    statusEl.textContent = 'The scope or set may have changed. Sign in and refresh to check.';
+    clearActions();
+    statusEl.textContent = until ? notKnown(until)+' Sign in first if needed.' : 'The scope or set may have changed. Sign in and refresh to check.';
     reloadListBtn.onclick = () => void connection();
   }
 
-  async function doSwitch(target:SwitchTarget,expected?:SavedSet) {
+  async function doSwitch(target:SwitchTarget,expected?:Pair) {
     if (!live() || busy || !canEnter(target.scopeId)) return;
     setBusy(true);
     statusEl.textContent = 'Switching…';
-    actionsEl.hidden = true;
-    actionsEl.replaceChildren();
+    clearActions();
     try {
       const allowScopeChange = scopes?.has(target.scopeId) ?? false;
       const res:SwitchResult = await send({do:'switch-set', origin, target, allowScopeChange, expected});
       if (mine !== switcherTurn) return;
-      if (!res || res.problem === 'unknown') return unknownResult();
+      if (!res || res.problem === 'unknown') return unknownResult(res?.until);
       if (res.current) {
         current = res.current;
         list.header(current);
@@ -263,14 +277,14 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
           scopes?.delete(target.scopeId);
           statusEl.textContent = `${scopeDenied} Current: ${destination}`;
         } else if (res.problem === 'pending') {
-          statusEl.textContent = `The result is not known yet. Last read: ${destination} Refresh to check.`;
+          statusEl.textContent = notKnown(res.until,current);
         } else if (res.scopeChanged) {
           statusEl.textContent = `Scope changed to ${current.scopeName}, but update set is now ${current.setName}.`;
         } else {
           statusEl.textContent = `Could not switch. Current: ${destination}`;
         }
         if (res.historyFailed) statusEl.textContent += ' Could not save switch history.';
-        if (prev && changed && res.problem !== 'pending') await offerReturn(pair(prev),pair(current),res.ok,prev.scopeName);
+        if (prev && changed && res.problem !== 'pending') await offerReturn(pair(prev),pair(current),res.ok);
       } else if (res.reason === 'changed') {
         statusEl.textContent = 'The scope or set changed since the switch. Nothing was written.';
       } else if (res.reason === 'missing') {
@@ -279,9 +293,12 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
         statusEl.textContent = 'Could not switch: this update set is no longer in progress.';
       } else if (res.reason === 'scope_mismatch') {
         statusEl.textContent = 'Could not switch: this update set belongs to another scope.';
+      } else if (res.problem === 'pending') {
+        statusEl.textContent = notKnown(res.until);
       } else if (['access_denied','table_denied','not_signed_in'].includes(res.problem ?? '')) {
         list.clear();
-        if (res.previous) list.header(res.previous);
+        list.header(res.previous);
+        list.showFlag();
         statusEl.textContent = res.problem === 'table_denied' ? tableDenied : res.problem === 'access_denied' ? deniedText : advice.not_signed_in;
         return;
       } else if (res.problem === 'switch_in_progress') {
@@ -290,28 +307,37 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
         statusEl.textContent = 'A push is running. Wait for it to finish before switching.';
       } else if (res.problem === 'scope_denied') {
         statusEl.textContent = scopeDenied;
+      } else if (res.problem === 'current_unreadable') {
+        statusEl.textContent = currentHidden+' Nothing was written.';
       } else {
         statusEl.textContent = advice[res.problem ?? ''] ?? 'Could not switch update set.';
       }
-      if (res.problem === 'pending') {
-        reloadListBtn.onclick = () => void connection();
-        return;
-      }
+      if (res.problem === 'pending') wait();
       if (live()) current = await list.load(res.current);
     } catch {
       if (mine === switcherTurn) unknownResult();
     } finally {
       if (mine === switcherTurn) setBusy(false);
+      keepFocus();
+    }
+  }
+  // The button that was pressed is gone. Without a new place, a keyboard user would start at the top again.
+  function keepFocus() {
+    for (const next of [...buttons,el('set-filter'),reloadListBtn]) {
+      if (document.activeElement !== document.body) return;
+      next.focus();
     }
   }
 
-  async function offerReturn(previous:SavedSet, expected:SavedSet, ok:boolean, scopeName:string) {
+  async function offerReturn(previous:Pair, expected:Pair, ok:boolean) {
     const page = await inspect(tabId,origin);
     if (!live() || !current || !matches(expected,current)) return;
     statusEl.textContent += ' Open forms can keep the old scope until they are reloaded.';
     if (canEnter(previous.scope)) {
-      const target = {id:previous.sys_id,name:previous.name,scopeId:previous.scope,scopeName};
-      actionsEl.append(action(ok ? 'Undo' : 'Go back',()=>doSwitch(target,expected)));
+      const target = {id:previous.sys_id,name:previous.name,scopeId:previous.scope,scopeName:previous.scopeName};
+      const label = ok ? 'Undo' : 'Go back', place = `${target.name}, ${target.scopeName}`;
+      buttons.push(action(label,()=>doSwitch(target,expected),`${label}: back to ${place}`));
+      statusEl.textContent += ` ${label} returns to ${place}.`;
     }
     const warn = make('span','warn');
     function check(page:Look) {
@@ -328,40 +354,48 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
         if (!confirmed && !warn.hidden) {
           confirmed = true;
           reload.textContent = 'Reload and lose changes';
+          statusEl.textContent = `${warn.textContent} Choose "Reload and lose changes" to go on.`;
           return;
         }
         await chrome.tabs.reload(tabId);
         statusEl.textContent = 'Active tab reloaded.';
         warn.hidden = reload.hidden = true;
-      } finally { reload.disabled = false; }
+      } finally { reload.disabled = busy; }
     });
-    actionsEl.append(reload,warn);
+    buttons.push(reload);
+    // They work once the list is ready.
+    for (const button of buttons) button.disabled = busy;
+    actionsEl.append(...buttons,warn);
     actionsEl.hidden = false;
   }
 
-  async function refreshSets() {
-    actionsEl.replaceChildren();
-    actionsEl.hidden = true;
-    statusEl.textContent = '';
-    const selected = await list.load();
+  // landed is the pair of a late switch that the worker has just found in place.
+  async function refreshSets({known,landed}:{known?:Known; landed?:PickerCurrent} = {}) {
+    clearActions();
+    statusEl.textContent = !landed ? '' : `The interrupted switch has arrived. Now in ${landed.setName}, ${landed.scopeName}.`
+      + (recovery?.historyFailed ? ' Could not save switch history.' : '');
+    const selected = await list.load(landed,{known});
     if (!live() || busy || !selected) return;
     current = selected;
     const undo = await lastSwitch(origin).catch(()=>undefined);
     if (!live() || busy || current !== selected || !undo || !matches(undo.current,selected)) return;
-    statusEl.textContent = undo.ok ? 'Last switch verified.' : 'The last switch changed your selection.';
-    await offerReturn(undo.previous,undo.current,undo.ok,undo.previous.scope);
+    if (!landed) statusEl.textContent = undo.ok ? 'Last switch verified.' : 'The last switch changed your selection.';
+    await offerReturn(undo.previous,undo.current,undo.ok);
   }
-  if (recovery?.problem === 'unknown') return unknownResult();
+  if (recovery?.problem === 'unknown') return unknownResult(recovery.until);
   reloadListBtn.disabled = false;
-  reloadListBtn.onclick = refreshSets;
-  if (recovery?.current) {
-    actionsEl.replaceChildren();
-    actionsEl.hidden = true;
+  if (recovery?.problem === 'pending') {
+    clearActions();
+    wait();
+    statusEl.textContent = notKnown(recovery.until,recovery.current);
     current = await list.load(recovery.current);
-    if (live()) statusEl.textContent = 'The switch was interrupted. Check the current scope and set before continuing.';
-  } else {
-    await refreshSets();
+    return;
   }
+  reloadListBtn.onclick = () => refreshSets();
+  // Without access to the picker, what the worker has just read about the session is shown instead.
+  const set = instance?.updateSet, scope = instance?.scope;
+  const known = set && scope && {pair:{setId:set.id,setName:set.name,scopeId:scope.id,scopeName:scope.name},isDefault:set.isDefault};
+  await refreshSets({known,landed:recovery?.current});
 }
 const moved = 'The page changed. Refresh NowSync.';
 
@@ -427,16 +461,19 @@ function brief(value:string) {
   // Neither half a character nor half a line ending.
   return cut.length < value.length ? cut.replace(/[\r\ud800-\udbff]$/,'')+'…' : value;
 }
-function fieldRow({name,value,display}:Field, copy:(what:string,text:string)=>unknown) {
-  const label = make('span','',...shown(name)).textContent;
+function fieldRow(field:Field, copy:(what:string,text:string)=>unknown) {
+  const {name} = field;
+  const title = make('b','',...shown(name)), label = title.textContent;
+  const buttons = make('div','list',action('Copy name',()=>copy('Name',name),'Copy name of '+label));
+  if (!('value' in field)) return make('li','',title,' ',make('i','','hidden' in field ? 'hidden' : 'unavailable'),buttons);
+  const {value,display} = field;
   const stored = make('div','value'), other = make('span','value');
   const fill = (target:HTMLElement, whole:string, all:boolean)=>target.replaceChildren(
     ...whole === '' ? [make('i','','(empty)')] : shown(all ? whole : brief(whole)),
     ...whole === '(empty)' ? [' ',make('i','','(7 characters of text)')] : []);
   const draw = (all:boolean)=>{ fill(stored,value,all); if (display !== undefined) fill(other,display,all); };
   draw(false);
-  const buttons = make('div','list',action('Copy name',()=>copy('Name',name),'Copy name of '+label),
-    action('Copy value',()=>copy('Stored value',value),'Copy value of '+label));
+  buttons.append(action('Copy value',()=>copy('Stored value',value),'Copy value of '+label));
   if ([value,display ?? ''].some(whole=>brief(whole) !== whole)) {
     let all = false;
     const more = action('',()=>{
@@ -452,7 +489,7 @@ function fieldRow({name,value,display}:Field, copy:(what:string,text:string)=>un
     update();
     buttons.append(more);
   }
-  return make('li','',make('b','',...shown(name)),stored,...display === undefined ? [] : [make('div','',make('span','kind','Shown as '),other)],buttons);
+  return make('li','',title,stored,...display === undefined ? [] : [make('div','',make('span','kind','Shown as '),other)],buttons);
 }
 function fieldValues(tabId:number, origin:string, table:string, id:string, same:()=>Promise<boolean>) {
   show.onclick = async ()=>{
@@ -490,8 +527,9 @@ function fieldValues(tabId:number, origin:string, table:string, id:string, same:
         filter.oninput = ()=>{
           const wanted = filter.value.toLowerCase();
           let count = 0;
-          fields.forEach(({name,value,display},i)=>{
-            rows[i].hidden = ![name,value,display ?? ''].some(s=>s.toLowerCase().includes(wanted));
+          fields.forEach((field,i)=>{
+            const texts = 'value' in field ? [field.name,field.value,field.display ?? ''] : [field.name];
+            rows[i].hidden = !texts.some(s=>s.toLowerCase().includes(wanted));
             if (!rows[i].hidden) count++;
           });
           el('count').textContent = `${count} of ${rows.length} fields`;

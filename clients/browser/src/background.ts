@@ -3,10 +3,11 @@ import {descriptor,fieldsOf,isOrigin,isRecordId,outcomeOf,Refusal,supports} from
 import {formDocument,inspect} from './inspect.js';
 import {values} from './lookup.js';
 import type {Look} from './page.js';
+import {pendingWrite,readMarker} from './marker.js';
 import {capture,identity,inPage,names,read,scope,update,updates} from './provider.js';
 import {Session} from './session.js';
 import {forgetUndo,history,lastSwitch} from './set-history.js';
-import {pendingSwitch,recoverSwitch,switchUpdateSet} from './updatesets.js';
+import {recoverSwitch,switchUpdateSet} from './updatesets.js';
 
 // Without a needed operation the service is too old. Without an optional one only that operation is off.
 const needed = ['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','provider.updates','field.open'];
@@ -27,6 +28,8 @@ export function start(offers = {needed,optional}) {
   const registered = new Map<string,Instance>();
   // Claim an origin before the first await. Never queue a write behind another one.
   const writing = new Map<string,'push'|'switch'>();
+  // Origins that were disconnected since their last switch began.
+  const disconnected = new Set<string>();
   let session:Session|undefined, host = 'connecting';
 
   async function syncContentScripts() {
@@ -51,7 +54,7 @@ export function start(offers = {needed,optional}) {
     const all = await chrome.tabs.query({url:origin+'/*'}).catch(()=>[]);
     for (const tab of all) {
       if (tab.id != null && !tab.discarded && tab.url && new URL(tab.url).origin === origin) {
-        await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['form-fields.js'],world:'ISOLATED'}).catch(()=>{});
+        void chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['form-fields.js'],world:'ISOLATED'}).catch(()=>{});
       }
     }
   }
@@ -149,7 +152,7 @@ export function start(offers = {needed,optional}) {
       if (writing.has(p.origin)) throw new Refusal('provider_unavailable');
       writing.set(p.origin,'push');
       try {
-        if (await pendingSwitch(p.origin).catch(()=>true)) throw new Refusal('provider_unavailable');
+        if (await pendingWrite(p.origin).catch(()=>true)) throw new Refusal('provider_unavailable');
         return await update(p);
       } finally { writing.delete(p.origin); }
     }
@@ -213,7 +216,7 @@ export function start(offers = {needed,optional}) {
     if (!isOrigin(origin) || origin !== tabOrigin || !origins.has(origin)) return {problem:'not_connected'};
     const current = async () => {
       const form = await formDocument(tabId,origin);
-      if (form && form.frameId === sender.frameId && form.documentId === sender.documentId && form.url === sender.url) return form;
+      if (form && form.frameId === sender.frameId && form.documentId === sender.documentId) return form;
     };
     const form = await current();
     if (!form) return {problem:'no_record'};
@@ -232,11 +235,15 @@ export function start(offers = {needed,optional}) {
     return {};
   }
   async function recovery(origin:string) {
-    if (!await pendingSwitch(origin) || writing.has(origin)) return;
+    const marker = await readMarker(origin);
+    if (!marker || writing.has(origin)) return;
     writing.set(origin,'switch');
     try {
-      await forgetUndo(origin);
-      return await recoverSwitch(origin);
+      // Only a switch can make Undo wrong. A late push does not change the selection.
+      if (marker.phase !== 'push') await forgetUndo(origin);
+      const res = await recoverSwitch(origin);
+      if (res?.ok) await sets.remember(origin,res).catch(()=>{ res.historyFailed = true; });
+      return res;
     }
     finally { writing.delete(origin); }
   }
@@ -290,14 +297,20 @@ export function start(offers = {needed,optional}) {
       const active = writing.get(origin);
       if (active) return {ok:false,problem:active+'_in_progress'};
       writing.set(origin,'switch');
+      disconnected.delete(origin);
       try {
-        if (await pendingSwitch(origin)) return {ok:false,problem:'unknown'};
+        const pending = await pendingWrite(origin);
+        if (pending) return {ok:false,problem:'pending',until:pending.until};
         const undo = m.expected && await lastSwitch(origin);
         if (m.expected && (!undo || undo.current.sys_id !== m.expected.sys_id || undo.current.scope !== m.expected.scope
           || undo.previous.sys_id !== m.target.id || undo.previous.scope !== m.target.scopeId)) {
           return {ok:false,reason:'changed'};
         }
-        const res = await switchUpdateSet(origin,m.target,m.allowScopeChange,undo?.current);
+        // Even a new Connect must not let a disconnected switch go on.
+        const connected = ()=>!disconnected.has(origin);
+        const res = await switchUpdateSet(origin,m.target,m.allowScopeChange,undo?.current,connected);
+        // The previous set is gone or has moved, or the selection changed. This Undo can never work.
+        if (undo && res.reason) await forgetUndo(origin).catch(()=>{});
         // A storage failure cannot change the verified result of a write.
         await sets.remember(origin,res).catch(()=>{ res.historyFailed = true; });
         // Re-register the instance so the service sees the new update set and scope.
@@ -318,7 +331,7 @@ export function start(offers = {needed,optional}) {
       origins.add(origin);
       await chrome.storage.local.set({origins:[...origins]});
       await syncContentScripts();
-      await injectOpenTabs(origin);
+      void injectOpenTabs(origin);
       await register(await identity(origin));
     }
     return {};
@@ -326,6 +339,7 @@ export function start(offers = {needed,optional}) {
   // v1 has no unregister. Closing the port withdraws all registrations.
   async function forget(origin:string) {
     if (!origins.delete(origin)) return;
+    disconnected.add(origin);
     await sets.forget(origin);
     await chrome.storage.session.remove(origin);
     session?.close();
@@ -340,7 +354,10 @@ export function start(offers = {needed,optional}) {
     for (const origin of Array.isArray(saved.origins) ? saved.origins : []) {
       if (!isOrigin(origin)) continue;
       if (await chrome.permissions.contains(permission(origin))) origins.add(origin);
-      else await sets.forget(origin);
+      else {
+        await sets.forget(origin);
+        await chrome.storage.session.remove(origin);
+      }
     }
     // Revocation can wake a stopped worker. Its in-memory set never contained the lost origin.
     if (Array.isArray(saved.origins) && saved.origins.length !== origins.size) {
@@ -348,10 +365,10 @@ export function start(offers = {needed,optional}) {
     }
     await syncContentScripts();
     if (origins.size) {
-      for (const origin of origins) await injectOpenTabs(origin);
+      for (const origin of origins) void injectOpenTabs(origin);
       await chrome.alarms.create('reconnect',{periodInMinutes:1});
       await restore();
-    }
+    } else await chrome.alarms.clear('reconnect');
   });
   chrome.alarms.onAlarm.addListener(a=>{ if (a.name === 'reconnect') void ready.then(restore); });
   chrome.runtime.onInstalled.addListener(()=>{ void ready; });

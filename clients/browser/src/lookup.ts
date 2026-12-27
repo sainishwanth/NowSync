@@ -4,7 +4,8 @@ import {Refusal,isRecordId,supported} from './contract.js';
 import {result,signedIn,table as path,type Fetch,type Row} from './provider.js';
 
 export type Match = {table:string; id:string; name?:string; scope?:string};
-export type Field = {name:string; value:string; display?:string; refTable?:string};
+export type Field = {name:string; value:string; display?:string; refTable?:string}
+  | {name:string; hidden:true} | {name:string; unavailable:true};
 const labels:Record<string,string> = {sys_script_include:'Script Include', sys_script:'Business rule', sys_script_client:'Client script',
   sp_widget:'Widget', sys_ui_script:'UI script', sys_ui_action:'UI action', sys_ui_page:'UI page', sys_ui_macro:'UI macro',
   catalog_script_client:'Catalog client script', sysauto_script:'Scheduled script', sys_script_fix:'Fix script',
@@ -93,24 +94,18 @@ function referenceTable(link:unknown, origin:string, value:string): string|undef
 
 // values reads every field that the account may see of one saved record.
 // Passing origin requests reference links so the caller can link to referenced records safely.
-type PanelField = Field | {name:string; hidden:true} | {name:string; unavailable:true};
-export function values(fetch:Fetch,table:string,id:string,origin?:string):Promise<Field[]>;
-export function values(fetch:Fetch,table:string,id:string,origin:string,passwords:Set<string>):Promise<PanelField[]>;
-export async function values(fetch:Fetch, table:string, id:string, origin?:string, passwords?:Set<string>): Promise<PanelField[]> {
+export async function values(fetch:Fetch, table:string, id:string, origin?:string, passwords?:Set<string>): Promise<Field[]> {
   return asOneUser(fetch, async () => {
     const exclude = origin ? 'false' : 'true';
     const got = await result(fetch, `/api/now/table/${table}/${id}?sysparm_display_value=all&sysparm_exclude_reference_link=${exclude}`);
     if ('access' in got) throw new Refusal('field_unavailable');
     const row = got.value as Record<string,{value?:unknown; display_value?:unknown; link?:unknown}|null>|null|undefined;
     if (row === null || typeof row !== 'object' || Array.isArray(row)) throw new Refusal('invalid_reply');
-    const fields = Object.entries(row).map(([name,field]):PanelField => {
+    const fields = Object.entries(row).map(([name,field]):Field => {
       const value = field?.value, display = field?.display_value;
       if (name === 'sys_id' && value !== id) throw new Refusal('invalid_reply');
-      if (passwords && (passwords.has(name) || /password|passwd|secret|_token$/i.test(name))) return {name,hidden:true};
-      if (typeof value !== 'string') {
-        if (passwords) return {name,unavailable:true};
-        throw new Refusal('invalid_reply');
-      }
+      if (passwords?.has(name) || /password|passwd|secret|_token$/i.test(name)) return {name,hidden:true};
+      if (typeof value !== 'string') return {name,unavailable:true};
       const refTable = origin ? referenceTable(field?.link, origin, value) : undefined;
       return {name, value, ...(typeof display === 'string' && display !== value && {display}), ...(refTable && {refTable})};
     });

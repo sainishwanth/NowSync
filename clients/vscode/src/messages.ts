@@ -6,7 +6,7 @@ const words: Record<string, string> = {
   disconnected: 'NowSync is not connected. Run "NowSync: Reconnect".',
   unsupported: 'The running nowsync program does not support this. Update it, run "nowsync stop" and reconnect.',
   incompatible_major: 'The nowsync program and this extension do not fit together. Update both.',
-  provider_unavailable: 'No browser is connected to this instance. Open it in your browser and connect it with the NowSync extension.',
+  provider_unavailable: 'No browser is connected to this instance (open it in your browser and connect it with the NowSync extension), or an update set switch or an earlier push is not finished; wait two minutes or open the NowSync popup to check.',
   provider_disconnected: 'The browser disconnected during the request. Try again.',
   provider_outdated: 'The NowSync extension in the browser is too old for this. Update it.',
   account_ambiguous: 'Two browsers are signed in to this instance with different accounts. Open the field from the one you want to use.',

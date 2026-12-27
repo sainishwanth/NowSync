@@ -404,8 +404,10 @@ try {
    await evaluate("document.querySelector('#refresh').click()");
    await until(()=>evaluate("document.querySelector('#set-list').textContent.includes('Switch to Global')"));
  }
- await evaluate("[...document.querySelectorAll('#set-list li')].find(li=>li.textContent.includes('Global work')).querySelectorAll('button')[1].click()");
+ await evaluate(`(()=>{const b=[...document.querySelectorAll('#set-list li')].find(li=>li.textContent.includes('Global work')).querySelectorAll('button')[1];b.focus();b.click()})()`);
  await until(()=>evaluate("document.querySelector('#set-status').textContent.startsWith('Now in Global work, Global.')"));
+ // The pressed button is gone. The focus goes on to the way back, as soon as the list is ready.
+ await until(()=>evaluate("document.activeElement.getAttribute('aria-label')==='Undo: back to Greeting work, Acme App'"));
  assert.equal(await evaluate("document.querySelector('#set-current').textContent"),'Global work · Global');
  assert.ok(await evaluate("[...document.querySelectorAll('#set-actions button')].some(b=>b.textContent==='Undo')"),'Undo offered');
  assert.ok(await evaluate("[...document.querySelectorAll('#set-actions button')].some(b=>b.textContent==='Reload active tab')"),'Reload offered');
@@ -440,7 +442,7 @@ try {
  // Reconnect for the existing closed-tab native host check.
  await cdp.send('Extensions.triggerAction',{id,targetId});
  sessionId=await attach(await until(findPopup));
- await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Connect'"));
+ await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Connect' && !document.querySelector('#connection').hidden"));
  await evaluate("document.querySelector('#connect').click()");
  await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Disconnect'"));
  await closePopup();
@@ -491,7 +493,7 @@ try {
  await tab.bringToFront();
  await cdp.send('Extensions.triggerAction',{id,targetId});
  sessionId=await attach(await until(findPopup));
- await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Connect'"));
+ await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Connect' && !document.querySelector('#connection').hidden"));
  await evaluate("document.querySelector('#connect').click()");
  await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Disconnect'"));
  await closePopup();

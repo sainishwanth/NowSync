@@ -78,20 +78,22 @@ After you connect an instance, two more tools are available in the browser:
 
   **Changed** checks the form again each time you choose it. It accepts the saved value or its display text. It ignores differences in line endings. It skips currency, prices, durations, journals and read-only text. It also skips a list if the saved choice is missing. An editor may not have put your latest text in the form yet. The panel cannot see that text.
 
-  The panel hides password fields and columns whose names contain `password`, `passwd` or `secret`, or end in `_token`. An unreadable value gets its own note. **Copy query** skips `^`, control characters, line breaks, `javascript:` prefixes and special words such as `NULL`.
+  The panel hides password fields and columns whose names contain `password`, `passwd` or `secret`, or end in `_token`. A password field that is not on the form is hidden only if its name matches. The popup list uses only the name rule. An unreadable value gets its own note. **Copy query** skips `^`, control characters, line breaks, `javascript:` prefixes and special words such as `NULL`.
 - **Update set switcher.** The popup shows your current scope and set. It warns about Default. Pin a set with a star or pick from the last 5 sets you switched to. Some readable sets belong to scopes you cannot enter. If the picker cannot list scopes, you can only switch within your current scope.
 
-  Search by set name or scope. The current scope comes first. If there are more than 200 rows, typing searches the instance. Clear the box to see pins and recent sets again. An unknown Default status means the popup could not verify that flag. The update set table and the picker have separate permissions. By default, only administrators can use the picker.
+  Search by set name or scope. The current scope comes first. Typing searches the instance after a short pause. `^`, control or hidden characters, line breaks and `javascript:` at the start are not allowed. Clear the box to see pins and recent sets again. A pinned set that the instance does not find is marked **Not found**. You can unpin it there. An unknown Default status means the popup could not verify that flag. The update set table and the picker have separate permissions. By default, only administrators can use the picker. Without it you still see your current set, but no list.
 
   Wait for a push to finish before switching, and vice versa. ServiceNow remembers the last set you used in each scope. On your first visit it selects Default and may create one. NowSync checks the scope before selecting a set. It checks both choices afterwards.
 
-  Use **Undo** after success or **Go back** if either choice changed unexpectedly. Reopen the popup in the same browser session to find them again. If the selection changed elsewhere, NowSync will not overwrite it. Disconnect clears pins, recent sets and Undo for this instance. Open forms may keep the old scope. **Reload active tab** asks again on new forms, with unsaved input or when it cannot check for edits.
+  Use **Undo** after success or **Go back** if either choice changed unexpectedly. Reopen the popup in the same browser session to find them again. If the selection changed elsewhere, NowSync will not overwrite it. Disconnect clears pins, recent sets and Undo for this instance, and stops a running switch before its next write. If the result of a write is still unknown, the wait described below goes on, even if you connect again. Open forms may keep the old scope. **Reload active tab** asks again on new forms, with unsaved input or when it cannot check for edits.
 
-  If the result is unknown, sign in and refresh the popup. After an interruption NowSync checks what is current. It never resumes the switch.
+  If the result of a push or switch is unknown, NowSync starts no other push or switch on that instance for 120 seconds, because the write can still arrive. The popup shows the last read set, "not known yet" and the time when the wait ends. Refresh the popup to check. If a refresh shows the set you switched to, the wait ends at once. NowSync never resumes or repeats the switch.
+
+  NowSync cannot rule out every overlap. Another tab, another browser or ServiceNow's own picker can still switch between the last check and the write. An instance can also finish a write after more than 120 seconds. Reloading the extension or closing the browser ends the wait early.
 
 ## Requirements
 
-- Your own user account. Local installation does not need administrator rights.
+- Your own user account. Nothing here needs administrator rights, except the update set switcher: by default, ServiceNow lets only administrators use its picker.
 - Chrome, Brave, Chromium or Edge, version 106 or newer. Incognito windows are not used.
 - A signed-in tab on `https://<name>.service-now.com`.
 - For Neovim: Neovim 0.10 or newer.

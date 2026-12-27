@@ -8,7 +8,7 @@ import {switchUpdateSet} from '../dist/updatesets.js';
 
 const setDef='6'.repeat(32), setGlobalDef='7'.repeat(32), setGlobalWork='8'.repeat(32);
 
-async function openPopup({isDefault=false,unsaved=false,denied=false,switchReply,before}={}) {
+async function openPopup({isDefault=false,unsaved=false,denied=false,switchReply,before,recovery,scopeGate}={}) {
   const elements=dom();
   const instance=new Instance();
   instance.tables.sys_update_set=[
@@ -25,6 +25,10 @@ async function openPopup({isDefault=false,unsaved=false,denied=false,switchReply
   });
   chrome.granted.add(origin+'/*');
   if (before) instance.before=before;
+  if (scopeGate) chrome.scripting.executeScript=async request=>{
+    if (request.args?.[1]===applications) await scopeGate.promise;
+    return chrome.execute(request);
+  };
   const sent=[];
   const saved=history(new Set([origin]));
   chrome.runtime.sendMessage=async m=>{
@@ -32,7 +36,7 @@ async function openPopup({isDefault=false,unsaved=false,denied=false,switchReply
     sent.push(m);
     if (m.do==='state') {
       return {
-        origin,connected:true,host:'ready',editor:'',doubleClick:true,
+        origin,connected:true,host:'ready',editor:'',doubleClick:true,recovery,
         look:{servicenow:true,unsaved,record:{table:'sys_script_include',id:ids.record}},
         instance:{origin,user:{id:ids.user,name:'Dev Example'},scope:{id:ids.scope,name:'Acme App'},
           updateSet:{id:ids.set,name:'Greeting work',state:'in progress',isDefault},production:false}
@@ -136,13 +140,13 @@ test('Go back also appears when only the set changed unexpectedly',async()=>{
 
 test('unlisted scopes, malformed lists and failed reads give no cross-scope switch',async()=>{
   const app={sysId:ids.scope,scopeName:'x_acme_app',name:'Acme App',className:'sys_app',protectionPolicyReadOnly:false};
-  for (const list of [[app],[app,{sysId:'global'}],null]) {
+  for (const list of [[app],[app,{sysId:'bad'}],[],[null,{sysId:'bad'}],{},null]) {
     const {elements,instance}=await openPopup({before:path=>path===applications?
       {status:list?200:403,type:'application/json',body:JSON.stringify({result:{current:ids.scope,list}})}:undefined});
     assert.equal(instance.calls.filter(c=>c===applications).length,1);
     assert.equal(cross(elements),undefined);
     assert.ok(elements['set-list'].all('button').some(b=>b.textContent==='Switch'));
-    if (list?.length===1) assert.match(elements['set-list'].textContent,deniedScope);
+    assert.match(elements['set-list'].textContent,list?.[0]===app?deniedScope:/Could not check access to this scope/);
   }
 });
 
@@ -199,6 +203,51 @@ test('an older read cannot bring the stale set back after a lost worker reply',a
   await new Promise(setImmediate);
   assert.equal(elements['set-current'].textContent,'');
   assert.equal(elements['set-list'].textContent,'');
+});
+
+test('odd and duplicate entries do not hide valid scope IDs or the unlisted current scope',async()=>{
+  const list=[null,{sysId:'bad'},{sysId:'global'},{sysId:'global',name:''}];
+  const {elements}=await openPopup({before:path=>path===applications?
+    {status:200,type:'application/json',body:JSON.stringify({result:{list}})}:undefined});
+  assert.ok(cross(elements));
+  assert.ok(elements['set-list'].all('button').some(b=>b.textContent==='Switch'));
+});
+
+test('current selection appears before the scope list arrives',async()=>{
+  const scopeGate=Promise.withResolvers();
+  const {elements}=await openPopup({scopeGate});
+  scopeGate.resolve();
+  assert.equal(elements['set-current'].textContent,'Greeting work · Acme App');
+  await new Promise(setImmediate);
+});
+
+test('recovery reports an interruption, failed read or a pending result and its limit',async()=>{
+  const current={scopeId:ids.scope,scopeName:'Acme App',setName:'Greeting work',setId:ids.set};
+  const until=Date.now()+120000;
+  const recovered=await openPopup({recovery:{ok:false,current}});
+  assert.match(recovered.elements['set-status'].textContent,/interrupted/i);
+  const failed=await openPopup({recovery:{ok:false,problem:'unknown',until}});
+  assert.equal(failed.elements['set-current'].textContent,'');
+  assert.match(failed.elements['set-status'].textContent,/not known yet.*until/i);
+  const {elements}=await openPopup({recovery:{ok:false,problem:'pending',current,until}});
+  assert.match(elements['set-status'].textContent,/not known yet.*Greeting work.*until/i);
+  assert.ok(elements['set-status'].textContent.includes(new Date(until).toLocaleTimeString()));
+  assert.equal(elements['set-current'].textContent,'Greeting work · Acme App');
+});
+
+test('a switch refused by an unfinished write keeps the list, and Refresh asks the worker again',async()=>{
+  const until=Date.now()+60000;
+  const {elements,sent}=await openPopup({switchReply:{ok:false,problem:'pending',until}});
+  await cross(elements).onclick();
+  assert.match(elements['set-status'].textContent,/push or switch is not known yet/);
+  assert.ok(elements['set-status'].textContent.includes(new Date(until).toLocaleTimeString()));
+  assert.equal(elements['set-current'].textContent,'Greeting work · Acme App');
+  assert.ok(cross(elements));
+  elements['set-reload-list'].onclick();
+  for (let i=0;i<6;i++) await new Promise(setImmediate);
+  assert.equal(sent.at(-1).do,'state');
+  assert.equal(elements['set-status'].textContent,'');
+  assert.equal(cross(elements).disabled,false);
 });
 
 test('a running push explains why the switch was refused',async()=>{

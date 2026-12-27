@@ -2,13 +2,14 @@ import {isLabel,isRecordId} from './contract.js';
 import {pruneSaved,recordRecent,togglePin,type PickerCurrent,type SavedSet,type SavedSets,type SwitchResult} from './updatesets.js';
 
 // Local history uses display names. Undo needs the scope ID instead, even if a scope is renamed.
-export type Undo = {current:SavedSet; previous:SavedSet; ok:boolean};
+export type Pair = SavedSet & {scopeName:string};
+export type Undo = {current:Pair; previous:Pair; ok:boolean};
 const key = (origin:string)=>'undo:'+origin;
 export async function lastSwitch(origin:string):Promise<Undo|undefined> {
   return (await chrome.storage.session.get(key(origin)))[key(origin)] as Undo|undefined;
 }
 export const forgetUndo = (origin:string)=>chrome.storage.session.remove(key(origin));
-export const pair = (p:PickerCurrent):SavedSet=>({sys_id:p.setId,name:p.setName,scope:p.scopeId});
+export const pair = (p:PickerCurrent):Pair=>({sys_id:p.setId,name:p.setName,scope:p.scopeId,scopeName:p.scopeName});
 export const matches = (entry:SavedSet,p:PickerCurrent)=>entry.sys_id === p.setId && entry.scope === p.scopeId;
 
 function valid(s:SavedSet) {
@@ -53,9 +54,9 @@ export function history(origins:Set<string>) {
       const keep = [...s.pinned,...s.recent].map(item=>item.sys_id).filter(id=>!closed.includes(id));
       return pruneSaved(s,new Set(keep));
     }),
-    async remember(origin:string,{current,previous,ok,problem,reason}:SwitchResult) {
+    async remember(origin:string,{current,previous,ok,problem}:SwitchResult) {
       if (!origins.has(origin)) return;
-      if (problem === 'pending' || problem === 'unknown' || reason === 'changed') return forgetUndo(origin);
+      if (problem === 'pending' || problem === 'unknown') return forgetUndo(origin);
       if (!current || !previous || matches(pair(previous),current)) return;
       await chrome.storage.session.set({[key(origin)]:{current:pair(current),previous:pair(previous),ok}});
       if (!origins.has(origin)) return forgetUndo(origin);

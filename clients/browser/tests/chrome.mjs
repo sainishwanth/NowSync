@@ -57,17 +57,19 @@ export class Chrome {
   tab(url,more={}) {
     const id=++this.serial;
     const tab={id,frameId:0,children:[],url:new URL(url,home).href,active:false,status:'complete',discarded:false,lastAccessed:id,document:'d'+id,g_ck:token,...more};
+    tab.loadedUrl=tab.url;
     this.open.push(tab);
     return tab;
   }
   frame(tab,url,more={}) {
     const frameId=++this.serial;
     const frame={frameId,document:'d'+frameId,url:new URL(url,home).href,...more};
+    frame.loadedUrl=frame.url;
     tab.children.push(frame);
     return frame;
   }
   sender(tab,frame=tab) {
-    return {id:this.runtime.id,tab:{id:tab.id,url:tab.url},url:frame.url,documentId:frame.document,frameId:frame.frameId};
+    return {id:this.runtime.id,tab:{id:tab.id,url:tab.url},url:frame.loadedUrl,documentId:frame.document,frameId:frame.frameId};
   }
   reloadExtension() {
     const old=this.runtime;
@@ -75,16 +77,19 @@ export class Chrome {
     old.id=undefined;
     old.sendMessage=()=>{throw Error('Extension context invalidated')};
   }
-  async execute({target,func,files,args=[],world='ISOLATED'}) {
+  async execute({target,func,files,injectImmediately,args=[],world='ISOLATED'}) {
     const tab=this.open.find(t=>t.id===target.tabId);
     if (!tab) throw Error('No tab');
     if (files) {
       this.injected.push({tabId:target.tabId,files:[...files],allFrames:Boolean(target.allFrames),world});
+      if (tab.hung) return new Promise(()=>{});
+      if (tab.injectionFailed) throw Error('Tab closed');
       return [{documentId:tab.document,result:undefined}];
     }
     const frames=[tab,...tab.children].filter(f=>target.allFrames || (target.documentIds
       ? target.documentIds.includes(f.document) : (target.frameIds??[0]).includes(f.frameId)));
     if (!frames.length) throw Error('No document');
+    if (!injectImmediately && frames.some(f=>f.loading)) return new Promise(()=>{});
     return Promise.all(frames.map(frame=>this.executeFrame(tab,frame,func,args,world)));
   }
   async executeFrame(tab,frame,func,args,world) {
@@ -102,7 +107,7 @@ export class Chrome {
       querySelectorAll:selector=>{
         if (selector.startsWith('iframe')) return tab.children.filter(f=>f.main).map(f=>({contentWindow:page(f)}));
         if (selector.includes('label.')) return labels;
-        if (selector.includes('sys_uniqueValue')) return frame.unique?[unique]:[];
+        if (selector.includes('sys_uniqueValue')) return frame.duplicateUnique?[unique,{...unique}]:frame.unique?[unique]:[];
         return [];
       }};
     globalThis.window={...page(frame),document,frames:[],fetch,frameElement:frame.main?{id:'gsft_main'}:null};

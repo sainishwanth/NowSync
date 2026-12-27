@@ -36,6 +36,13 @@ test('identity: an unreadable default flag is left out, not guessed',async()=>{
   remote.hidden.add('sys_update_set.is_default');
   assert.deepEqual((await identity(origin)).updateSet,known);
 });
+test('identity: a hidden, empty or invalid set application falls back to the preference',async()=>{
+  for (const application of [undefined,'','invalid']) {
+    remote.tables.sys_update_set[0].application=application;
+    assert.equal((await identity(origin)).scope?.id,ids.scope);
+  }
+});
+
 test('identity: the set wins over a stale application preference without picker access',async()=>{
   remote.denied.add('concoursepicker');
   remote.tables.sys_user_preference[1].value='global';

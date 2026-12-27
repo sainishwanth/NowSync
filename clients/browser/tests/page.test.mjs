@@ -28,7 +28,7 @@ test('the token may be in a frame, also beside a frame that cannot be read',asyn
 });
 test('the token may be in the classic frame inside a shadow root',async()=>{
   const patch=(0,eval)('('+page.send+')');
-  for (const call of [()=>get(origin,'/api/now/table/x',1000,1000),()=>patch(origin,'/api/now/table/x','{}',1000,1000)]) {
+  for (const call of [()=>get(origin,'/api/now/table/x',1000,1000),()=>patch(origin,'/api/now/table/x','{}',1000,Date.now()+1000)]) {
     const calls=show('/now/nav/ui/classic/params/target/x');
     const closed=Object.defineProperty({},'g_ck',{get(){throw Error('cross-origin')}});
     const shell={shadowRoot:{querySelectorAll:s=>s==='*'?[]:[{contentWindow:closed},{contentWindow:{g_ck:'classic'}}]}};
@@ -36,6 +36,15 @@ test('the token may be in the classic frame inside a shadow root',async()=>{
     await call();
     assert.equal(calls[0][1].headers['X-UserToken'],'classic');
   }
+});
+for (const [name,method] of [['send','PATCH'],['put','PUT']]) test(name+' sends nothing at or after its deadline',async()=>{
+  const write=(0,eval)('('+page[name]+')');
+  const calls=show('/',{g_ck:'t'});
+  assert.deepEqual(await write(origin,'/api/now/x','{}',1000,Date.now()),{kind:'unsent'});
+  assert.equal(calls.length,0);
+  assert.equal((await write(origin,'/api/now/x','{}',1000,Date.now()+1000)).kind,'reply');
+  assert.equal(calls.length,1);
+  assert.equal(calls[0][1].method,method);
 });
 test('no request after the tab went to another origin',async()=>{
   const calls=show('https://example.net/');
@@ -92,6 +101,10 @@ test('finds the saved record of a form, directly and in the classic frame',()=>{
 test('look reports edits on a new record',()=>{
   show('/sys_script_include.do?sys_id=-1',{g_ck:'t',g_form:loaded({isNewRecord:()=>true,modified:true})});
   assert.deepEqual(look(origin,tables),{servicenow:true,newRecord:true,unsaved:true});
+});
+test('a form claiming to be new with a saved URL is neither saved nor new',()=>{
+  show(form,{g_ck:'t',g_form:loaded({isNewRecord:()=>true})});
+  assert.deepEqual(look(origin,tables),{servicenow:true,unsaved:false});
 });
 const query='/sys_script_include.do?sysparm_query=name=Greeting';
 const loaded=(more={})=>({getTableName:()=>'sys_script_include',getUniqueValue:()=>id,isNewRecord:()=>false,...more});

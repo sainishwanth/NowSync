@@ -34,7 +34,7 @@ They are hidden on every other page. Each click first checks that the tab still 
 
 ## Find a script
 
-On any page of an instance, type part of a name in the popup and press Enter. It searches all 16 supported tables and shows name, type and scope. Each record appears under its own table. Choosing a result opens its form in a new tab. It needs neither the service nor Connect. Letters, digits, spaces, `_`, `.` and `-` are accepted, 2 to 80 characters. Each table shows at most 50 results and says when more exist. A table that your account may not read is named. Not proven live yet, also not from workspace pages.
+On any page of an instance, type part of a name in the popup and press Enter. It searches all 16 supported tables and shows name, type and scope. Each record appears under its own table. Choosing a result opens its form in a new tab. It needs neither the service nor Connect. Letters, digits, spaces, `_`, `.` and `-` are accepted, 2 to 80 characters. Each table shows at most 50 results and says when more exist. A table that your account may not read is named. Missing tables are listed under **Not on this instance**. Not proven live yet, also not from workspace pages.
 
 ## Field names and values
 
@@ -50,7 +50,7 @@ Each classic form label shows its column name as a small button. Click copies th
 
 **Changed** checks the form again each time you choose it. It accepts the saved value or its display text. It ignores differences in line endings. It skips currency, prices, durations, journals and read-only text. It also skips a list if the saved choice is missing. An editor may not have put your latest text in the form yet. The panel cannot see that text.
 
-The panel hides password fields and columns whose names contain `password`, `passwd` or `secret`, or end in `_token`. An unreadable value gets its own note. **Copy query** skips `^`, control characters, line breaks, `javascript:` prefixes and special words such as `NULL`.
+The panel hides password fields and columns whose names contain `password`, `passwd` or `secret`, or end in `_token`. A password field that is not on the form is hidden only if its name matches. The popup list uses only the name rule. An unreadable value gets its own note. **Copy query** skips `^`, control characters, line breaks, `javascript:` prefixes and special words such as `NULL`.
 
 The worker checks the form URL, table, record ID and document before and after the read. It refuses an ambiguous form. Disconnecting, losing site access or reloading the extension closes the panel.
 
@@ -58,13 +58,25 @@ This works on classic forms, directly and inside `iframe#gsft_main`. Workspace p
 
 ## Update set switcher
 
-On a connected instance, the popup shows the current set and scope first. It warns about Default. If the flag is hidden, it says **Default status unknown**. The list starts with the current scope. It counts unreadable rows and skips them. Search by set name or scope. If there are more than 200 rows, typing searches the instance. Clear the box to load the first page again.
+On a connected instance, the popup shows the current set and scope first. Without access to the picker it shows what the session read found, so the current set and its warning stay visible. After **↻ Sets** it shows only what the picker answers. It warns about Default, also about any set named Default, because a push refuses both. If the flag cannot be read, it says **Default status unknown**. If the name of the current set or its scope is empty or has hidden characters, the popup says that it cannot be shown. The list is still there, but nothing can be switched, undone or pushed.
 
-You can pin sets with a star. NowSync remembers the last 5 sets you switched to per instance. It offers only scopes that the picker allows. If that list is unavailable, you can still switch within the current scope.
+The list starts with the current scope. It counts unreadable rows and skips them. Search by set name or scope. Typing always searches the instance, because the instance can leave out rows without saying so. The text can have up to 80 characters. `^`, control or hidden characters, line breaks and `javascript:` at the start are refused. Clear the box to load the first page again.
 
-A push and a switch cannot run together on the same instance in this extension. Try again after the first finishes. Entering a scope selects the last set used there. On a first visit, ServiceNow selects Default and can create it if missing. NowSync checks the scope before selecting another set. It skips that step if the target is already current. It checks both IDs before reporting success.
+You can pin sets with a star. A pinned set that the instance does not find is shown as **Not found** with an **Unpin** button. NowSync remembers the last 5 sets you switched to per instance. It offers only scopes that the picker allows. If that list is unavailable, you can still switch within the current scope. By default, ServiceNow lets only administrators use its picker.
 
-Use **Undo** after success or **Go back** after a partial switch. Both work after you reopen the popup in the same browser session. They stop if the current set or scope has changed. Disconnect removes pins, recent sets and Undo for that instance. **Reload active tab** asks for a second click on new forms, with unsaved changes or when the popup cannot tell. If a reply is late or the worker stops, refresh the popup to check the result. NowSync only reads during recovery. It never repeats a write.
+A push and a switch never overlap in this extension while answers arrive in time. Try again after the first finishes. Entering a scope selects the last set used there. On a first visit, ServiceNow selects Default and can create it if missing. NowSync checks the scope before selecting another set. It skips that step if the target is already current. It checks both IDs before reporting success.
+
+Before each write (scope change, set change or push) NowSync stores a marker for that instance in session storage. If it cannot store the marker, it sends nothing. A definite answer removes the marker. Without one, for example after a timeout, a 5xx answer to a set or scope change, or a stopped worker, no push and no switch starts for 120 seconds after the write began. The popup then shows the last read set, "not known yet" and the time when the wait ends. A switch ends the wait earlier when a read shows its target scope and set. After 120 seconds the marker no longer counts, even if nobody can read the picker. A page that wakes up after the 18-second limit sends nothing.
+
+Some cases are not covered:
+
+- Another tab, another browser or ServiceNow's own picker can still switch between the last check and the write.
+- An instance can finish a write after more than 120 seconds.
+- Reloading the extension or closing the browser clears session storage, and the marker with it.
+
+Use **Undo** after success or **Go back** after a partial switch. Both work after you reopen the popup in the same browser session. They stop if the current set or scope has changed. If the previous set was closed, deleted or moved, the click is refused and Undo goes away. A late switch that a later check finds in place also gets its Undo and its place in the recent sets. While a result is not known yet, the popup shows the last read set but no Undo, no Go back and no working switch button. **Reload active tab** asks for a second click on new forms, with unsaved changes or when the popup cannot tell. After a late reply or a stopped worker, NowSync only reads. It never repeats a write.
+
+Disconnect removes pins, recent sets and Undo for that instance. It also stops a running switch before its next write. The marker of a write without a definite answer stays, because that write can still arrive. It counts until its 120 seconds are over, also after you connect again.
 
 ## What it reads
 
