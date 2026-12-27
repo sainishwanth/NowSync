@@ -65,7 +65,7 @@ func TestBrowserAllowlist(t *testing.T) {
 	if !found || !closed {
 		t.Fatal("no list of supported fields in contract.ts")
 	}
-	entry := regexp.MustCompile(`\{table:'([a-z_]+)', field:'([a-z_]+)'\},?`)
+	entry := regexp.MustCompile(`\{table:'([a-z_]+)', field:'([a-z_]+)'(, writable:true)?\},?`)
 	// Anything that this test cannot read could hide a difference.
 	if rest := strings.TrimSpace(entry.ReplaceAllString(list, "")); rest != "" {
 		t.Fatalf("unreadable entry in contract.ts: %q", rest)
@@ -73,6 +73,9 @@ func TestBrowserAllowlist(t *testing.T) {
 	var browser, service []string
 	for _, m := range entry.FindAllStringSubmatch(list, -1) {
 		browser = append(browser, m[1]+"."+m[2])
+		if d, ok := Describe(m[1], m[2]); ok && d.Writable != (m[3] != "") {
+			t.Errorf("browser and service disagree on write access to %s.%s", m[1], m[2])
+		}
 	}
 	for _, d := range descriptors {
 		service = append(service, d.Table+"."+d.Field)

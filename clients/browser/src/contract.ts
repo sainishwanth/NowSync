@@ -3,13 +3,13 @@ import type {ErrorData,Label,Outcome} from '../../../contracts/v1/types.js';
 // The only fields this extension reads for the service, whatever the service asks.
 // A Go test compares this list with internal/domain/descriptor.go. Keep one plain entry per line.
 export const supported = [
-  {table:'sys_script_include', field:'script'},
-  {table:'sys_script', field:'script'},
-  {table:'sys_script_client', field:'script'},
-  {table:'sp_widget', field:'script'},
-  {table:'sp_widget', field:'template'},
-  {table:'sp_widget', field:'css'},
-  {table:'sys_ui_script', field:'script'},
+  {table:'sys_script_include', field:'script', writable:true},
+  {table:'sys_script', field:'script', writable:true},
+  {table:'sys_script_client', field:'script', writable:true},
+  {table:'sp_widget', field:'script', writable:true},
+  {table:'sp_widget', field:'template', writable:true},
+  {table:'sp_widget', field:'css', writable:true},
+  {table:'sys_ui_script', field:'script', writable:true},
   {table:'sp_widget', field:'client_script'},
   {table:'sp_widget', field:'link'},
   {table:'sys_ui_action', field:'script'},
@@ -32,7 +32,8 @@ export const supported = [
 ];
 // fieldsOf names the fields of a table, the one that the keyboard shortcut opens first.
 export const fieldsOf = (table:string) => supported.filter(s => s.table === table).map(s => s.field);
-export const supports = (table:string, field:string) => supported.some(s => s.table === table && s.field === field);
+export const descriptor = (table:string, field:string) => supported.find(s => s.table === table && s.field === field);
+export const supports = (table:string, field:string) => descriptor(table,field) !== undefined;
 
 export function isOrigin(v:unknown): v is string {
   if (typeof v !== 'string' || !v.startsWith('https://') || v.includes('*')) return false;

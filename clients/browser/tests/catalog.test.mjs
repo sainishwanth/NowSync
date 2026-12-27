@@ -5,7 +5,8 @@ import {start} from '../dist/background.js';
 import {Chrome} from './chrome.mjs';
 import {Instance,ids,origin} from './instance.mjs';
 import {Service,opened} from './service.mjs';
-const catalog=[['sys_script','script'],['sys_script_client','script'],['sp_widget','script'],['sp_widget','template'],['sp_widget','css'],['sys_ui_script','script'],
+const writable=[['sys_script','script'],['sys_script_client','script'],['sp_widget','script'],['sp_widget','template'],['sp_widget','css'],['sys_ui_script','script']];
+const readOnly=[
   ['sp_widget','client_script'],
   ['sp_widget','link'],
   ['sys_ui_action','script'],
@@ -44,8 +45,8 @@ async function setup(table,fields) {
   return {remote,row,browser,service,tab,say,target,change,patches:()=>remote.calls.filter(c=>c.startsWith('PATCH'))};
 }
 
-for (const [table,field] of catalog) test(`${table}.${field} is opened, read, pushed once and captured per record`,async()=>{
-  const {remote,row,service,tab,say,target,change,patches}=await setup(table,{[field]:exact});
+for (const [table,field] of [...writable,...readOnly]) test(`${table}.${field} is opened, read and captured per record`,async()=>{
+  const {remote,service,tab,say,target}=await setup(table,{[field]:exact});
   const state=await say({do:'state',tabId:tab.id,url:tab.url});
   assert.deepEqual(state.look.record,{table,id:ids.record});
   assert.deepEqual(await say({do:'open',tabId:tab.id,...target,field,editor:'none'}),{result:opened});
@@ -55,16 +56,27 @@ for (const [table,field] of catalog) test(`${table}.${field} is opened, read, pu
   assert.deepEqual(result.fields,[{field,access:'present',text:exact}]);
   assert.equal(result.name,'Acme greeting');assert.deepEqual(result.scope,{id:ids.scope,name:'x_acme_app'});
 
-  assert.equal((await service.ask('provider.update',{...change,field})).result.revision,'8');
-  assert.deepEqual(patches(),[`PATCH /api/now/table/${table}/${ids.record} ${JSON.stringify({[field]:exact+'next'})}`]);
-  assert.equal(row[field],exact+'next');
-
   const entry={update_set:ids.set,sys_mod_count:'1',sys_updated_on:'2026-01-02 03:05:06',sys_updated_by:'dev.example'};
   remote.tables.sys_update_xml=[{...entry,sys_id:ids.other,name:`${table}_${ids.record}`},{...entry,sys_id:ids.set,name:`${table}_${ids.other}`}];
   const captured=await service.ask('provider.capture',{...target,updateSetId:ids.set});
   assert.deepEqual(captured.result.entries.map(e=>e.id),[ids.other]);
 });
-for (const [table,field] of catalog) test(`${table}.${field}: a lost reply is not sent again`,async()=>{
+for (const [table,field] of readOnly) test(`${table}.${field} refuses an update before any request`,async()=>{
+  const {remote,row,service,change,patches}=await setup(table,{[field]:exact});
+  const calls=remote.calls.length;
+  const reply=await service.ask('provider.update',{...change,field});
+  assert.equal(patches().length,0);
+  assert.equal(reply.error.data.outcome,'field_read_only');
+  assert.equal(remote.calls.length,calls);
+  assert.equal(row[field],exact);
+});
+for (const [table,field] of writable) test(`${table}.${field} is pushed once`,async()=>{
+  const {row,service,change,patches}=await setup(table,{[field]:exact});
+  assert.equal((await service.ask('provider.update',{...change,field})).result.revision,'8');
+  assert.deepEqual(patches(),[`PATCH /api/now/table/${table}/${ids.record} ${JSON.stringify({[field]:exact+'next'})}`]);
+  assert.equal(row[field],exact+'next');
+});
+for (const [table,field] of writable) test(`${table}.${field}: a lost reply is not sent again`,async()=>{
   const {remote,service,change,patches}=await setup(table,{[field]:exact});
   remote.before=(path,method)=>method==='PATCH'?{status:500,type:'text/plain',body:'no'}:undefined;
   assert.equal((await service.ask('provider.update',{...change,field})).error.data.outcome,'instance_unavailable');

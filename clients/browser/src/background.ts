@@ -1,5 +1,5 @@
 import type {Instance,SessionHelloParams,SessionHelloResult,FieldOpenParams,FieldOpenResult} from '../../../contracts/v1/types.js';
-import {fieldsOf,isOrigin,isRecordId,outcomeOf,Refusal,supports} from './contract.js';
+import {descriptor,fieldsOf,isOrigin,isRecordId,outcomeOf,Refusal,supports} from './contract.js';
 import {inspect} from './inspect.js';
 import type {Look} from './page.js';
 import {capture,identity,names,read,scope,update,updates} from './provider.js';
@@ -98,7 +98,9 @@ export function start() {
       return instance;
     }
     if (method === 'provider.update') {
-      if (!supports(p.table, p.field)) throw new Refusal('unsupported_field');
+      const field = descriptor(p.table,p.field);
+      if (!field) throw new Refusal('unsupported_field');
+      if (!field.writable) throw new Refusal('field_read_only');
       return update(p);
     }
     if (method === 'provider.capture') {
