@@ -2,55 +2,41 @@ title: NowSync: edit ServiceNow scripts in your own editor
 description: Open saved ServiceNow scripts in VS Code, Neovim, Emacs or a terminal, through the browser tab you are already signed in to.
 kind: home
 
-<section class="hero">
-<div class="wrap">
-<div class="intro">
+<section class="hero"><div class="wrap intro">
 <h1>Edit ServiceNow scripts in your own editor</h1>
 <div>
-<p>NowSync opens a saved script in VS Code, Neovim or Emacs and pushes it back when you say so. It works through the browser tab you're already signed in to, so there's no OAuth app to register and nothing to change on the instance.</p>
+<p>Open a script from the browser tab you're signed in to. Push it back after a review. You install a small program, a browser extension and an editor plugin. Nothing goes on the instance.</p>
 <a class="button" href="download.html">Download the beta</a><a class="button plain" href="docs/index.html">Read the docs</a>
-<p class="small">Windows, macOS and Linux. Chrome, Brave, Chromium and Edge.</p>
 </div>
-</div>
-</div>
-<div class="stage"><div class="wrap">
-<a class="shot middle" href="images/vscode.webp"><img src="images/vscode.webp" width="2480" height="1600" alt="VS Code with a push review: instance, record, user, scope, update set and revision. Below it, the diff shows one removed and two added lines"></a>
-<p class="caption">A push review in VS Code. All pictures here show the real programs with a simulated instance.</p>
-</div></div>
-</section>
-
-<section class="block"><div class="wrap">
-<div class="lead"><h2>From the form to a file</h2>
-<p>Open a saved record in ServiceNow and send its script to your editor. It becomes a normal file on your computer, so your keymaps, linters and search all work on it.</p></div>
-<div class="split picture">
-<a class="shot right" href="images/browser.webp"><img src="images/browser.webp" width="2400" height="1520" loading="lazy" alt="A browser with a Script Include. The NowSync popup shows the instance, user, scope and update set, with Send scripts to set to VS Code and a button Open in VS Code"></a>
-<ol class="steps">
-<li><div><strong>Connect the instance</strong>Click the NowSync icon. Access is granted for that one instance.</div></li>
-<li><div><strong>Open the script</strong>Pick your editor in the popup, or press Alt+Shift+O on the record.</div></li>
-<li><div><strong>Edit and save</strong>Saving writes the local file only. It never pushes.</div></li>
-<li><div><strong>Review and push</strong>Check the diff and the update set, then confirm.</div></li>
-</ol>
-</div>
-<p class="after">You can also pull every supported script of an application scope with one command. <a href="features.html">See all features</a></p>
 </div></section>
 
-<section class="block demo" id="try"><div class="wrap wide">
-<div class="pair">
-<div class="half">
-<div class="lead"><h2>Try it in Neovim</h2>
-<p>This is a small imitation of Neovim with the NowSync plugin. Edit the script, save it and push it to a pretend instance. Nothing leaves this page.</p></div>
-<div id="demo" hidden>
-<div class="keys"><button type="button" data-run="edit">Make an edit</button><button type="button" data-run="w">:w</button><button type="button" data-run="NowSyncLocal diff">:NowSyncLocal diff</button><button type="button" data-run="NowSyncLocal push">:NowSyncLocal push</button><button type="button" data-run="NowSyncLocal explorer">:NowSyncLocal explorer</button><button type="button" data-run="help">:help</button><button type="button" data-run="reset">Reset</button></div>
+<noscript><style>.tabs,#demo {display:none!important} .panel[hidden] {display:block!important; margin-top:48px}</style></noscript>
+<section class="stage" id="try" aria-label="Try NowSync"><div class="wrap">
+<div class="tabs" role="tablist" aria-label="Editor"><button type="button" role="tab" id="tab-neovim" aria-controls="neovim" aria-selected="true">Try Neovim</button><button type="button" role="tab" id="tab-emacs" aria-controls="emacs" aria-selected="false" tabindex="-1">See Emacs</button><button type="button" role="tab" id="tab-vscode" aria-controls="vscode" aria-selected="false" tabindex="-1">See VS Code</button></div>
+
+<div class="panel" id="neovim" role="tabpanel" aria-labelledby="tab-neovim">
+<div id="demo">
+<div class="guide"><button type="button" class="button" data-step>Make an edit</button><p role="status">Type in the editor, or let the button do each step.</p></div>
+<div class="spoil" role="group" aria-labelledby="spoil"><p id="spoil">Try to break it:</p><button type="button" data-spoil="colleague">A colleague edits the record</button><button type="button" data-spoil="defaultSet" aria-pressed="false">Use the Default update set</button><button type="button" data-spoil="production" aria-pressed="false">Make it production</button></div>
+<div class="board">
+<div><h2>On your computer</h2>
 <div class="term"><textarea aria-label="Neovim demo. Type Neovim commands here. In normal mode, Tab leaves the demo." autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" rows="1"></textarea><pre aria-hidden="true"></pre></div>
 <div class="keys touch"><button type="button" data-key="Escape">Esc</button><button type="button" data-key="Enter">Enter</button><button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="k">Up</button><button type="button" data-key="j">Down</button></div>
+</div>
+<div><h2>On the instance</h2>
+<div class="record">
+<dl><div><dt>Revision</dt><dd data-show="revision">7</dd></div><div><dt>Update set</dt><dd data-show="set">Greeting work</dd></div><div><dt>Captured</dt><dd data-show="captured">Nothing yet</dd></div></dl>
+<pre data-show="script" tabindex="0" role="region" aria-label="Script on the instance"></pre>
+</div>
+</div>
+</div>
 <p class="hidden" role="status"></p>
+<p class="caption">An imitation that runs in this page, with the plugin's own messages. Click the editor to type. <button type="button" class="text" data-run="help">Show the commands</button></p>
 </div>
 <noscript><img class="shot" src="images/neovim.webp" width="1962" height="1454" alt="Neovim showing the NowSync push review above a side-by-side diff of the instance text and the saved file"></noscript>
-<p class="after">The real plugin has no Lua dependencies and sets no key maps for you. <a href="docs/neovim.html">Set it up in Neovim</a> or <a href="docs/vscode.html">use VS Code</a>.</p>
 </div>
-<div class="half" id="emacs">
-<div class="lead"><h2>See it in Emacs</h2>
-<p>Follow one fix from the browser to a verified push. These are pictures of the real extension and Emacs client.</p></div>
+
+<div class="panel" id="emacs" role="tabpanel" hidden aria-labelledby="tab-emacs">
 <div class="slider" role="region" aria-roledescription="carousel" aria-label="NowSync in Emacs">
 <div class="keys" hidden><button type="button" data-to="0">1 Open</button><button type="button" data-to="1">2 Read</button><button type="button" data-to="2">3 Edit</button><button type="button" data-to="3">4 Review</button><button type="button" data-to="4">5 Verified</button></div>
 <ol class="slides" tabindex="0">
@@ -61,27 +47,31 @@ kind: home
 <li><figure><a class="shot " href="images/emacs-5-verified.webp"><img src="images/emacs-5-verified.webp" width="1400" height="1060" loading="lazy" alt="Emacs after the push. The message says verified, the instance has the text as revision 8, and the update set Approval fixes has captured it"></a><figcaption><strong>Verified.</strong> NowSync checks the record and the update set after the push.</figcaption></figure></li>
 </ol>
 </div>
-<p class="after">The client is one file without other packages, and it works with Doom Emacs and evil. <a href="docs/emacs.html">Read the Emacs guide</a>.</p>
+<p class="caption">The real extension and Emacs client, with a simulated instance. <a href="docs/emacs.html">Emacs guide</a></p>
+</div>
+
+<div class="panel" id="vscode" role="tabpanel" hidden aria-labelledby="tab-vscode">
+<a class="shot middle" href="images/vscode.webp"><img loading="lazy" src="images/vscode.webp" width="2480" height="1600" alt="VS Code with a push review: instance, record, user, scope, update set and revision. Below it, the diff shows one removed and two added lines"></a>
+<p class="caption">A push review in the real VS Code extension, with a simulated instance. <a href="docs/vscode.html">VS Code guide</a></p>
 </div>
 </div></section>
 <script type="module" src="terminal.js"></script>
 <script type="module" src="slider.js"></script>
 
-<section class="block dark"><div class="wrap split proof">
+<section class="block"><div class="wrap split picture">
+<a class="shot right" href="images/browser.webp"><img src="images/browser.webp" width="2400" height="1520" loading="lazy" alt="A browser with a Script Include. The NowSync popup shows the instance, user, scope and update set, with Send scripts to set to VS Code and a button Open in VS Code"></a>
 <div>
-<h2>Know what happened to your push</h2>
-<p>NowSync reads the record again just before it sends, and stops if the text, user, scope or update set has changed since your review.</p>
-<p>Afterwards it reads the record back and looks for the change in your update set. You see "verified" only when both are confirmed.</p>
-<p>Pushing is off until you turn it on for an instance. Instances that look like production stay read-only, and pushes to the Default update set are blocked.</p>
-<p><a href="docs/user-guide.html#push">How pushing works</a></p>
+<h2>It starts from the record you have open</h2>
+<p>Click the NowSync icon on a saved script and pick your editor, or press Alt+Shift+O. One command pulls every supported script of an application scope.</p>
+<p>Pushing is off until you turn it on for an instance. Your session stays in the browser.</p>
+<p><a href="features.html">All features and supported scripts</a></p>
 </div>
-<a class="shot " href="images/push.webp"><img src="images/push.webp" width="1492" height="1048" loading="lazy" alt="A terminal running nowsync push: the review, a diff, the confirmation, and the result verified, value matched, capture proven"></a>
 </div></section>
 
-<section class="block"><div class="wrap split beta">
-<h2>It's a beta</h2>
+<section class="block dark"><div class="wrap split beta">
+<h2>Before you rely on it</h2>
 <div>
-<p>The builds are unsigned, so Windows and macOS may warn you about them. Pushes to a live instance have been tested with Script Includes, from Brave on Linux. The other supported tables are covered by automated tests with a simulated instance.</p>
-<p>ServiceNow can't lock a record while a script is being saved this way. If someone else saves in the moment between the last check and your update, their change can be overwritten. NowSync keeps the text that it read before the push, so you can compare or restore it.</p>
-<a class="button" href="download.html">Download {{version}}</a>
+<p>NowSync is a beta. Live pushes have been tested with Script Includes, from Brave on Linux. The builds are unsigned, so Windows and macOS may warn you.</p>
+<p>ServiceNow can't lock a record during a push. A save by someone else in the moment after the last check can be overwritten. NowSync keeps only the text it read before the push, so that save can't be restored from it. <a href="docs/user-guide.html#push">How pushing works</a></p>
+<a class="button light" href="download.html">Download {{version}}</a>
 </div></div></section>

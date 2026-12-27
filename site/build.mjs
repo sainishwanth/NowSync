@@ -49,6 +49,7 @@ function layout({out, title, description, body, section, kind = ''}) {
 <meta name="description" content="${description}">
 <meta name="theme-color" content="#56e2bd">
 <link rel="icon" href="${up}images/icon.png">
+<link rel="preload" href="${up}fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${up}style.css">
 </head>
 <body class="${kind}">

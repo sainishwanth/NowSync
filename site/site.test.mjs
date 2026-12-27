@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync, readFileSync, readdirSync, statSync} from 'node:fs';
+import {gzipSync} from 'node:zlib';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -54,4 +55,12 @@ test('links to every release file, and never to the private repository', () => {
   for (const name of pages) assert.doesNotMatch(read(name), /href="https:\/\/github\.com\/sainishwanth/, name);
   // Cloudflare Pages refuses files above 25 MiB.
   for (const name of files) assert.ok(statSync(join(dist, name)).size < 25 * 1024 * 1024, name);
+});
+
+test('the homepage stays light: small code, and no picture before it is needed', () => {
+  const html = read('index.html');
+  const code = ['index.html', 'style.css', 'demo.js', 'terminal.js', 'slider.js'].reduce((sum, name) => sum + gzipSync(read(name)).length, 0);
+  assert.ok(code < 30_000, code + ' bytes compressed');
+  const outside = html.replace(/<noscript>.*?<\/noscript>/gs, '');
+  for (const [image] of outside.matchAll(/<img[^>]*\.webp[^>]*>/g)) assert.match(image, /loading="lazy"/);
 });

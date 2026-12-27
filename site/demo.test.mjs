@@ -134,3 +134,92 @@ test('every screen has the exact size at any width', () => {
 test('compare aligns changed, added and removed lines', () => {
   assert.deepEqual(compare(['a', 'b', 'c'], ['a', 'x', 'y', 'c']), [[0, 0], [1, 1], [null, 2], [2, 3]]);
 });
+
+const pushed = d => type(d, ':NowSyncLocal push\n\n2\n');
+test('a change on the instance blocks the push until it is resolved', () => {
+  const d = new Demo(100, 30), file = d.files[path];
+  type(d, 'x:w\n'); d.colleague();
+  assert.equal(file.now, 8);
+  type(d, ':NowSyncLocal push\n');
+  assert.match(text(d), /This push is blocked\. Nothing was sent\./);
+  assert.match(text(d), /the text on the instance has changed\. Run :NowSyncLocal conflict/);
+  type(d, '\n'); assert.equal(d.choice, null, 'a blocked review has nothing to approve');
+  type(d, ':q\n:NowSyncLocal conflict\n');
+  assert.match(text(d), /based on revision 7\. The instance has revision 8\./);
+  type(d, '\n2\n'); assert.match(d.message, /kept the local text, now based on revision 8/);
+  pushed(d); assert.match(d.message, /as revision 9/);
+});
+test('keeping the instance text saves the local text', () => {
+  const d = new Demo(100, 30), file = d.files[path];
+  type(d, 'x:w\n'); d.colleague(); type(d, ':NowSyncLocal conflict\n\n3\n');
+  assert.equal(d.buffer.lines.join('\n'), file.remote);
+  assert.equal(d.state(file), 'synced');
+  assert.equal(file.history.length, 1);
+});
+test('refresh reads a change unless the file has edits', () => {
+  let d = new Demo(100, 30); d.colleague(); type(d, ':NowSyncLocal refresh\n');
+  assert.match(d.message, /updated/); assert.match(text(d), /colleague/);
+  d = new Demo(100, 30); type(d, 'x:w\n'); d.colleague(); type(d, ':NowSyncLocal refresh\n');
+  assert.match(d.message, /Run :NowSyncLocal diff/); assert.doesNotMatch(text(d), /colleague/);
+});
+test('production and the Default update set block a push, also after the review', () => {
+  for (const [key, reason] of [['production', /production instance, which is read-only/], ['defaultSet', /current update set is Default/]]) {
+    let d = new Demo(100, 30); type(d, 'x:w\n'); d.instance[key] = true; type(d, ':NowSyncLocal push\n');
+    assert.match(text(d), reason); type(d, '\n'); assert.equal(d.choice, null);
+    d = new Demo(100, 30); type(d, 'x:w\n:NowSyncLocal push\n'); d.instance[key] = true; type(d, '\n2\n');
+    assert.match(d.message, /the update was not sent/);
+    assert.equal(d.files[path].now, 7);
+    type(d, ':NowSyncLocal queue\n'); assert.match(text(d), /the update was not sent/);
+  }
+  const d = new Demo(100, 30); type(d, 'x:w\n:NowSyncLocal push\n'); d.colleague(); type(d, '\n2\n');
+  assert.match(d.message, /conflict: the update was not sent/);
+  assert.match(d.files[path].remote, /colleague/);
+});
+test('the guide always offers a step that leads to a verified push', () => {
+  const steps = (d, stop = 12) => { const seen = []; while (stop--) { const {label} = d.guide(); seen.push(label); if (label === 'Start again') return seen; d.step(); } return seen; };
+  assert.deepEqual(steps(new Demo(100, 30)), ['Make an edit', 'Save the file', 'Review the push', 'Approve and push', 'Start again']);
+  for (const spoil of [d => d.colleague(), d => { d.instance.production = true; }, d => { d.instance.defaultSet = true; }]) for (let at = 0; at < 4; at++) {
+    const d = new Demo(100, 30); for (let i = 0; i < at; i++) d.step();
+    spoil(d); assert.equal(steps(d).at(-1), 'Start again', 'after step ' + at);
+    assert.match(d.files[path].remote, /getMessage/);
+  }
+  for (const keys of [':q!\n', 'ihello', 'vG', ':NowSyncLocal explorer\n', ':NowSyncLocal ex', '/x', 'x:w\n:NowSyncLocal push\n\n']) {
+    const d = new Demo(100, 30); type(d, keys); assert.equal(steps(d).at(-1), 'Start again', keys);
+  }
+});
+test('the command in the shell is blocked as well', () => {
+  const d = new Demo(100, 40); type(d, 'x:wq\n'); d.colleague();
+  type(d, 'nowsync push ' + path + '\n');
+  assert.match(text(d), /Job 1 conflict .* stale_base/); assert.equal(d.question, null); assert.equal(d.files[path].now, 8);
+});
+
+const other = 'acmedev/x_acme_app/sys_script/Set greeting.script.js';
+test('the shell checks again after the answer', () => {
+  for (const spoil of [d => d.colleague(), d => { d.instance.production = true; }]) {
+    const d = new Demo(100, 40); type(d, 'x:wq\nnowsync push ' + path + '\n'); spoil(d); const {now, remote} = d.files[path]; type(d, 'y\n');
+    assert.equal(d.files[path].now, now); assert.equal(d.files[path].remote, remote); assert.doesNotMatch(text(d), /Job 1 verified/);
+  }
+});
+test('help closes an open question, so nothing is pushed behind it', () => {
+  const d = new Demo(100, 30); type(d, 'x:w\n:NowSyncLocal push\n\n'); d.help(); type(d, '2\n');
+  assert.equal(d.files[path].now, 7);
+});
+test('the guide follows the file under review and never drops other edits', () => {
+  let d = new Demo(100, 30); d.open(other); type(d, 'x:w\n'); d.instance.production = true; type(d, ':NowSyncLocal push\n');
+  d.step(); assert.match(text(d), /Push Set greeting/); d.step(); assert.equal(d.files[other].now, 4);
+  d = new Demo(100, 30); for (let i = 0; i < 4; i++) d.step();
+  assert.equal(d.guide().label, 'Start again');
+  d.open(other); type(d, 'x'); assert.equal(d.guide().label, 'Save the file');
+  d.step(); assert.equal(d.modified(other), false); d.step(); d.step(); assert.equal(d.files[other].now, 4);
+  assert.equal(d.guide().label, 'Start again');
+});
+test('Default shows no captures, and an open review is waiting in the queue', () => {
+  const d = new Demo(100, 30); for (let i = 0; i < 4; i++) d.step();
+  assert.equal(d.entries.length, 1); d.instance.defaultSet = true; assert.equal(d.entries.length, 0);
+  type(d, ':NowSyncLocal report\n'); assert.match(text(d), /0 records/);
+  const e = new Demo(100, 30); type(e, 'x:w\n:NowSyncLocal push\n:NowSyncLocal queue\n');
+  assert.match(text(e), /Job 1: awaiting approval: the update was not sent yet/);
+});
+test('the edit of a colleague always changes the text', () => {
+  const d = new Demo(100, 30), file = d.files[path]; file.remote = 'x'; d.colleague(); assert.match(file.remote, /x\n.*colleague/);
+});
