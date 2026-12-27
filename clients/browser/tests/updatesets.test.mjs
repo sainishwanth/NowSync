@@ -28,7 +28,7 @@ test('currentPicker reads current scope and update set strictly',async()=>{
   const cur=await inPage(tab.id,origin,fetch=>currentPicker(fetch));
   assert.deepEqual(cur,{
     scopeId:ids.scope,scopeName:'Acme App',scope:'x_acme_app',
-    setId:ids.set,setName:'Greeting work [Acme App]'
+    setId:ids.set,setName:'Greeting work'
   });
 });
 
@@ -119,6 +119,7 @@ test('switchUpdateSet reports scopeChanged when application switched but update 
   const res=await switchUpdateSet(origin,{id:setGlobalWork,name:'Global <b>work</b>',scopeId:'global',scopeName:'Global'});
   assert.equal(res.ok,false);
   assert.equal(res.scopeChanged,true);
+  assert.deepEqual(chrome.storage.session.data,{},'a completed HTTP error and read-back must not block Go back');
   assert.equal(res.current.scopeId,'global');
   assert.equal(res.current.setId,setGlobalDef);
   assert.equal(res.previous.scopeId,ids.scope);
@@ -200,5 +201,159 @@ test('background refuses concurrent switch and re-registers instance after switc
   const regsAfter=service.sent('provider.register');
   assert.ok(regsAfter.length>regsBefore,'instance re-registered');
   assert.equal(regsAfter.at(-1).updateSet.id,setGlobalWork);
+  assert.equal(regsAfter.at(-1).scope.id,'global');
   assert.equal(chrome.badge,'','no new badge');
+});
+
+const picker='/api/now/ui/concoursepicker/';
+const target={id:setGlobalWork,name:'Global <b>work</b>',scopeId:'global',scopeName:'Global'};
+const json=result=>({status:200,type:'application/json',body:JSON.stringify({result})});
+const writes=instance=>instance.calls.filter(c=>/^(PUT|PATCH) /.test(c));
+
+test('picker creates one Default, remembers each scope, rejects inaccessible scopes and malformed set writes',()=>{
+  const instance=new Instance();
+  const enter=app_id=>instance.reply(picker+'application',undefined,'PUT',JSON.stringify({app_id}));
+  const current=()=>JSON.parse(instance.reply(picker+'current').body).result;
+  const choose=(sysId,name)=>instance.reply(picker+'updateset',undefined,'PUT',JSON.stringify({sysId,name}));
+  assert.deepEqual(JSON.parse(enter('global').body),{result:{app_id:'global'}});
+  const first=current();
+  assert.equal(first.currentUpdateSet.name,'Default [Global]');
+  assert.equal(instance.tables.sys_user_preference[0].value,first.currentUpdateSet.sysId);
+  assert.equal(instance.tables.sys_user_preference[1].value,ids.scope);
+  assert.notEqual(choose(ids.set,'Greeting work [Acme App]').status,200);
+  assert.notEqual(choose(first.currentUpdateSet.sysId,'Default').status,200);
+  const denied=enter(ids.other);
+  assert.equal(denied.status,403);
+  assert.deepEqual(JSON.parse(denied.body),{error:{message:'ApplicationProcessor',detail:'Access to application denied'},status:'failure'});
+  assert.deepEqual(current(),first);
+  enter(ids.scope);
+  assert.equal(current().currentUpdateSet.sysId,ids.set);
+  enter('global');
+  assert.deepEqual(current(),first);
+  assert.equal(instance.tables.sys_update_set.length,2);
+});
+
+test('an application acknowledgement and a matching scope read are both required before a set PUT',async()=>{
+  for (const reply of [{},{success:true},{app_id:ids.scope},{app_id:'global'}]) {
+    const {instance}=setup();
+    instance.before=(path,method)=>{
+      if (method==='PUT' && path===picker+'application') {
+        if (reply.app_id!=='global') instance.tables.sys_user_preference[0].value=setGlobalDef;
+        return json(reply);
+      }
+    };
+    const res=await switchUpdateSet(origin,target);
+    assert.equal(res.ok,false);
+    assert.equal(writes(instance).length,1);
+    assert.equal(instance.calls.at(-1),picker+'current');
+  }
+});
+
+test('entering a scope which already selects the target needs no set PUT',async()=>{
+  const {instance}=setup();
+  const res=await switchUpdateSet(origin,{...target,id:setGlobalDef,name:'Default'});
+  assert.equal(res.ok,true);
+  assert.equal(writes(instance).length,1);
+});
+
+test('a matching set in the wrong final scope is not success',async()=>{
+  const {instance}=setup();
+  let sent=false;
+  instance.before=(path,method)=>{
+    if (method==='PUT' && path===picker+'updateset') sent=true;
+    if (sent && path===picker+'current') return json({currentUpdateSet:{sysId:target.id,name:'Work [Acme App]'},
+      currentApplication:{sysId:ids.scope,name:'Acme App',scopeName:'x_acme_app'}});
+  };
+  const res=await switchUpdateSet(origin,target);
+  assert.equal(res.current.setId,target.id);
+  assert.equal(res.ok,false);
+});
+
+test('strip only the exact picker suffix before checking a 200-character set name',async()=>{
+  const {instance}=setup();
+  const name='Y'.repeat(192)+' [Notes]';
+  instance.tables.sys_update_set[3].name=name;
+  const res=await switchUpdateSet(origin,{...target,name});
+  assert.equal(res.current?.setName,name);
+  assert.equal(res.ok,true);
+  assert.ok(writes(instance).at(-1).includes(name+' [Global]'));
+});
+
+const ask=m=>new Promise(resolve=>chrome.runtime.onMessage.emit(m,{id:chrome.runtime.id},resolve));
+const change={do:'switch-set',origin,target};
+const push={origin,table:'sys_script_include',recordId:ids.record,field:'script',text:'after',revision:'7',userId:ids.user,scopeId:ids.scope,updateSetId:ids.set,operationId:'op1'};
+async function connected() {
+  const service=new Service(chrome);
+  start();
+  await ask({do:'connect',origin});
+  return service;
+}
+
+test('a switch excludes a push from preflight through verification; a new push can run later',async()=>{
+  const {instance}=setup();
+  const service=await connected();
+  const pending=[];
+  instance.before=path=>{
+    if (path===picker+'current') pending.push(service.ask('provider.update',push));
+  };
+  assert.equal((await ask(change)).ok,true);
+  assert.equal(pending.length,3);
+  for (const reply of await Promise.all(pending)) assert.equal(reply.error?.data.outcome,'provider_unavailable');
+  assert.equal(writes(instance).length,2);
+  assert.equal((await service.ask('provider.update',push)).error.data.outcome,'update_rejected');
+});
+
+test('a push excludes a switch until the PATCH returns',async()=>{
+  const {instance}=setup();
+  const service=await connected();
+  let attempt;
+  instance.before=(_,method)=>{ if (method==='PATCH') attempt=ask(change); };
+  assert.equal((await service.ask('provider.update',push)).result.revision,'8');
+  assert.equal((await attempt).problem,'push_in_progress');
+  assert.equal(writes(instance).length,1);
+  assert.equal((await ask(change)).ok,true);
+});
+
+test('a late application write holds new writes until a separate read-only refresh',async()=>{
+  const {instance,tab}=setup();
+  const service=await connected();
+  instance.before=(_,method)=>method==='PUT'?{timeout:true}:undefined;
+  assert.equal((await ask(change)).problem,'pending');
+  instance.before=()=>{};
+  assert.equal((await service.ask('provider.update',push)).error?.data.outcome,'provider_unavailable');
+  assert.equal((await ask(change)).ok,false);
+  instance.signedIn=false;
+  const state=()=>ask({do:'state',tabId:tab.id,url:tab.url});
+  assert.equal((await state()).recovery.problem,'unknown');
+  instance.signedIn=true;
+  instance.tables.sys_user_preference[0].value=setGlobalDef;
+  assert.equal((await state()).recovery.current.setId,setGlobalDef);
+  assert.equal(writes(instance).length,1);
+  assert.deepEqual(chrome.storage.session.data,{});
+});
+
+test('session markers precede both PUTs; a restarted worker only reads and never resumes',async()=>{
+  const {instance,tab}=setup();
+  await connected();
+  const markers=[];
+  instance.before=(_,method)=>{ if (method==='PUT') markers.push(structuredClone(chrome.storage.session.data)); };
+  await ask(change);
+  assert.deepEqual(chrome.storage.session.data,{});
+  for (const [index,phase] of ['application','updateset'].entries()) {
+    const marker=Object.values(markers[index])[0];
+    assert.deepEqual(marker,{origin,phase,target:target.id,time:marker?.time});
+    assert.equal(typeof marker.time,'number');
+    await chrome.storage.session.set(markers[index]);
+    chrome.reloadExtension();
+    const service=new Service(chrome);
+    start();
+    instance.calls=[];
+    assert.equal((await ask(change)).ok,false);
+    assert.equal((await service.ask('provider.update',push)).error.data.outcome,'provider_unavailable');
+    const state=await ask({do:'state',tabId:tab.id,url:tab.url});
+    assert.equal(state.recovery.current.setId,target.id);
+    assert.ok(instance.calls.includes(picker+'current'));
+    assert.deepEqual(writes(instance),[]);
+    assert.deepEqual(chrome.storage.session.data,{});
+  }
 });

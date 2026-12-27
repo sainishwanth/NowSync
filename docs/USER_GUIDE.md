@@ -79,7 +79,11 @@ After you connect an instance, two more tools are available in the browser:
   **Changed** checks the form again each time you choose it. It accepts the saved value or its display text. It ignores differences in line endings. It skips currency, prices, durations, journals and read-only text. It also skips a list if the saved choice is missing. An editor may not have put your latest text in the form yet. The panel cannot see that text.
 
   The panel hides password fields and columns whose names contain `password`, `passwd` or `secret`, or end in `_token`. An unreadable value gets its own note. **Copy query** skips `^`, control characters, line breaks, `javascript:` prefixes and special words such as `NULL`.
-- **Update set switcher.** The popup shows your current scope and update set, warns when the current set is a default set, and lists in-progress sets across readable scopes. Pin sets with a star or pick from the last 5 sets you switched to. Switching across scopes changes the application first and then the update set, then reads back what is current to verify. After a switch, the popup offers **Undo** (or **Go back** if only the scope changed) and **Reload active tab** (with a warning if the form has unsaved changes). ServiceNow lets only administrators use its picker by default.
+- **Update set switcher.** The popup shows your current scope and set. It warns about Default. Pin a set with a star or pick from the last 5 sets you switched to. Some readable sets belong to scopes you cannot enter. If the picker cannot list scopes, you can only switch within your current scope.
+
+  Wait for a push to finish before switching, and vice versa. ServiceNow remembers the last set you used in each scope. On your first visit it selects Default and may create one. NowSync checks the scope before selecting a set. It checks both choices afterwards. Use **Undo** after success or **Go back** if either choice changed unexpectedly. Open forms may keep the old scope. **Reload active tab** warns about unsaved edits.
+
+  If the result is unknown, sign in and refresh the popup. After an interruption NowSync checks what is current. It never resumes the switch.
 
 ## Requirements
 

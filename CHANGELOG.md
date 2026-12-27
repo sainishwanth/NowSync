@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Pushes and switches now exclude each other on the same instance. The switcher checks the scope between writes. It never resumes an interrupted switch. The session scope now comes from the current update set, even when the application preference is stale. The popup hides switches into unavailable scopes and handles long set names.
+
 - The fields panel checks the record and frame before and after reading. It hides password values and marks unreadable fields. **Changed** skips differences in display format and line endings. The panel closes when site access ends or the extension reloads.
 
 - Find a script searches all 16 supported tables. Catalog client scripts and headers or footers appear once, under their own type.

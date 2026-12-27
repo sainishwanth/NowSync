@@ -136,13 +136,14 @@ export async function signedIn(fetch:Fetch): Promise<User> {
 // Optional context that cannot be read is unknown. It never stops the work.
 const optional = <T>(work:Promise<T>) => work.catch(() => undefined);
 
-async function updateSet(fetch:Fetch, id:unknown): Promise<UpdateSet|undefined> {
+async function updateSet(fetch:Fetch, id:unknown): Promise<{set:UpdateSet; application:unknown}|undefined> {
   if (!isRecordId(id)) return;
-  const got = await record(fetch, 'sys_update_set', id, 'sys_id,name,state,is_default');
+  const got = await record(fetch, 'sys_update_set', id, 'sys_id,name,state,is_default,application');
   if (!('row' in got) || !isLabel(got.row.name) || !isLabel(got.row.state)) return;
   // Left out when it cannot be read. The service then holds the push.
   const isDefault = got.row.is_default === 'true' ? true : got.row.is_default === 'false' ? false : undefined;
-  return {id, name:got.row.name, state:got.row.state, ...(isDefault !== undefined && {isDefault})};
+  const set = {id, name:got.row.name, state:got.row.state, ...(isDefault !== undefined && {isDefault})};
+  return {set, application:got.row.application};
 }
 
 async function sessionScope(fetch:Fetch, id:unknown): Promise<Scope|undefined> {
@@ -179,9 +180,10 @@ export async function identity(origin:string): Promise<Instance> {
     // Without a saved choice the session works in global. An empty list proves nothing: access rules may have hidden the rows.
     const chosen = preferences?.some(p => p.name === 'sys_update_set') && preferences.every(p => p.name === 'sys_update_set')
       ? 'global' : preference('apps.current_app');
-    const [set,scope] = await Promise.all([
-      optional(updateSet(fetch, preference('sys_update_set'))), optional(sessionScope(fetch, chosen))]);
-    return {origin, user, ...(scope && {scope}), ...(set && {updateSet:set}), production:isProduction(origin, properties)};
+    // apps.current_app can still name the old scope after the picker has switched.
+    const current = await optional(updateSet(fetch, preference('sys_update_set')));
+    const scope = await optional(sessionScope(fetch, current ? current.application : chosen));
+    return {origin, user, ...(scope && {scope}), ...(current && {updateSet:current.set}), production:isProduction(origin, properties)};
   });
 }
 
@@ -304,7 +306,7 @@ export async function update(p:ProviderUpdateParams): Promise<ProviderUpdateResu
   const begun = {sent:false};
   return inTab(p.origin, readTime, async fetch => {
     const user = await signedIn(fetch);
-    const set = await updateSet(fetch, p.updateSetId);
+    const set = (await updateSet(fetch, p.updateSetId))?.set;
     // The same rule as in the service, applied again right before the request.
     if (!set || set.isDefault !== false || set.name.trim().toLowerCase() === 'default') throw new Refusal('update_rejected');
     const got = await record(fetch, p.table, p.recordId, 'sys_id,sys_mod_count,sys_scope');

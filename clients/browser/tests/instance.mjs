@@ -21,6 +21,8 @@ export class Instance {
   shown={}; // "table.field" to its display value, where that differs
   links={}; // "table.field" to its reference link URL, when sysparm_exclude_reference_link=false
   calls=[];
+  unavailableScopes=new Set();
+  lastSet=new Map();
   before=()=>{}; // called with each request; a returned reply replaces the normal one
   get record() { return this.tables.sys_script_include[0]; }
   #pref(name,value) {
@@ -42,12 +44,17 @@ export class Instance {
     if (url.pathname.startsWith('/api/now/ui/concoursepicker/')) {
       if (this.denied.has('concoursepicker')) return failure(403,'Insufficient rights');
       const action=url.pathname.slice('/api/now/ui/concoursepicker/'.length);
+      const scopes=[{sys_id:'global',name:'Global',scope:'global'},...this.tables.sys_scope];
+      const offered=scopes.filter(s=>!this.unavailableScopes.has(s.sys_id));
+      const sets=this.tables.sys_update_set;
+      const setRow=sets.find(s=>s.sys_id===this.#pref('sys_update_set'));
+      const scopeId=setRow?.application ?? 'global';
+      const scopeRow=scopes.find(s=>s.sys_id===scopeId);
+      if (method==='GET' && action==='application') {
+        const list=offered.map(s=>({sysId:s.sys_id,name:s.name,scopeName:s.scope,className:'sys_app',protectionPolicyReadOnly:false}));
+        return json(200,{result:{current:scopeId,list}});
+      }
       if (method==='GET' && action==='current') {
-        const scopeId=this.#pref('apps.current_app') ?? 'global';
-        const scopeRow=scopeId==='global' ? {sys_id:'global',name:'Global',scope:'global'}
-          : (this.tables.sys_scope ?? []).find(s=>s.sys_id===scopeId);
-        const setId=this.#pref('sys_update_set');
-        const setRow=(this.tables.sys_update_set ?? []).find(s=>s.sys_id===setId);
         if (!scopeRow || !setRow) return failure(404,'No Record found');
         return json(200,{result:{
           currentUpdateSet:{name:`${setRow.name} [${scopeRow.name}]`,sysId:setRow.sys_id},
@@ -56,17 +63,25 @@ export class Instance {
       }
       if (method==='PUT' && action==='application') {
         const {app_id}=JSON.parse(body);
-        if (app_id!=='global' && !(this.tables.sys_scope ?? []).some(s=>s.sys_id===app_id)) return failure(404,'No Record found');
-        this.#pref('apps.current_app',app_id);
-        // Entering a scope selects a default/last-used set of that scope.
-        const fallback=(this.tables.sys_update_set ?? []).find(s=>s.application===app_id && s.is_default==='true')
-          ?? (this.tables.sys_update_set ?? []).find(s=>s.application===app_id);
-        if (fallback) this.#pref('sys_update_set',fallback.sys_id);
-        return json(200,{result:{success:true}});
+        const app=offered.find(s=>s.sys_id===app_id);
+        if (!app) return json(403,{error:{message:'ApplicationProcessor',detail:'Access to application denied'},status:'failure'});
+        if (setRow) this.lastSet.set(scopeId,setRow.sys_id);
+        const open=sets.filter(s=>s.application===app_id && s.state==='in progress');
+        let next=open.find(s=>s.sys_id===this.lastSet.get(app_id)) ?? open.find(s=>s.is_default==='true');
+        if (!next) {
+          next={sys_id:crypto.randomUUID().replaceAll('-',''),name:'Default',is_default:'true',state:'in progress',
+            application:app_id,'application.name':app.name,'application.scope':app.scope};
+          sets.push(next);
+        }
+        // apps.current_app lags behind the picker.
+        this.#pref('sys_update_set',next.sys_id);
+        return json(200,{result:{app_id}});
       }
       if (method==='PUT' && action==='updateset') {
-        const {sysId}=JSON.parse(body);
-        if (!(this.tables.sys_update_set ?? []).some(s=>s.sys_id===sysId)) return failure(404,'No Record found');
+        const {sysId,name}=JSON.parse(body);
+        const next=sets.find(s=>s.sys_id===sysId);
+        if (!next) return failure(404,'No Record found');
+        if (next.application!==scopeId || next.state!=='in progress' || name!==`${next.name} [${scopeRow.name}]`) return failure(400,'Invalid update set');
         this.#pref('sys_update_set',sysId);
         return json(200,{result:{success:true}});
       }
