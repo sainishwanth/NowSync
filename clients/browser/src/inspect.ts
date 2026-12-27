@@ -37,7 +37,7 @@ export async function formDocument(tabId:number, origin:string) {
   if (!page.record && !page.newRecord) return;
   try {
     const frames = await within(1500,chrome.scripting.executeScript({target:{tabId,allFrames:true},
-      world:'ISOLATED',func:classicForm,args:[origin]}),()=>[]);
+      injectImmediately:true,world:'ISOLATED',func:classicForm,args:[origin]}),()=>[]);
     const forms = frames.filter(f=>f.result);
     if (forms.length !== 1) return;
     const {frameId,documentId,result:form} = forms[0];

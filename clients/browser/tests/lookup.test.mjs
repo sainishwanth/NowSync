@@ -191,6 +191,13 @@ test('values: a hidden field is missing, also the sys_id',async()=>{
   instance.hidden.add('incident.sys_id').add('incident.priority');
   assert.deepEqual((await load()).map(f=>f.name),['__note','description','short_description']);
 });
+test('values without form types still strip secrets and isolate unreadable fields',async()=>{
+  const {instance,load}=record();
+  for (const secret of ['not a pair',{value:null,display_value:'x'},{value:'private',display_value:'shown'}]) {
+    instance.before=path=>path.includes('/incident/')?reply({result:{secret,odd:null,good:{value:'ok'}}}):undefined;
+    assert.deepEqual(await load(),[{name:'good',value:'ok'},{name:'odd',unavailable:true},{name:'secret',hidden:true}]);
+  }
+});
 test('values: denied, missing, changed user and too large show nothing',async()=>{
   for (const [outcome,change] of [
     ['field_unavailable',i=>{ i.denied.add('incident'); }],
@@ -199,8 +206,8 @@ test('values: denied, missing, changed user and too large show nothing',async()=
     ['not_signed_in',i=>{ i.signedIn=false; }],
     ['too_large',()=>reply({result:{x:{value:'x'.repeat(8<<20),display_value:''}}})],
     ['invalid_reply',()=>reply({result:{sys_id:{value:ids.other,display_value:ids.other},secret:{value:'s',display_value:'s'}}})],
-    ['invalid_reply',()=>reply({result:{secret:'not a pair'}})],
-    ['invalid_reply',()=>reply({result:{secret:{value:null,display_value:'x'}}})],
+    ['invalid_reply',()=>reply({result:{sys_id:'not a pair'}})],
+    ['invalid_reply',()=>reply({result:{sys_id:{value:null,display_value:'x'}}})],
     ['invalid_reply',()=>reply({result:[]})]]) {
     const {instance,load}=record();
     instance.before=path=>path.includes('/incident/')?change(instance):undefined;

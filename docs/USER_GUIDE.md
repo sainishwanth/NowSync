@@ -78,7 +78,7 @@ After you connect an instance, two more tools are available in the browser:
 
   **Changed** checks the form again each time you choose it. It accepts the saved value or its display text. It ignores differences in line endings. It skips currency, prices, durations, journals and read-only text. It also skips a list if the saved choice is missing. An editor may not have put your latest text in the form yet. The panel cannot see that text.
 
-  The panel hides password fields and columns whose names contain `password`, `passwd` or `secret`, or end in `_token`. An unreadable value gets its own note. **Copy query** skips `^`, control characters, line breaks, `javascript:` prefixes and special words such as `NULL`.
+  The panel hides password fields and columns whose names contain `password`, `passwd` or `secret`, or end in `_token`. A password field that is not on the form is hidden only if its name matches. The popup list uses only the name rule. An unreadable value gets its own note. **Copy query** skips `^`, control characters, line breaks, `javascript:` prefixes and special words such as `NULL`.
 - **Update set switcher.** The popup shows your current scope and update set, warns when the current set is a default set, and lists in-progress sets across readable scopes. Pin sets with a star or pick from the last 5 sets you switched to. Switching across scopes changes the application first and then the update set, then reads back what is current to verify. After a switch, the popup offers **Undo** (or **Go back** if only the scope changed) and **Reload active tab** (with a warning if the form has unsaved changes). ServiceNow lets only administrators use its picker by default.
 
 ## Requirements

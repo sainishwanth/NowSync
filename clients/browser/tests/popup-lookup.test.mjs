@@ -162,6 +162,33 @@ test('values are requested only by the click',async()=>{
   assert.match(rowOf('priority').textContent,/2.*Shown as.*High/);
   assert.doesNotMatch(rowOf('sys_id').textContent,/Shown as/);
 });
+test('hidden fields offer only Copy name and cannot be found by stored or display text',async t=>{
+  const result={sys_id:{value:ids.record},user_password:{value:'private',display_value:'masked'},session_token:{value:'token123'}};
+  instance.before=path=>path.includes('/incident/')?{status:200,type:'application/json',body:JSON.stringify({result})}:undefined;
+  t.after(()=>{instance.before=()=>{}});
+  await load();
+  for(const name of ['user_password','session_token']) {
+    assert.match(rowOf(name).textContent,/hidden/);
+    assert.deepEqual(rowOf(name).all('button').map(b=>b.textContent),['Copy name']);
+  }
+  assert.doesNotMatch(elements.rows.textContent,/private|masked|token123|Shown as/);
+  for(const text of ['private','masked','token123']) {
+    elements.filter.value=text;elements.filter.oninput();
+    assert.ok(rows().every(r=>r.hidden));
+  }
+});
+test('null and odd popup fields are individually unavailable beside readable values',async t=>{
+  const result={sys_id:{value:ids.record},blank:null,odd:{value:[],display_value:'discard'},good:{value:'readable'}};
+  instance.before=path=>path.includes('/incident/')?{status:200,type:'application/json',body:JSON.stringify({result})}:undefined;
+  t.after(()=>{instance.before=()=>{}});
+  await load();
+  assert.equal(rows().length,4);
+  assert.match(rowOf('good').textContent,/readable/);
+  for(const name of ['odd','blank']) {
+    assert.match(rowOf(name).textContent,/unavailable/);
+    assert.doesNotMatch(rowOf(name).textContent,/discard|Copy value/);
+  }
+});
 test('an empty value differs from one that holds that text',async()=>{
   await load();
   const mark=name=>rowOf(name).all('i').map(i=>i.textContent);

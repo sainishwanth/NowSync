@@ -48,7 +48,7 @@ export function start(offers = {needed,optional}) {
     const all = await chrome.tabs.query({url:origin+'/*'}).catch(()=>[]);
     for (const tab of all) {
       if (tab.id != null && !tab.discarded && tab.url && new URL(tab.url).origin === origin) {
-        await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['form-fields.js'],world:'ISOLATED'}).catch(()=>{});
+        void chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['form-fields.js'],world:'ISOLATED'}).catch(()=>{});
       }
     }
   }
@@ -205,7 +205,7 @@ export function start(offers = {needed,optional}) {
     if (!isOrigin(origin) || origin !== tabOrigin || !origins.has(origin)) return {problem:'not_connected'};
     const current = async () => {
       const form = await formDocument(tabId,origin);
-      if (form && form.frameId === sender.frameId && form.documentId === sender.documentId && form.url === sender.url) return form;
+      if (form && form.frameId === sender.frameId && form.documentId === sender.documentId) return form;
     };
     const form = await current();
     if (!form) return {problem:'no_record'};
@@ -289,7 +289,7 @@ export function start(offers = {needed,optional}) {
       origins.add(origin);
       await chrome.storage.local.set({origins:[...origins]});
       await syncContentScripts();
-      await injectOpenTabs(origin);
+      void injectOpenTabs(origin);
       await register(await identity(origin));
     }
     return {};
@@ -316,10 +316,10 @@ export function start(offers = {needed,optional}) {
     }
     await syncContentScripts();
     if (origins.size) {
-      for (const origin of origins) await injectOpenTabs(origin);
+      for (const origin of origins) void injectOpenTabs(origin);
       await chrome.alarms.create('reconnect',{periodInMinutes:1});
       await restore();
-    }
+    } else await chrome.alarms.clear('reconnect');
   });
   chrome.alarms.onAlarm.addListener(a=>{ if (a.name === 'reconnect') void ready.then(restore); });
   chrome.runtime.onInstalled.addListener(()=>{ void ready; });

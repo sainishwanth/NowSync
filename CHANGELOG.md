@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The fields panel checks the record and frame before and after reading. It hides password values and marks unreadable fields. **Changed** skips differences in display format and line endings. The panel closes when site access ends or the extension reloads.
+- The fields panel checks the record and frame before and after reading. It hides password values and marks unreadable fields. A password field that is not on the form is hidden only if its name contains `password`, `passwd` or `secret`, or ends in `_token`. The popup list uses only this name rule. **Changed** skips differences in display format and line endings. The panel closes when site access ends or the extension reloads.
 
 - Find a script searches all 16 supported tables. Catalog client scripts and headers or footers appear once, under their own type.
 - Classic forms on a connected instance now show technical column names beside labels and a right-hand fields panel on double-click, Alt+Shift+F, or **Show fields** in the popup. It shows stored values, display values, unsaved form changes, same-origin reference links, and safe encoded query copies inside closed shadow roots, without reading `sys_dictionary`. A switch in the popup turns double-click off.
