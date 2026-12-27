@@ -29,18 +29,45 @@ pre code {font-size:14px}
 .home .brand img {box-shadow:0 0 0 1.5px var(--ink); border-radius:7px}
 body:not(.home) .top {border-bottom:1px solid var(--line)}
 
-.hero {padding-top:clamp(36px,6vw,76px)}
-.hero h1 {max-width:12.5ch}
-.intro {display:grid; grid-template-columns:1.25fr 1fr; gap:28px 56px; align-items:end}
-.intro p {font-size:1.16rem; line-height:1.5}
-.intro .small {font-size:.95rem; margin:14px 0 0}
 .button {display:inline-block; padding:12px 20px; border-radius:8px; background:var(--ink); color:white; font-weight:650; text-decoration:none; margin:0 10px 8px 0}
 .button:hover {background:#1f3650}
 .button.plain {background:none; color:var(--ink); box-shadow:inset 0 0 0 2px var(--ink)}
 .button.plain:hover {background:var(--ink); color:white}
-.stage {margin-top:clamp(36px,5vw,60px); background:linear-gradient(var(--mint) 62%,var(--paper) 62%)}
-.stage .shot {box-shadow:0 24px 60px #0c152147}
+.hero {padding-block:clamp(20px,3vw,40px) clamp(28px,3.4vw,44px)}
+.intro {display:grid; grid-template-columns:1.35fr 1fr; gap:20px 56px; align-items:end}
+.intro h1 {font-size:clamp(2.2rem,4.1vw,3.3rem)}
+.intro p {font-size:1.12rem; line-height:1.5}
+
+.stage {background:linear-gradient(var(--mint) 300px,var(--paper) 300px)}
+.stage h2 {font-size:1rem; letter-spacing:0; margin-bottom:8px}
+.tabs {display:flex; flex-wrap:wrap; gap:4px 26px; margin-bottom:14px}
+.tabs[hidden] {display:none}
+.tabs button {font:600 1rem/44px "Schibsted Grotesk",sans-serif; padding:0; border:0; border-bottom:3px solid transparent; background:none; color:inherit; cursor:pointer}
+.tabs button:hover {border-color:#0c152155}
+.tabs button[aria-selected=true] {border-color:var(--ink)}
+.panel:not([hidden]) + .panel:not([hidden]) {margin-top:48px}
+.guide {display:flex; align-items:center; gap:18px; margin-bottom:18px}
+.guide .button {border:0; font:650 1.05rem/1.4 "Schibsted Grotesk",sans-serif; margin:0; min-width:220px; cursor:pointer; flex:none}
+.guide p {margin:0; font-weight:550}
+.board {display:grid; grid-template-columns:minmax(0,1.75fr) minmax(0,1fr); gap:24px; align-items:start}
+.record {background:white; border-radius:10px; box-shadow:0 0 0 1px var(--line); overflow:hidden}
+.record dl {margin:0; padding:6px 16px; font-size:.95rem}
+.record dl div {display:flex; justify-content:space-between; gap:16px; padding:7px 0; border-bottom:1px solid var(--line)}
+.record dt {color:var(--muted)}
+.record dd {margin:0; font-weight:650; text-align:right}
+.record pre {background:none; color:var(--ink); border-radius:0; margin:0; padding:6px 0 14px; font-size:12px; line-height:1.6}
+.record pre span {display:block; padding:0 16px; width:max-content; min-width:100%}
+.fresh {background:#c6f5e6; animation:arrive 1.6s ease-out}
+@keyframes arrive {from {background:var(--mint)}}
+.spoil {margin-top:18px}
+.spoil p {font-weight:700; margin:0 0 8px}
+.spoil button {display:block; width:100%; text-align:left; font:550 .95rem/1.3 "Schibsted Grotesk",sans-serif; padding:12px 14px; margin-bottom:6px; border:1.5px solid var(--ink); border-radius:8px; background:var(--paper); color:var(--ink); cursor:pointer}
+.spoil button:hover {background:var(--panel)}
+.spoil button[aria-pressed=true] {background:var(--ink); color:white}
+.text {font:inherit; border:0; padding:0; background:none; color:var(--link); text-decoration:underline; text-underline-offset:3px; cursor:pointer}
 .caption {font-size:.9rem; color:var(--muted); margin:14px 0 0}
+.button.light {background:var(--mint); color:var(--ink)!important; margin-top:8px}
+.button.light:hover {background:white}
 
 .block {padding-block:clamp(60px,8vw,108px)}
 .block:not(.dark) + .block:not(.dark) {padding-top:0}
@@ -48,23 +75,13 @@ body:not(.home) .top {border-bottom:1px solid var(--line)}
 .split h2,.lead h2 {margin-bottom:18px}
 .shot {display:block; overflow:hidden; border-radius:10px; box-shadow:0 0 0 1px var(--line)}
 .shot img {width:100%}
-.split.picture {grid-template-columns:minmax(0,8fr) minmax(0,4fr); gap:32px 48px; margin-top:36px}
-.split.proof {grid-template-columns:minmax(0,4fr) minmax(0,7fr)}
+.split.picture {grid-template-columns:minmax(0,7fr) minmax(0,4fr); gap:32px 48px}
 .split.beta {align-items:start}
 .picture .shot {box-shadow:0 0 0 1px var(--line),0 18px 44px #0c152122}
 figure {margin:0}
 figcaption {font-size:.9rem; color:var(--muted); margin-top:10px}
-.steps {padding:0; margin:0; list-style:none; counter-reset:step; border-top:2px solid var(--ink)}
-.steps li {counter-increment:step; display:grid; grid-template-columns:44px 1fr; padding:16px 0; border-bottom:1px solid var(--line)}
-.steps li::before {content:counter(step); font-weight:800}
-.steps strong {display:block}
 .dark {background:var(--ink); color:#dce7f1}
 .dark a {color:var(--mint)}
-.dark .steps {border-color:var(--mint)}
-.dark .steps li {border-color:#27374a}
-.dark .steps li::before,.dark h2 {color:var(--mint)}
-.dark .shot {box-shadow:0 0 0 1px #27374a}
-.dark figcaption {color:#a8bbce}
 .lead {max-width:680px}
 
 .keys {display:flex; flex-wrap:wrap; gap:8px; margin:24px 0 12px}
@@ -90,10 +107,6 @@ figcaption {font-size:.9rem; color:var(--muted); margin-top:10px}
 .term .cursor {box-shadow:inset 0 0 0 1px #e0e2ea}
 .term:focus-within .cursor {background:#e0e2ea; color:#14161b}
 .term:focus-within .insert .cursor {background:none; color:inherit; box-shadow:inset 2px 0 #56e2bd}
-.after {margin-top:18px}
-.wide {width:min(1640px,100% - 40px)}
-.pair {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:64px 48px}
-.pair .lead {min-height:140px}
 .slides {display:flex; overflow-x:auto; scroll-snap-type:x mandatory; list-style:none; margin:0; padding:0; border-radius:10px; scrollbar-width:none}
 .slides::-webkit-scrollbar {display:none}
 .slides li {flex:0 0 100%; scroll-snap-align:start; scroll-snap-stop:always}
@@ -141,13 +154,10 @@ footer .wrap {display:flex; flex-wrap:wrap; justify-content:space-between; gap:8
 footer p {margin:0}
 footer nav a {display:inline-block; margin-right:20px; padding:4px 0; color:inherit}
 
-@media (max-width:1150px) {
-  .pair {grid-template-columns:minmax(0,1fr)}
-  .pair .lead {min-height:0}
-}
 @media (max-width:860px) {
-  .intro,.split,.split.picture,.split.proof,.features section,.docs {grid-template-columns:minmax(0,1fr)}
+  .intro,.split,.split.picture,.features section,.docs {grid-template-columns:minmax(0,1fr)}
   .docs {gap:24px; padding-top:20px}
+  .board {grid-template-columns:minmax(0,1fr)}
   .side {position:static; max-height:none; border-bottom:1px solid var(--line); padding-bottom:12px}
   .side > ul {display:flex; flex-wrap:wrap; gap:0 18px}
   .side ul ul {display:none}
@@ -156,6 +166,10 @@ footer nav a {display:inline-block; margin-right:20px; padding:4px 0; color:inhe
 }
 @media (pointer:coarse) {.keys.touch {display:flex}}
 @media (max-width:560px) {
+  .tabs {gap:4px 20px}
+  .guide {flex-direction:column; align-items:stretch; gap:10px}
+  .guide p {min-height:3.2em}
+  .stage {background:linear-gradient(var(--mint) 420px,var(--paper) 420px)}
   /* A whole window is too small to read here. Show the part that matters at full height; a tap opens all of it. */
   .shot img {height:auto; aspect-ratio:5/6; object-fit:cover; object-position:left}
   .shot.right img {object-position:78%}
@@ -167,3 +181,4 @@ footer nav a {display:inline-block; margin-right:20px; padding:4px 0; color:inhe
   .term pre {font-size:12px}
   .top nav {gap:0 18px}
 }
+@media (prefers-reduced-motion:reduce) {.fresh {animation:none}}

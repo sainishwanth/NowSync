@@ -1,7 +1,7 @@
-// Shows demo.js in the page and gives it the keys.
-import {Demo} from './demo.js';
+// Shows demo.js in the page and gives it the keys: the editor, the instance beside it, and the button for the next step.
+import {Demo, compare} from './demo.js';
 
-const box = document.querySelector('#demo'), output = box.querySelector('pre'), input = box.querySelector('textarea'), status = box.querySelector('[role=status]');
+const box = document.querySelector('#demo'), output = box.querySelector('.term pre'), input = box.querySelector('textarea'), status = box.querySelector('[role=status]');
 const demo = new Demo();
 
 function measure() {
@@ -9,7 +9,7 @@ function measure() {
   probe.textContent = 'x'.repeat(100);
   output.replaceChildren(probe);
   const width = probe.getBoundingClientRect().width / 100;
-  demo.size(Math.max(30, Math.min(110, Math.floor(output.clientWidth / width))), 26);
+  demo.size(Math.max(30, Math.min(110, Math.floor(output.clientWidth / width))), innerWidth < 600 ? 20 : 24);
 }
 function draw() {
   const {rows, cursor} = demo.screen();
@@ -28,9 +28,34 @@ function draw() {
     });
     return [...parts, '\n'];
   }));
+  for (const button of box.querySelectorAll('[data-spoil]')) {
+    const {spoil} = button.dataset;
+    if (spoil !== 'colleague') button.setAttribute('aria-pressed', demo.instance[spoil]);
+  }
   output.classList.toggle('insert', !['normal', 'visual'].includes(demo.mode) || !demo.view);
-  const said = demo.choice ? `${demo.choice.prompt} ${demo.choice.items.map((item, n) => `${n + 1}: ${item}`).join(', ')}` : demo.message;
-  if (status.textContent !== said) status.textContent = said;
+  const {label, say} = demo.guide();
+  next.textContent = label;
+  if (status.textContent !== say) status.textContent = say;
+  instance();
+}
+const next = box.querySelector('[data-step]'), show = name => box.querySelector(`[data-show=${name}]`);
+let shown = '';
+function instance() {
+  const file = Object.values(demo.files).find(file => file.name === 'GreetingService');
+  const set = (name, text) => { if (show(name).textContent !== text) show(name).textContent = text; };
+  set('revision', String(file.now));
+  set('set', demo.set.replace(/ \(.*/, '') + (demo.instance.production ? ' (production)' : ''));
+  set('captured', demo.captured.map(file => file.name).join(', ') || 'Nothing yet');
+  if (file.remote === shown) return;
+  const before = shown.split('\n'), lines = file.remote.split('\n');
+  const same = new Set(compare(before, lines).filter(([i, j]) => i !== null && j !== null && before[i] === lines[j]).map(([, j]) => j));
+  show('script').replaceChildren(...lines.map((line, n) => {
+    const row = document.createElement('span');
+    row.textContent = line + '\n';
+    if (shown && !same.has(n)) row.className = 'fresh';
+    return row;
+  }));
+  shown = file.remote;
 }
 function press(...keys) { for (const key of keys) demo.key(key); draw(); }
 
@@ -59,32 +84,38 @@ input.addEventListener('compositionend', () => { press(...input.value); input.va
 output.addEventListener('click', () => { if (!String(getSelection())) input.focus({preventScroll: true}); });
 
 for (const button of box.querySelectorAll('button')) button.addEventListener('click', () => {
-  const {run, key} = button.dataset;
+  const {key, spoil} = button.dataset, type = key || button.dataset.run;
   if (key) press(key);
-  else if (run === 'reset') { demo.reset(); draw(); }
-  else {
-    if (!demo.view) demo.open('acmedev/x_acme_app/sys_script_include/GreetingService.script.js');
-    demo.choice = null;
-    demo.mode = 'normal';
-    demo.settle();
-    if (demo.views.length > 1) demo.close();
-    if (run === 'edit') {
-      const old = "return 'Hello ' + user.getDisplayName();", next = "return gs.getMessage('Hello {0}', [user.getDisplayName()]);";
-      const row = demo.buffer.lines.findIndex(line => line.includes(old));
-      if (row < 0) demo.say('This edit is already in the file. Reset starts again');
-      else {
-        demo.remember();
-        Object.assign(demo.buffer, {row, col: 4});
-        demo.buffer.lines[row] = demo.buffer.lines[row].replace(old, next);
-        demo.say('Changed line ' + (row + 1) + '. Save it with :w');
-      }
-    } else demo.command(run);
-    draw();
-  }
-  if (!matchMedia('(pointer: coarse)').matches) input.focus({preventScroll: true});
+  else if (spoil === 'colleague') demo.colleague();
+  else if (spoil) demo.instance[spoil] = !demo.instance[spoil];
+  else if (type) { if (!demo.view) demo.edit(demo.path); demo.mode = 'normal'; demo.command(type); }
+  else demo.step();
+  draw();
+  if (type && !matchMedia('(pointer: coarse)').matches) input.focus({preventScroll: true});
 });
 
-box.hidden = false;
-const resize = () => { measure(); draw(); };
+// The editors. Pictures in a closed tab are not loaded.
+const list = document.querySelector('[role=tablist]'), tabs = [...list.children];
+function choose(tab, focus) {
+  for (const each of tabs) {
+    const on = each === tab;
+    each.setAttribute('aria-selected', on);
+    each.tabIndex = on ? 0 : -1;
+    document.getElementById(each.getAttribute('aria-controls')).hidden = !on;
+  }
+  if (focus) tab.focus();
+  if (tab === tabs[0]) resize();
+}
+list.addEventListener('click', event => { if (event.target.role === 'tab') choose(event.target); });
+list.addEventListener('keydown', event => {
+  const by = {ArrowRight: 1, ArrowLeft: -1}[event.key];
+  if (!by) return;
+  event.preventDefault();
+  choose(tabs[(tabs.indexOf(document.activeElement) + by + tabs.length) % tabs.length], true);
+});
+
+box.hidden = list.hidden = false;
+choose(tabs.find(tab => '#' + tab.getAttribute('aria-controls') === location.hash) ?? tabs[0]);
+function resize() { if (output.clientWidth) { measure(); draw(); } }
 addEventListener('resize', resize);
 document.fonts.ready.then(resize);
