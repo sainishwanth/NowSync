@@ -53,6 +53,7 @@ The toolbar can still preview a Script Include when the service is not running. 
 - Chrome, Brave, Chromium or Edge, version 106 or newer. Incognito windows are not used.
 - A signed-in tab on `https://<name>.service-now.com`.
 - For Neovim: Neovim 0.10 or newer.
+- For Emacs: Emacs 28.1 or newer.
 - For VS Code: VS Code 1.150 or newer. The extension does not run in an untrusted workspace.
 - To build from the source repository: the Go version in its `go.mod` (Go 1.27) and Node.js. The release steps use Node 26.
 
@@ -64,6 +65,7 @@ A release has these files. You need the zip for your computer, and the package o
 |---|---|
 | `nowsync-0.2.0-<system>.zip` | The program, the browser extension, this guide and the licences of third-party code |
 | `nowsync-0.2.0-neovim.zip` | The Neovim plugin |
+| `nowsync-0.2.0-emacs.zip` | The Emacs client. The first 0.2.0 files did not have it |
 | `nowsync-0.2.0-vscode.vsix` | The VS Code extension |
 | `nowsync-0.2.0-aur.zip` | The files that build a package for Arch Linux |
 | `nowsync-0.2.0-extension.zip` | Only the browser extension |
@@ -124,7 +126,7 @@ Put that line in the shell file you already use if you want it after a new login
 
 ### Arch Linux
 
-`nowsync-0.2.0-aur.zip` holds a `PKGBUILD`. It is not in the AUR. Unpack it into an empty folder, and copy the `linux` zip for your computer, the `neovim` zip and the `vsix` into the same folder. They are not public, so `makepkg` cannot download them. In that folder, as your own user:
+`nowsync-0.2.0-aur.zip` holds a `PKGBUILD`. It is not in the AUR. Unpack it into an empty folder, and copy the `linux` zip for your computer, the `neovim` and `emacs` zips and the `vsix` into the same folder. They are not public, so `makepkg` cannot download them. In that folder, as your own user:
 
 ```sh
 makepkg -si
@@ -142,7 +144,7 @@ Then register the browser that you use:
 /usr/bin/nowsync host install --browser brave --extension-id fkkjlbnipecgbggiglbjmjhidjjemmgp
 ```
 
-The program is `/usr/bin/nowsync`. The extension, the Neovim plugin and the VS Code package are in `/usr/share/nowsync`, this guide is in `/usr/share/doc/nowsync-bin`, and the licences of third-party code are in `/usr/share/licenses/nowsync-bin`. Load `/usr/share/nowsync/extension` in the browser.
+The program is `/usr/bin/nowsync`. The extension, the Neovim plugin, the Emacs client and the VS Code package are in `/usr/share/nowsync`, this guide is in `/usr/share/doc/nowsync-bin`, and the licences of third-party code are in `/usr/share/licenses/nowsync-bin`. Load `/usr/share/nowsync/extension` in the browser.
 
 Pacman updates and removes this program. Do not run `nowsync install`, because that makes a second copy. After an update run `/usr/bin/nowsync stop` and reload the extension. Before you remove the package, stop the service and remove the registrations:
 
@@ -242,7 +244,7 @@ A personal developer instance whose host is `dev` and at least five digits, such
 
 ## Open a first script
 
-Open the form of a saved Script Include, business rule, client script, UI script or widget. In the popup, choose Open in editor. For a widget, choose `script`, `template` or `css` first. The shortcut Alt+Shift+O is the one the extension suggests. It opens the `script` field.
+Open the form of a saved Script Include, business rule, client script, UI script or widget. In the popup, pick your editor under **Send scripts to** and choose Open. The choice is kept. For a widget, choose `script`, `template` or `css` first. The shortcut Alt+Shift+O is the one the extension suggests. It opens the `script` field.
 
 From a terminal, a Script Include is:
 
@@ -262,7 +264,7 @@ The command prints the file path. It also says whether an editor opened it, is s
 nowsync config set default-editor neovim
 ```
 
-`vscode` works the same way. `ask` is the default and does not start an editor. `none` only writes the file. The popup has the same editor choice.
+`vscode` works the same way. `ask` is the default and does not start an editor. `none` only writes the file. In the popup, **Send scripts to** chooses Neovim, VS Code, Emacs or only a file. The browser keeps that choice for Open and for Alt+Shift+O on every instance. Default editor uses the setting above.
 
 To start an editor from NowSync, set the program and its arguments. `{file}` becomes the file path. Arguments are passed as they are. There is no shell, so quotes, `$` and `~` are not special. The program is looked up once and stored as an absolute path.
 
@@ -275,7 +277,7 @@ On Windows, use `Code.exe`, not `code.cmd`. Batch files are refused. A browser c
 
 An editor that is already connected is used first. Otherwise NowSync starts the configured program.
 
-`nowsync config list` prints every setting and the path of the settings file. `nowsync config set <key>` with no value returns that setting to its default. The keys are `default-editor`, `editor.neovim`, `editor.vscode` and `workspace`.
+`nowsync config list` prints every setting and the path of the settings file. `nowsync config set <key>` with no value returns that setting to its default. The keys are `default-editor`, `editor.neovim`, `editor.vscode`, `editor.emacs` and `workspace`.
 
 ## Edit
 
@@ -300,7 +302,7 @@ nowsync diff <file> --with https://acmedevtest.service-now.com
 
 `--history` uses a saved copy from `nowsync history <file>` and does not need a browser. `--with` needs the full origin and a browser connected to that instance. It looks up the same table, sys_id and field. It does not search by name. The two flags cannot be combined.
 
-In Neovim, `:NowSyncLocal diff` shows the base, the file and the instance. In VS Code, Compare with instance shows the saved file beside the instance text.
+In Neovim, `:NowSyncLocal diff` shows the base, the file and the instance. In Emacs, `nowsync-diff` shows your changes and those on the instance. In VS Code, Compare with instance shows the saved file beside the instance text.
 
 ## Push
 
@@ -406,6 +408,21 @@ Then `:NowSyncLocal start`. `:checkhealth nowsync_client` shows the program, the
 On push, read the review and press Enter in the upper window. Choose yes. Any other answer cancels, and so does closing a review window or leaving Neovim. The words it uses for the result are the same states as the table above: verified, saved on the instance with capture not proven, rejected, held, conflict, and unknown. For unknown, do not push again until `:NowSyncLocal queue` shows a result. A check while the record is unchanged stays unknown until 120 seconds after the send.
 
 There is no default key map. Each command has a `<Plug>(NowSyncLocal-<command>)` mapping.
+
+## Emacs
+
+Needs Emacs 28.1 or newer and the `nowsync` program. Unpack `nowsync-0.2.0-emacs.zip` into a folder that can stay, and add this to `init.el`:
+
+```elisp
+(add-to-list 'load-path "/path/to/nowsync-emacs")
+(require 'nowsync)
+(nowsync-mode 1)
+(global-set-key (kbd "C-c n") 'nowsync-command-map)
+```
+
+With the Arch package the folder is `/usr/share/nowsync/emacs`. The README.md there has the steps for Doom Emacs and all commands.
+
+`C-c n p` reviews and pushes the saved file, `C-c n d` compares it, `C-c n r` reads it again and `C-c n e` lists the workspace. Saving never pushes. In the review press `RET` and answer yes. Any other answer cancels, and so does closing the review.
 
 ## VS Code
 

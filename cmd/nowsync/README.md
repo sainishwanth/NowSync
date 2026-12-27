@@ -70,8 +70,8 @@ Registrations that belong to another program are reported as `foreign` and never
 
 | Key | Values | Default |
 | --- | --- | --- |
-| `default-editor` | `neovim`, `vscode`, `ask`, `none` | `ask` |
-| `editor.neovim`, `editor.vscode` | A program and its arguments | Not started by nowsync |
+| `default-editor` | `neovim`, `vscode`, `emacs`, `ask`, `none` | `ask` |
+| `editor.neovim`, `editor.vscode`, `editor.emacs` | A program and its arguments | Not started by nowsync |
 | `workspace` | Absolute path of a folder | `NowSync` in your home folder |
 
 The file is `nowsync/config.json` in `~/.config` (or `XDG_CONFIG_HOME`) on Linux,

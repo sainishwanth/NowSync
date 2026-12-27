@@ -58,7 +58,7 @@ func TestConfigCommand(t *testing.T) {
 	if got := inProcess(t, 0, "config", "get", "default-editor"); got != "default-editor: \"vscode\"\n" {
 		t.Fatal(got)
 	}
-	inProcess(t, 1, "config", "set", "default-editor", "emacs")
+	inProcess(t, 1, "config", "set", "default-editor", "nano")
 	inProcess(t, 2, "config", "set", "shell", "x")
 	if got := inProcess(t, 0, "config", "list"); !strings.Contains(got, filepath.Join(root, "config.json")) || !strings.Contains(got, "editor.neovim: default") {
 		t.Fatal(got)
