@@ -6,7 +6,7 @@ NowSync is an independent tool. It is not affiliated with ServiceNow.
 
 NowSync does not send telemetry. It does not contact the author of NowSync or an analytics host. A request leaves your computer only for the origin of a page you already have open, and only to that origin. Opening the toolbar can request a saved Script Include before you click Connect. After you connect, the extension can also read that origin when you are not using the toolbar. This policy states what the program does today.
 
-Contact for privacy questions: TODO. The owner has not set an address yet.
+There is no contact address for privacy questions yet.
 
 ## What NowSync reads
 

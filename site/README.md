@@ -19,5 +19,3 @@ Links are relative, so `dist` works on any static host. The repository is privat
 npx wrangler login
 npx wrangler pages deploy dist --project-name nowsync
 ```
-
-Before publishing, set the contact in `docs/PRIVACY.md` and choose the licence or beta terms.

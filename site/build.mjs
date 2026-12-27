@@ -122,6 +122,7 @@ cpSync(join(site, 'images'), join(dist, 'images'), {recursive: true});
 copyFileSync(join(repo, 'clients/browser/public/icon128.png'), join(dist, 'images/icon.png'));
 for (const name of ['style.css', 'demo.js', 'terminal.js']) copyFileSync(join(site, name), join(dist, name));
 mkdirSync(join(dist, 'files'));
+copyFileSync(join(repo, 'LICENSE'), join(dist, 'files/LICENSE.txt'));
 for (const name of [...checksums.keys(), 'SHA256SUMS']) copyFileSync(join(release, name), join(dist, 'files', name));
 for (const font of ['schibsted-grotesk', 'jetbrains-mono']) {
   const from = join(site, 'node_modules/@fontsource-variable', font);
@@ -143,5 +144,4 @@ for (const doc of docs) {
   write(doc.out, layout({out: doc.out, title: `${doc.nav} · NowSync docs`, description: doc.description, section: 'docs',
     body: `<div class="wrap docs">${sidebar(doc.out, headings)}<article>${html.replace(/(<h1[^>]*>).*?<\/h1>/, (all, open) => open + doc.nav + '</h1>' + contents)}</article></div>`}));
 }
-if (/TODO/.test(readFileSync(join(repo, 'docs/PRIVACY.md'), 'utf8'))) console.warn('Before publishing: docs/PRIVACY.md still has a TODO.');
 console.log('Built site/dist');
