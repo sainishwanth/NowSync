@@ -30,14 +30,25 @@ select {font:inherit;padding:6px}
 .list {display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .list button {margin:0}
 #target {display:block;margin:12px 0}
+.bar input:not([type]) {flex:1;min-width:0;font:inherit;padding:6px}
+ul {list-style:none;margin:8px 0 0;padding:0;max-height:280px;overflow:auto}
+li {padding:8px 4px;border-top:1px solid #39516c}
+li .list {margin:4px 0 0}
+li .list button {padding:2px 8px;font-size:12px}
+#matches li {padding:4px}
+#matches button {width:100%;margin:0;text-align:left}
+#matches span {display:block}
+.value {white-space:pre-wrap;font:12px/1.5 monospace}
+i {color:#ffd08a}
+.note,.kind {color:#a8bbce;font-size:12px}
 #open {background:#56e2bd;color:#082129;font-weight:bold}
 #draft {font-weight:bold}
 @media (prefers-color-scheme:light) {
  body {background:white;color:#142338;color-scheme:light}
  header,p,pre,button {background:#edf3f8;color:#142338}
- header span,footer,dt,label,dd {color:#374e67}
+ header span,footer,dt,label,dd,.note,.kind {color:#374e67}
  button:hover {background:#d0e3f7}
- output {color:#893c00}
+ output,i {color:#893c00}
  output.ok,small {color:#00624e}
  :focus-visible {outline-color:#0056bc}
 }

@@ -17,6 +17,7 @@ export class Instance {
   };
   hidden=new Set(); // "table.field" that the user may not read
   denied=new Set(); // tables
+  shown={}; // "table.field" to its display value, where that differs
   calls=[];
   before=()=>{}; // called with each request; a returned reply replaces the normal one
   get record() { return this.tables.sys_script_include[0]; }
@@ -41,7 +42,9 @@ export class Instance {
       return json(200,{result:row});
     }
     const fields=url.searchParams.get('sysparm_fields')?.split(',');
-    const cut=row=>Object.fromEntries(fields.filter(f=>f in row && !this.hidden.has(table+'.'+f)).map(f=>[f,row[f]]));
+    const all=url.searchParams.get('sysparm_display_value')==='all';
+    const cut=row=>Object.fromEntries((fields ?? Object.keys(row)).filter(f=>f in row && !this.hidden.has(table+'.'+f))
+      .map(f=>[f,all?{display_value:this.shown[table+'.'+f] ?? row[f],value:row[f]}:row[f]]));
     if (id) {
       const row=rows.find(r=>r.sys_id===id);
       return row?json(200,{result:cut(row)}):failure(404,'No Record found');
@@ -49,7 +52,8 @@ export class Instance {
     const query=url.searchParams.get('sysparm_query').split('^'), terms=query.filter(term=>!term.startsWith('ORDERBY'));
     const found=rows.filter(row=>terms.every(term=>{
       if (term==='sys_id=javascript:gs.getUserID()') return row.sys_id===this.user.sys_id;
-      const [,name,op,value]=term.match(/^([\w.]+?)(=|IN)(.*)$/);
+      const [,name,op,value]=term.match(/^([\w.]+?)(=|LIKE|IN)(.*)$/);
+      if (op==='LIKE') return row[name].includes(value);
       return op==='='?row[name]===value:value.split(',').includes(row[name]);
     }));
     if (url.pathname.startsWith('/api/now/stats/')) {
@@ -59,6 +63,7 @@ export class Instance {
         ({stats:{count:String(rows.length)},groupby_fields:[{field:by,value}]}))});
     }
     if (query.includes('ORDERBYsys_id')) found.sort((a,b)=>a.sys_id<b.sys_id?-1:1);
+    if (query.includes('ORDERBYname')) found.sort((a,b)=>a.name<b.name?-1:1);
     const offset=Number(url.searchParams.get('sysparm_offset') ?? 0);
     return json(200,{result:found.slice(offset,offset+Number(url.searchParams.get('sysparm_limit'))).map(cut)});
   }

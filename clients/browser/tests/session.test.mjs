@@ -75,6 +75,12 @@ test('only valid provider requests of the contract are carried out',async()=>{
     if (!wanted) {assert.ok(port.sent[0].error,f.name);assert.ok(validReply(port.sent[0],'provider.read'),f.name)}
   }
 });
+test('an operation that is off is refused and the others are answered',async()=>{
+  session.off=new Set(['provider.identity']);
+  port.onMessage.emit({jsonrpc:'2.0',id:'s1',method:'provider.identity',params:{origin}});port.onMessage.emit(readRequest('s2'));await tick();
+  assert.deepEqual(asked.map(a=>a[0]),['provider.read']);
+  assert.deepEqual(port.sent.map(m=>[m.id,m.error?.code,m.error?.data.outcome]),[['s1',-32601,'method_not_found'],['s2',undefined,undefined]]);
+});
 for (const [name,change] of [['no fields',m=>{m.params.fields=[]}],['the same field twice',m=>{m.params.fields=['script','script']}],
   ['a foreign member',m=>{m.extra=1}],['no parameters',m=>{delete m.params}]])
   test('refuses a request with '+name,async()=>{

@@ -180,7 +180,7 @@ try {
  };
  async function press(button) {
    await evaluate('document.activeElement.blur()');
-   for(let i=0;i<15 && await evaluate('document.activeElement.id')!==button;i++) await key('Tab',9);
+   for(let i=0;i<30 && await evaluate('document.activeElement.id')!==button;i++) await key('Tab',9);
    assert.equal(await evaluate('document.activeElement.id'),button,'reached with the Tab key');
    await key('Enter',13,{text:'\r'});
  }
@@ -203,6 +203,62 @@ try {
  await list.waitForURL(origin+'/sys_script_include_list.do');
  assert.equal(calls.length,1,'no command calls the API');
  await list.close();
+ // Search and values, with the keyboard, still without the service.
+ integration=true;
+ remote.tables.sys_script=[{sys_id:ids.other,name:'Greeting <b>rule</b>',sys_class_name:'sys_script',sys_scope:'global','sys_scope.scope':'global'}];
+ Object.assign(remote.record,{sys_class_name:'sys_script_include',description:'',note:'a\u202eb <i>'});
+ await show('/classic');
+ await until(()=>evaluate('!document.querySelector("#commands").hidden'));
+ assert.equal(await evaluate('document.activeElement.id'),'text','ready to type');
+ calls.length=remote.calls.length=0;
+ await send('Input.insertText',{text:'reeting'});
+ assert.equal(calls.length,0,'typing sends nothing');
+ await key('Enter',13,{text:'\r'});
+ await until(()=>evaluate('document.querySelectorAll("#matches button").length===2'));
+ assert.equal(calls.length,7);
+ assert.ok(calls.every(([method,,signed])=>method==='GET' && signed));
+ assert.ok(!remote.calls.some(c=>/script[,&]|%2Cscript/.test(new URL(c,origin).searchParams.get('sysparm_fields')+'&')),'no script text');
+ assert.equal(await evaluate('document.querySelectorAll("#matches b").length'),0);
+ assert.match(await evaluate('document.querySelectorAll("#matches button")[1].textContent'),/^Greeting <b>rule<\/b> Business rule · global$/);
+ const names=async role=>(await send('Accessibility.getFullAXTree',{})).nodes.filter(n=>!n.ignored && n.role?.value===role).map(n=>n.name?.value);
+ assert.ok((await names('textbox')).includes('Find a script'));
+ assert.ok((await names('button')).some(n=>/Greeting Script Include · x_acme_app/.test(n)));
+ if(process.env.SCREENSHOT) writeFileSync(process.env.SCREENSHOT+'.find.png',Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
+ calls.length=0;
+ await press('show-values');
+ await until(()=>evaluate('!document.querySelector("#values").hidden'));
+ assert.deepEqual(calls.map(c=>c[1]),['/api/now/table/sys_user','/api/now/table/sys_script_include/'+sys_id,'/api/now/table/sys_user']);
+ const cell=(name,what)=>evaluate(`[...document.querySelectorAll('#rows li')].find(r=>r.querySelector('b').textContent===${JSON.stringify(name)}).${what}`);
+ assert.equal(await cell('description','querySelector(".value").textContent'),'(empty)');
+ assert.equal(await cell('note','querySelector(".value").textContent'),'a<U+202E>b <i>');
+ assert.ok((await names('button')).includes('Copy value of note'));
+ if(process.env.SCREENSHOT) writeFileSync(process.env.SCREENSHOT+'.values.png',Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
+ await press('filter');
+ await send('Input.insertText',{text:'NOTE'});
+ assert.equal(await evaluate('[...document.querySelectorAll("#rows li")].filter(r=>!r.hidden).length'),1);
+ for(let i=0;i<2;i++) await key('Tab',9);
+ assert.equal(await evaluate('document.activeElement.getAttribute("aria-label")'),'Copy value of note');
+ await key('Enter',13,{text:'\r'});
+ await until(()=>evaluate('/value copied/.test(document.querySelector("#read").textContent)'));
+ assert.equal(await pasted(),remote.record.note,'exact stored value');
+ assert.equal(calls.length,3,'filter and copy send nothing');
+ // The page moves on while the values are on screen.
+ await tab.goto(origin+'/sys_script_include_list.do');
+ await until(()=>evaluate('document.querySelector("#values").hidden && !document.querySelector("#rows li")'));
+ await show('/classic');
+ await send('Input.insertText',{text:'rule'});
+ await key('Enter',13,{text:'\r'});
+ await until(()=>evaluate('document.querySelectorAll("#matches button").length===1'));
+ const finding=ctx.waitForEvent('page',{timeout:5000});
+ for(let i=0;i<2;i++) await key('Tab',9);
+ assert.match(await evaluate('document.activeElement.textContent'),/^Greeting <b>rule/);
+ // The new tab closes the popup, so nothing is left to answer this key.
+ void send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'}).catch(()=>{});
+ const script=await finding;
+ await script.waitForURL(origin+'/sys_script.do?sys_id='+ids.other);
+ await script.close();
+ integration=false;
+ console.log('PASS: find a script and open its form, show, filter, copy and clear stored values');
  await closePopup();
  await tab.bringToFront();
  console.log('PASS: query links, new form, and the record commands with keyboard and accessible names');

@@ -7,8 +7,8 @@ const maxReply = 8 << 20; // the largest message to the service
 // The service waits 5 s for an identity and 20 s for a read. Answer before that.
 const identityTime = 4500, readTime = 18000, tabTime = 1000;
 
-type Row = Record<string,unknown>;
-type Fetch = (path:string, body?:string) => Promise<Reply & {kind:'reply'}>;
+export type Row = Record<string,unknown>;
+export type Fetch = (path:string, body?:string) => Promise<Reply & {kind:'reply'}>;
 type Found = {row:Row} | {access:'missing'|'denied'};
 
 async function tabs(origin:string) {
@@ -19,7 +19,7 @@ async function tabs(origin:string) {
 }
 
 // document returns the page now in the tab, unless the tab is stuck or moved away.
-async function currentDocument(tabId:number, origin:string) {
+export async function currentDocument(tabId:number, origin:string) {
   try {
     const [found] = await within(tabTime, chrome.scripting.executeScript({target:{tabId}, injectImmediately:true, func:() => location.origin}), () => []);
     return found?.result === origin ? found.documentId : undefined;
@@ -77,11 +77,18 @@ async function inTab<T>(origin:string, time:number, work:(fetch:Fetch) => Promis
   throw problem;
 }
 
-const table = (path:string, fields:string, query?:string, limit = 2) => `/api/now/table/${path}?` + new URLSearchParams({
+// inPage works in the page that this tab shows now. Unlike inTab it never tries another one.
+export async function inPage<T>(tabId:number, origin:string, work:(fetch:Fetch) => Promise<T>): Promise<T> {
+  const end = Date.now() + readTime, documentId = await currentDocument(tabId, origin);
+  if (!documentId) throw new Refusal('tab_unavailable');
+  return work(path => request(tabId, documentId, origin, path, end));
+}
+
+export const table = (path:string, fields:string, query?:string, limit = 2) => `/api/now/table/${path}?` + new URLSearchParams({
   ...(query && {sysparm_query:query, sysparm_limit:String(limit)}),
   sysparm_fields:fields, sysparm_display_value:'false', sysparm_exclude_reference_link:'true'});
 
-async function result(fetch:Fetch, path:string): Promise<{value:unknown} | {access:'missing'|'denied'}> {
+export async function result(fetch:Fetch, path:string): Promise<{value:unknown} | {access:'missing'|'denied'}> {
   const {status,type,body} = await fetch(path);
   if (status === 401) throw new Refusal('not_signed_in');
   if (status === 403) return {access:'denied'};
@@ -114,7 +121,7 @@ async function list(fetch:Fetch, name:string, query:string, fields:string, limit
 }
 
 // The instance itself says who is signed in. Two rows would mean that it ignored the condition.
-async function signedIn(fetch:Fetch): Promise<User> {
+export async function signedIn(fetch:Fetch): Promise<User> {
   const rows = await list(fetch, 'sys_user', 'sys_id=javascript:gs.getUserID()', 'sys_id,name,user_name');
   const id = rows[0]?.sys_id;
   if (rows.length !== 1 || !isRecordId(id)) throw new Refusal('instance_unavailable');

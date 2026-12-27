@@ -10,7 +10,7 @@ There is no contact address for privacy questions yet.
 
 ## What NowSync reads
 
-It reads through a browser tab that is already open. It does not open a tab to call the API. The only tab it opens on its own is the table list described below. Opening the toolbar reads the active tab. After you connect an origin, a later read can use any open tab on that origin, not only the tab you clicked. That list of open tabs is not your browser history.
+It reads through a browser tab that is already open. It does not open a tab to call the API. The only tabs it opens are the table list and the form of a script you found, both described below, and only when you choose them. Opening the toolbar reads the active tab. After you connect an origin, a later read can use any open tab on that origin, not only the tab you clicked. That list of open tabs is not your browser history.
 
 For reads, the service can try another connected browser for the same account and origin if the newest session is unavailable or signed out. It does not switch browsers on a timeout or instance error, or retry a push through another browser.
 
@@ -32,6 +32,12 @@ From the instance, same-origin JSON only:
 Opening the toolbar looks for a saved Script Include. It sends that request only when the active tab's address is `https://` plus a label plus `.service-now.com`. The request does not need Connect, and it does not need the local service. The preview is one GET of `sys_script_include` for `sys_id`, `name`, `script`, scope, revision, `sys_updated_on`, `sys_updated_by`, and `active`. The text is shown in the popup. It is not written to extension storage.
 
 On a saved record of any table, Copy sys_id, Copy link, and Copy encoded query read the table and sys_id from the page and put text on the clipboard. They send no API request. Open table list asks the browser to open `{origin}/{table}_list.do`. That is an ordinary page load.
+
+Find a script sends a request only when you press Enter or choose Find. It reads the names of matching records in the five supported script tables: `sys_id`, `name`, class and scope, at most 51 per table. The typed text is part of that request to the instance. No script text is requested. Choosing a result opens its form in a new tab, an ordinary page load.
+
+Show field names and values sends a request only when you click it. It is one GET of the open record, of any table, and it returns every field that your account may read, with stored and display values. That can include business and personal data. For both, the signed-in user is read before and after. Neither needs Connect or the local service.
+
+The results and values stay in the popup. They are not sent to the background worker or the local program, and not written to storage or a log. They are gone when you refresh or close the popup. Values are also cleared within about a second when the page shows another record or loads again. A value you copy is on the clipboard.
 
 Example origin used in this document: `https://acmedev.service-now.com`.
 
@@ -94,7 +100,7 @@ While the queue is opening, a crash can leave a temporary copy in a folder whose
 4. Delete `queue.db`, `queue.db-wal`, `queue.db-shm`, `queue.db-journal`, `queue.db.lock`, every `queue.db.backup-*` file, and any folder beside the queue whose name starts with `.inspect-`.
 5. Delete `config.json`.
 6. In the popup, choose Disconnect for each instance. That drops the origin from extension storage and removes that site permission. Remove the extension to clear the rest.
-7. If you used Copy sys_id, Copy link, or Copy query, the clipboard still has that text until you copy something else. Your editor can also keep its own undo or backup of a file. NowSync does not remove those.
+7. If you used a copy button in the popup, the clipboard still has that text until you copy something else. Your editor can also keep its own undo or backup of a file. NowSync does not remove those.
 
 `nowsync job export <id> <FILE>` saves the proposed text to a new file in any state that still holds it. Export does not remove it. `nowsync job cancel <id>` discards an unsent edit only if the workspace file still has exactly that text. Otherwise it keeps the job held; expiring history does not count as a safe copy.
 
@@ -110,7 +116,7 @@ The only network requests in the program are made by a page you have open, to th
 
 Those requests are:
 
-- GET `/api/now/table/...` for the reads listed above, with `sysparm_display_value=false` and `sysparm_exclude_reference_link=true`.
+- GET `/api/now/table/...` for the reads listed above, with `sysparm_exclude_reference_link=true`, and `sysparm_display_value=false`, or `all` for Show field names and values.
 - GET `/api/now/stats/sys_metadata` and GET `/api/now/stats/sys_update_xml` for a pull or a report.
 - One PATCH `/api/now/table/{table}/{sys_id}` when you push, after you review it. The body is that one field and nothing else. It is not sent again, including if the page closes after the request. If that answer is lost, or the service stops during the send, the outcome is unknown until checked. For 120 seconds after the send, an unchanged record does not prove that the update failed. The field is still not sent again. Push stays off until you run `nowsync push enable` for a host of the form `https://name.service-now.com`. An instance treated as production is not pushed.
 
