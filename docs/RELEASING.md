@@ -2,7 +2,7 @@
 
 ## Prepare the source
 
-1. Choose a three-part numeric version in `packaging/VERSION`. Use the same number in `clients/browser/public/manifest.json` and `clients/vscode/package.json`. Refresh the VS Code lockfile's package version. Record user-visible changes in `CHANGELOG.md`.
+1. Choose a three-part numeric version in `packaging/VERSION`. Use the same number in `clients/browser/public/manifest.json` and `clients/vscode/package.json`, and in the `Version` line of `clients/emacs/nowsync.el`. Refresh the VS Code lockfile's package version. Record user-visible changes in `CHANGELOG.md`.
 2. Work from a clean checkout at the repository root. Use the Go toolchain from `go.mod`, Node 26 and the checked-in npm lockfiles. Use a private test root, for example `export NOWSYNC_ROOT="$(mktemp -d /tmp/ns.XXXXXXXX)"` on Linux. Keep this variable set for all tests and smoke checks. Stop any test service before removing its temporary folder.
 3. Run `go vet ./...` and `go test -race ./...`. The packaging tests compare the built program with both client versions. In each of `clients/browser` and `clients/vscode`, run `npm ci` and `npm test`. A packaging test fails when `packaging/THIRD-PARTY-NOTICES.txt` lacks a licence of a linked module: add a section with the module, its version, the file name and the whole text, and remove sections of old versions. On Arch Linux another test builds the package with `makepkg`. Commit every change.
 4. Record the exact output of `go version` with the release. The version number is not enough: distributions change Go, and only the same build of Go gives the same bytes.

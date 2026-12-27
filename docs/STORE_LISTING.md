@@ -25,7 +25,7 @@ NowSync is an independent project. It is not affiliated with ServiceNow, and it 
 What you can do:
 
 - Connect an instance from the toolbar. The site permission is that origin only, and only after you click Connect.
-- On a saved Script Include, business rule, client script, UI script, or widget, open one field in Neovim or VS Code, or save the file without starting an editor. A widget is separate files for server script, HTML template, and CSS.
+- On a saved Script Include, business rule, client script, UI script, or widget, open one field in Neovim, VS Code or Emacs, or save the file without starting an editor. A widget is separate files for server script, HTML template, and CSS.
 - Refresh the file. Local edits are kept.
 - Compare the file with the instance.
 - Push that one field after a review, and only if you have turned push on for a `https://name.service-now.com` instance. An instance that NowSync treats as production stays read-only. Choose an in-progress update set that is not the default. If NowSync cannot verify that, it will not send the change. Saving a file does not push.

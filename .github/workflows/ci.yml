@@ -155,3 +155,17 @@ jobs:
       # One test builds nowsync without network access.
       - run: go mod download
       - run: nvim -l clients/neovim/tests/run.lua
+
+  emacs:
+    name: Emacs client
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - run: sudo apt-get update && sudo apt-get install -y emacs-nox
+      # One test builds nowsync without network access.
+      - run: go mod download
+      - run: emacs -Q --batch -L clients/emacs -l clients/emacs/tests/nowsync-test.el -f ert-run-tests-batch-and-exit

@@ -84,7 +84,8 @@ const usage = `Usage: nowsync <command> [--json]
                      Delete a held, conflict, rejected or abandoned job, saving its text first
   events [--cursor N] Resume events
   config list | get <key> | set <key> [value...]
-                     Settings: default-editor, editor.neovim, editor.vscode, workspace
+                     Settings: default-editor, editor.neovim, editor.vscode, editor.emacs,
+                     workspace
   install [--browser chrome|brave|chromium|edge|all] [--extension-id ID]
                      Install or update this program for the current user and register it in the browsers found
   install --repair [--browser B] [--extension-id ID]

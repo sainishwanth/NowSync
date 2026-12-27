@@ -254,8 +254,10 @@ func allZips(root, commit string, client *zip.Reader) (err error) {
 	if err = writeZip(start+"extension.zip", extension, names); err != nil {
 		return err
 	}
-	if err = neovimZip(start+"neovim.zip", filepath.Join(root, "clients", "neovim")); err != nil {
-		return err
+	for _, editor := range []string{"neovim", "emacs"} {
+		if err = sourceZip(start+editor+".zip", filepath.Join(root, "clients", editor)); err != nil {
+			return err
+		}
 	}
 	// The Arch package needs the VS Code package too, so only a full release has it.
 	if client != nil {
@@ -270,8 +272,8 @@ func allZips(root, commit string, client *zip.Reader) (err error) {
 	return os.WriteFile(filepath.Join(dist, "SHA256SUMS"), []byte(sums), 0644)
 }
 
-// neovimZip packs the files of the plugin that git knows, without its tests.
-func neovimZip(out, dir string) error {
+// sourceZip packs the files of an editor client that git knows, without its tests.
+func sourceZip(out, dir string) error {
 	files, err := git(dir, "ls-files", "-z")
 	if err != nil {
 		return err
@@ -287,7 +289,7 @@ func neovimZip(out, dir string) error {
 // names begin with start must be finished.
 func aurZip(start string) error {
 	values := []string{"@VERSION@", version}
-	for mark, name := range map[string]string{"@NEOVIM@": "neovim.zip", "@VSCODE@": "vscode.vsix", "@AMD64@": "linux-amd64.zip", "@ARM64@": "linux-arm64.zip"} {
+	for mark, name := range map[string]string{"@NEOVIM@": "neovim.zip", "@EMACS@": "emacs.zip", "@VSCODE@": "vscode.vsix", "@AMD64@": "linux-amd64.zip", "@ARM64@": "linux-arm64.zip"} {
 		b, err := os.ReadFile(start + name)
 		if err != nil {
 			return err

@@ -25,12 +25,13 @@ var offers = map[p.Kind][]string{
 	"browser": {"provider.register", "provider.read", "provider.identity", "provider.update", "provider.capture", "provider.scope", "provider.list", "provider.updates", "field.open"},
 	"neovim":  {"editor.register", "editor.open", "editor.state", "field.open", "field.refresh", "field.diff", "workspace.resolve"},
 	"vscode":  {"editor.register", "editor.open", "editor.state", "field.open", "field.refresh", "field.diff", "workspace.resolve"},
+	"emacs":   {"editor.register", "editor.open", "editor.state", "field.open", "field.refresh", "field.diff", "workspace.resolve"},
 	"cli":     {"field.open", "field.refresh", "field.diff", "field.compare", "scope.list", "workspace.resolve", "service.inspect", "service.stop", "job.export", "job.discard", "job.abandon"},
 }
 
 func available(kind p.Kind) []p.Capability {
 	list := []p.Capability{{Name: "session.hello", Version: 1}, {Name: "job.inspect", Version: 1}, {Name: "events.resume", Version: 1}}
-	if kind == "neovim" || kind == "vscode" {
+	if kind != "browser" && kind != "cli" {
 		list = append(list, p.Capability{Name: "job.changed", Version: 1})
 	}
 	if kind != "browser" {

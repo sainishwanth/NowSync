@@ -286,10 +286,10 @@ test('the keyboard command opens the record of the tab in the default editor',as
 });
 test('the keyboard command asks for attention; the popup shows why and clears it',async()=>{
   const tab=browser.tab(form,{active:true}), list=browser.tab('/sys_script_include_list.do');start();await connected();
-  service.answers['field.open']=()=>({...opened,route:'choose',editor:undefined,choices:['neovim','vscode']});
+  service.answers['field.open']=()=>({...opened,route:'choose',editor:undefined,choices:['neovim','vscode','emacs']});
   browser.commands.onCommand.emit('open-in-editor',tab);await settled();
   assert.equal(browser.badge,'!');
-  assert.deepEqual((await state(tab)).last.result.choices,['neovim','vscode']);
+  assert.deepEqual((await state(tab)).last.result.choices,['neovim','vscode','emacs']);
   assert.equal(browser.badge,'');
   assert.equal((await state(list)).last,undefined);
   browser.commands.onCommand.emit('open-in-editor',list);await settled();

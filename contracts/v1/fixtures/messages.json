@@ -78,6 +78,12 @@
     "wire": "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"session.hello\",\"params\":{\"major\":1,\"minor\":3,\"clientId\":\"local\",\"kind\":\"neovim\",\"wanted\":[{\"name\":\"field.open\",\"version\":1}]}}"
   },
   {
+    "name": "emacs",
+    "valid": true,
+    "replyTo": "",
+    "wire": "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"session.hello\",\"params\":{\"major\":1,\"minor\":3,\"clientId\":\"local\",\"kind\":\"emacs\",\"wanted\":[{\"name\":\"field.open\",\"version\":1}]}}"
+  },
+  {
     "name": "commit",
     "valid": true,
     "replyTo": "",
@@ -306,7 +312,7 @@
   {"name": "editor.state", "valid": true, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":\"s3\",\"method\":\"editor.state\",\"params\":{\"path\":\"/w/Greeting.script.js\"}}"},
   {"name": "editor.state reply", "valid": true, "replyTo": "editor.state", "wire": "{\"jsonrpc\":\"2.0\",\"id\":\"s3\",\"result\":{\"open\":true,\"unsaved\":false}}"},
   {"name": "field.open default editor", "valid": true, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"field.open\",\"params\":{\"origin\":\"https://acmedev.service-now.com\",\"table\":\"sys_script_include\",\"recordId\":\"11111111111111111111111111111111\",\"field\":\"script\"}}"},
-  {"name": "field.open unknown editor", "valid": false, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"field.open\",\"params\":{\"origin\":\"https://acmedev.service-now.com\",\"table\":\"sys_script_include\",\"recordId\":\"11111111111111111111111111111111\",\"field\":\"script\",\"preferredEditor\":\"emacs\"}}"},
+  {"name": "field.open unknown editor", "valid": false, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"field.open\",\"params\":{\"origin\":\"https://acmedev.service-now.com\",\"table\":\"sys_script_include\",\"recordId\":\"11111111111111111111111111111111\",\"field\":\"script\",\"preferredEditor\":\"nano\"}}"},
   {"name": "field.open with a command", "valid": false, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"field.open\",\"params\":{\"origin\":\"https://acmedev.service-now.com\",\"table\":\"sys_script_include\",\"recordId\":\"11111111111111111111111111111111\",\"field\":\"script\",\"command\":[\"sh\"]}}"},
   {"name": "field.open with a path", "valid": false, "replyTo": "", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"field.open\",\"params\":{\"origin\":\"https://acmedev.service-now.com\",\"table\":\"sys_script_include\",\"recordId\":\"11111111111111111111111111111111\",\"field\":\"script\",\"path\":\"/x\"}}"},
   {"name": "field.open choose", "valid": true, "replyTo": "field.open", "wire": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"handle\":\"f1\",\"path\":\"C:\\\\w\\\\Greeting.script.js\",\"revision\":\"7\",\"remoteRevision\":\"7\",\"state\":\"unchanged\",\"remoteChanged\":false,\"route\":\"choose\",\"choices\":[\"neovim\",\"vscode\"],\"production\":true}}"},

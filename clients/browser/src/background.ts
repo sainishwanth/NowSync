@@ -6,6 +6,7 @@ import {capture,identity,names,read,scope,update,updates} from './provider.js';
 import {Session} from './session.js';
 
 const wanted = ['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','provider.updates','field.open'].map(name => ({name,version:1}));
+const editors = ['neovim','vscode','emacs'];
 const permission = (origin:string) => ({origins:[origin+'/*']});
 
 // The editor only takes the records of supported tables. Any other record is none at all here.
@@ -128,8 +129,8 @@ export function start() {
       if (![handle,revision,remoteRevision].every(s=>typeof s === 'string') ||
         !['created','updated','unchanged','local_changes'].includes(state) ||
         typeof production !== 'boolean' || typeof remoteChanged !== 'boolean' ||
-        !choices.every(c=>c === 'neovim' || c === 'vscode') ||
-        chosen !== undefined && chosen !== 'vscode' && chosen !== 'neovim' ||
+        !choices.every(c=>editors.includes(c)) ||
+        chosen !== undefined && !editors.includes(chosen) ||
         cause !== undefined && !['disk','unsaved','no_answer'].includes(cause)) throw new Refusal('invalid_reply');
       return {result:{handle,path,revision,remoteRevision,state,remoteChanged,route,choices,production,
         ...(chosen && {editor:chosen}),...(cause && {cause})}};

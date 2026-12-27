@@ -99,7 +99,7 @@ const advice:Record<string,string> = {
 };
 type Outcome = {result?:FieldOpenResult,problem?:string,host?:string,access?:string};
 type State = Outcome & {origin?:string,connected:boolean,look:Look,instance?:Instance,last?:Outcome};
-const editorName = (name?:string)=>name === 'neovim' ? 'Neovim' : name === 'vscode' ? 'VS Code' : 'the editor';
+const editorName = (name?:string)=>name === 'neovim' ? 'Neovim' : name === 'vscode' ? 'VS Code' : name === 'emacs' ? 'Emacs' : 'the editor';
 function explain({result:r,problem,host,access}:Outcome) {
   el('install').hidden = host !== 'missing';
   if (host && host !== 'ready') return advice[host];

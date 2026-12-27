@@ -1,6 +1,6 @@
 # NowSync privacy policy
 
-This describes NowSync 0.2.0: the browser extension, the `nowsync` program on your computer, and the Neovim and VS Code clients. It is a pre-release. The builds are unsigned. There is no automatic update and no store listing.
+This describes NowSync 0.2.0: the browser extension, the `nowsync` program on your computer, and the Neovim, VS Code and Emacs clients. It is a pre-release. The builds are unsigned. There is no automatic update and no store listing.
 
 NowSync is an independent tool. It is not affiliated with ServiceNow.
 
@@ -114,6 +114,6 @@ Those requests are:
 - GET `/api/now/stats/sys_metadata` and GET `/api/now/stats/sys_update_xml` for a pull or a report.
 - One PATCH `/api/now/table/{table}/{sys_id}` when you push, after you review it. The body is that one field and nothing else. It is not sent again, including if the page closes after the request. If that answer is lost, or the service stops during the send, the outcome is unknown until checked. For 120 seconds after the send, an unchanged record does not prove that the update failed. The field is still not sent again. Push stays off until you run `nowsync push enable` for a host of the form `https://name.service-now.com`. An instance treated as production is not pushed.
 
-No request is sent to the NowSync author, to an analytics host, or to any other site. The local service, the command line, Neovim, and VS Code do not open a network connection. They talk to a Unix socket, a Windows named pipe, or the `nowsync` process on this computer. Native messaging (`com.nowsync.host`) stays on this computer.
+No request is sent to the NowSync author, to an analytics host, or to any other site. The local service, the command line, Neovim, VS Code, and Emacs do not open a network connection. They talk to a Unix socket, a Windows named pipe, or the `nowsync` process on this computer. Native messaging (`com.nowsync.host`) stays on this computer.
 
 The extension does not run in incognito (`not_allowed` in the manifest).

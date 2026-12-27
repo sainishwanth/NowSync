@@ -24,7 +24,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatal("a missing file means defaults", err)
 	}
 	exe, dir := program(t, "my editor.exe"), t.TempDir()
-	for _, set := range [][]string{{"default-editor", "neovim"}, {"editor.neovim", exe, "-e", "$(touch x)", "--file={file}"}, {"workspace", dir}} {
+	for _, set := range [][]string{{"default-editor", "emacs"}, {"default-editor", "neovim"}, {"editor.emacs", exe, "{file}"}, {"editor.emacs"}, {"editor.neovim", exe, "-e", "$(touch x)", "--file={file}"}, {"workspace", dir}} {
 		if err = c.Set(set[0], set[1:]); err != nil {
 			t.Fatal(set[0], err)
 		}
@@ -60,7 +60,7 @@ func TestRoundTrip(t *testing.T) {
 func TestSetRefuses(t *testing.T) {
 	batch := program(t, "code.cmd")
 	for _, set := range [][]string{
-		{"default-editor", "emacs"}, {"default-editor", "neovim", "vscode"}, {"editor.emacs", "x"}, {"workspace", "relative"}, {"unknown", "x"},
+		{"default-editor", "nano"}, {"default-editor", "neovim", "vscode"}, {"editor.nano", "x"}, {"workspace", "relative"}, {"unknown", "x"},
 		{"editor.vscode", filepath.Join(t.TempDir(), "missing")}, {"editor.vscode", batch}, {"workspace", string(filepath.Separator) + "a\nb"},
 	} {
 		var c Config
@@ -73,7 +73,7 @@ func TestSetRefuses(t *testing.T) {
 func TestLoadRefuses(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "config.json")
 	for _, text := range []string{
-		"{", `{"defaultEditor":"emacs"}`, `{"editors":{"neovim":["nvim"]}}`, `{"editors":{"neovim":[]}}`, `{"editors":{"emacs":["/bin/x"]}}`,
+		"{", `{"defaultEditor":"nano"}`, `{"editors":{"neovim":["nvim"]}}`, `{"editors":{"neovim":[]}}`, `{"editors":{"nano":["/bin/x"]}}`,
 		`{"workspace":"x"}`, `{"shell":"secret value"}`,
 	} {
 		if err := os.WriteFile(file, []byte(text), 0600); err != nil {

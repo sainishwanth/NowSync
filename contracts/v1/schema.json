@@ -48,6 +48,7 @@
         "browser",
         "neovim",
         "vscode",
+        "emacs",
         "cli"
       ]
     },
@@ -55,7 +56,8 @@
       "type": "string",
       "enum": [
         "neovim",
-        "vscode"
+        "vscode",
+        "emacs"
       ]
     },
     "Intent": {
@@ -209,7 +211,7 @@
       "required": ["table", "recordId"],
       "additionalProperties": true
     },
-    "EditorChoice": {"type": "string", "enum": ["neovim", "vscode", "ask", "none"]},
+    "EditorChoice": {"type": "string", "enum": ["neovim", "vscode", "emacs", "ask", "none"]},
     "Route": {"type": "string", "enum": ["delivered", "launched", "choose", "none", "not_configured", "not_found", "no_answer"]},
     "FileState": {"type": "string", "enum": ["created", "updated", "unchanged", "local_changes"]},
     "Cause": {"type": "string", "enum": ["disk", "unsaved", "no_answer"]},

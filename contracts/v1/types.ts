@@ -147,8 +147,8 @@ export type EditStageRequest = {
   method: EditStageMethod;
   params: EditStageParams;
 };
-export type Editor = "neovim" | "vscode";
-export type EditorChoice = "neovim" | "vscode" | "ask" | "none";
+export type Editor = "neovim" | "vscode" | "emacs";
+export type EditorChoice = "neovim" | "vscode" | "emacs" | "ask" | "none";
 export type EditorInfo = {
   actions: Key[];
   sessionId: Key;
@@ -630,7 +630,7 @@ export type JobReconcileRequest = {
 };
 export type Keep = "local" | "remote";
 export type Key = string;
-export type Kind = "browser" | "neovim" | "vscode" | "cli";
+export type Kind = "browser" | "neovim" | "vscode" | "emacs" | "cli";
 export type Label = string;
 export type LocalState = "synced" | "modified" | "missing";
 export type Null = null;
