@@ -116,9 +116,12 @@ export class Demo {
 
   get path() { return start; }
   get set() { return this.instance.defaultSet ? 'Default (a1b7e09247123110a9f0b5e2f26d43c0)' : named.set; }
+  /** The records in the current update set. */
+  get entries() { return this.instance.defaultSet ? [] : this.captured; }
   /** Someone else saves the record: file.now and file.remote move on, the base of the file does not. */
   colleague(file = this.files[start]) {
-    file.remote = file.remote.replace(/(\n *type:)/, '\n  // Edited by a colleague$1');
+    const text = file.remote.replace(/(\n *type:)/, '\n  // Edited by a colleague$1');
+    file.remote = text === file.remote ? text + '\n// Edited by a colleague' : text;
     file.now++;
   }
   /** Why the service would refuse a push of this file now. */
@@ -550,9 +553,9 @@ export class Demo {
     if (action === 'diff') return void this.views.push({kind: 'review', name: 'diff', row: 0, lines: [], sides: [['local', file.disk], ['remote', file.remote]]});
     if (action === 'conflict') return this.conflict(file);
     if (action === 'report') {
-      const count = this.captured.length;
+      const count = this.entries.length;
       return this.page('report', ['Instance    ' + origin, 'User        ' + named.user, 'Update set  ' + this.set + ', in progress', '',
-        count + (count === 1 ? ' record' : ' records'), ...this.captured.map(f => `    ${f.table}  ${f.id}  ${f.name}`)]);
+        count + (count === 1 ? ' record' : ' records'), ...this.entries.map(f => `    ${f.table}  ${f.id}  ${f.name}`)]);
     }
     if (action === 'history') return this.history(file);
     if (action === 'pull') {
@@ -566,7 +569,8 @@ export class Demo {
     if (file.disk === file.base) return this.info('nothing to push: the file is the same as its base');
     this.jobs.push({id: (this.jobs.at(-1)?.id ?? 0) + 1, file});
     const problems = this.problems(file);
-    this.views.push({kind: 'review', name: 'push', push: true, blocked: problems.length > 0, row: 0, sides: [['instance', file.remote], ['saved', file.disk]], enter: problems.length ? undefined : () => this.ask(file), lines: [
+    this.jobs.at(-1).result = !problems.length ? 'awaiting approval: the update was not sent yet' : `${this.stale(file) ? 'conflict' : 'held'}: the update was not sent`;
+    this.views.push({kind: 'review', name: 'push', push: true, file, blocked: problems.length > 0, row: 0, sides: [['instance', file.remote], ['saved', file.disk]], enter: problems.length ? undefined : () => this.ask(file), lines: [
       `Push ${file.name} to ${origin}`, '',
       `Field       ${file.table}/${file.id}.script`,
       'User        ' + named.user,
@@ -606,7 +610,7 @@ export class Demo {
   conflict(file) {
     if (this.modified(file.path)) return this.warn('save the file first. Only saved text is compared');
     if (!this.stale(file)) return this.info('the instance has not changed since the last read');
-    this.views.push({kind: 'review', name: 'conflict', row: 0, sides: [['local', file.disk], ['remote', file.remote]], lines: [
+    this.views.push({kind: 'review', name: 'conflict', file, row: 0, sides: [['local', file.disk], ['remote', file.remote]], lines: [
       `The file is based on revision ${file.revision}. The instance has revision ${file.now}.`,
       'Press Enter here to decide. Closing this comparison changes nothing.'],
     enter: () => this.choose('Which text should the file have?', ['Decide later', 'Keep local: leave the file as it is, to push it later',
@@ -624,22 +628,36 @@ export class Demo {
     })});
   }
 
+  /** The help page over the script. An open question ends without an answer. */
+  help() {
+    if (this.choice || this.view?.kind === 'review') { this.choice = null; this.close(); }
+    if (!this.view) this.edit(start);
+    this.mode = 'normal';
+    this.command('help');
+  }
+
   // The button beside the terminal: the next useful step from any state
 
   guide() {
-    const file = this.files[start], {view} = this;
-    const saved = file.disk !== file.base, done = file.history.some(entry => !entry.local) && !saved && !this.modified(start);
+    const {view} = this, all = Object.values(this.files), changed = file => this.modified(file.path) || file.disk !== file.base;
+    // The file under review, the one in the editor, or another one with edits, so that a new start never drops text.
+    const file = view?.file ?? [this.file, this.files[start], ...all].find(file => file && changed(file)) ?? this.files[start];
+    const saved = file.disk !== file.base, done = all.some(file => file.history.some(entry => !entry.local));
+    return {...this.advise(file, view, saved, done), file};
+  }
+  advise(file, view, saved, done) {
     if (view?.push && view.blocked) return this.stale(file) ? {label: 'Compare the two texts', say: 'Blocked. Nothing was sent, so nobody loses their work.', run: 'conflict'}
-      : {label: 'Fix it on the instance', say: 'Blocked. Nothing was sent.', run: 'fix'};
+      : this.instance.production ? {label: 'Use a development instance', say: 'Blocked. Production is read-only.', run: 'fix'}
+      : {label: 'Choose another update set', say: 'Blocked. Default is never used.', run: 'fix'};
     if (view?.push) return {label: 'Approve and push', say: 'Check the user, update set and diff. Nothing has been sent yet.', run: 'approve'};
     if (view?.name === 'conflict') return {label: 'Keep my text', say: 'Your text on the left, theirs on the right. You decide.', run: 'keep'};
-    if (this.modified(start)) return {label: 'Save the file', say: 'Changed in the editor only.', run: 'save'};
+    if (this.modified(file.path)) return {label: 'Save the file', say: 'Changed in the editor only.', run: 'save'};
     if (saved) return {label: 'Review the push', say: `Saved on your computer. The instance still has revision ${file.now}.`, run: 'push'};
     if (done) return {label: 'Start again', say: 'Sent once, read back, and found in the update set.', run: 'reset'};
     return {label: 'Make an edit', say: this.stale(file) ? 'The record has changed on the instance. Your file has not.' : 'Type in the editor, or let the button do each step.', run: 'edit'};
   }
   step() {
-    const {run} = this.guide(), file = this.files[start];
+    const {run, file} = this.guide();
     if (run === 'reset') return this.reset();
     if (run === 'approve' || run === 'keep') {
       if (!this.choice) this.view.enter();
@@ -651,7 +669,7 @@ export class Demo {
     // Back to the script in normal mode, whatever is open. Its unsaved text stays.
     if (this.view?.push) this.close();
     Object.assign(this, {choice: null, question: null, shell: '', input: '', pending: '', count: '', mode: 'normal', connected: true});
-    this.edit(start);
+    this.edit(file.path);
     this.settle();
     if (run === 'conflict') return this.conflict(file);
     if (run === 'fix' || run === 'push') return this.push(file);
@@ -776,21 +794,25 @@ export class Demo {
       : [...i === null ? [] : ['-' + a[i]], ...j === null ? [] : ['+' + b[j]]]);
     return ['--- server ' + file.now, '+++ ' + file.path, ...out];
   }
+  shellBlocked(file, print) {
+    const {production, defaultSet} = this.instance, stale = this.stale(file), state = stale ? 'conflict' : 'held';
+    const problems = [production && ['production', 'this is a production instance, which is read-only; push to a development instance'],
+      defaultSet && ['default_set', 'the current update set is the Default set of its scope; choose another one in ServiceNow and push again'],
+      stale && ['stale_base', 'the text on the instance has changed; compare with nowsync diff <file> and choose with nowsync conflict <file>']].filter(Boolean);
+    if (!problems.length) return false;
+    const job = {id: (this.jobs.at(-1)?.id ?? 0) + 1, file, result: state + ': the update was not sent'};
+    this.jobs.push(job);
+    print(`Job ${job.id} ${state} ${origin} ${file.table}.script ${problems.map(([code]) => code).join(', ')}`, 'Value: unknown', 'Capture: unknown', ...problems.map(all => all.join(': ')));
+    return true;
+  }
   shellPush(file, print) {
     if (file.disk === file.base) return print('Nothing to push: the file is the same as its base');
     print(`Checked push ${origin} ${file.table}/${file.id}.script`, 'revision ' + file.now, 'User: ' + named.user, 'Scope: ' + named.scope,
       'Update set: ' + this.set + ' in progress', 'Production: ' + this.instance.production, ...this.unified(file));
-    const {production, defaultSet} = this.instance, stale = this.stale(file);
-    const problems = [production && ['production', 'this is a production instance, which is read-only; push to a development instance'],
-      defaultSet && ['default_set', 'the current update set is the Default set of its scope; choose another one in ServiceNow and push again'],
-      stale && ['stale_base', 'the text on the instance has changed; compare with nowsync diff <file> and choose with nowsync conflict <file>']].filter(Boolean);
-    if (problems.length) {
-      const job = {id: (this.jobs.at(-1)?.id ?? 0) + 1, file, result: `${stale ? 'conflict' : 'held'}: the update was not sent`};
-      this.jobs.push(job);
-      return print(`Job ${job.id} ${stale ? 'conflict' : 'held'} ${origin} ${file.table}.script ${problems.map(([code]) => code).join(', ')}`, 'Value: unknown', 'Capture: unknown', ...problems.map(all => all.join(': ')));
-    }
+    if (this.shellBlocked(file, print)) return;
     this.question = {prompt: 'Continue? [y/N] ', done: yes => {
       if (!yes) return print('Not pushed. The text stays in the file');
+      if (this.shellBlocked(file, print)) return;
       const job = {id: (this.jobs.at(-1)?.id ?? 0) + 1, file};
       this.jobs.push(job);
       this.send(file);
@@ -890,6 +912,7 @@ export class Demo {
 }
 
 const help = `This is a small imitation of Neovim. Nothing leaves this page.
+The plugin also shows the base text in diff and conflict.
 
 Move      h j k l  w b e  0 ^ $  gg G  /text n
 Edit      i a I A o O  x D C  dd cc yy p  dw cw ciw  u Ctrl-r

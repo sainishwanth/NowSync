@@ -192,3 +192,34 @@ test('the command in the shell is blocked as well', () => {
   type(d, 'nowsync push ' + path + '\n');
   assert.match(text(d), /Job 1 conflict .* stale_base/); assert.equal(d.question, null); assert.equal(d.files[path].now, 8);
 });
+
+const other = 'acmedev/x_acme_app/sys_script/Set greeting.script.js';
+test('the shell checks again after the answer', () => {
+  for (const spoil of [d => d.colleague(), d => { d.instance.production = true; }]) {
+    const d = new Demo(100, 40); type(d, 'x:wq\nnowsync push ' + path + '\n'); spoil(d); const {now, remote} = d.files[path]; type(d, 'y\n');
+    assert.equal(d.files[path].now, now); assert.equal(d.files[path].remote, remote); assert.doesNotMatch(text(d), /Job 1 verified/);
+  }
+});
+test('help closes an open question, so nothing is pushed behind it', () => {
+  const d = new Demo(100, 30); type(d, 'x:w\n:NowSyncLocal push\n\n'); d.help(); type(d, '2\n');
+  assert.equal(d.files[path].now, 7);
+});
+test('the guide follows the file under review and never drops other edits', () => {
+  let d = new Demo(100, 30); d.open(other); type(d, 'x:w\n'); d.instance.production = true; type(d, ':NowSyncLocal push\n');
+  d.step(); assert.match(text(d), /Push Set greeting/); d.step(); assert.equal(d.files[other].now, 4);
+  d = new Demo(100, 30); for (let i = 0; i < 4; i++) d.step();
+  assert.equal(d.guide().label, 'Start again');
+  d.open(other); type(d, 'x'); assert.equal(d.guide().label, 'Save the file');
+  d.step(); assert.equal(d.modified(other), false); d.step(); d.step(); assert.equal(d.files[other].now, 4);
+  assert.equal(d.guide().label, 'Start again');
+});
+test('Default shows no captures, and an open review is waiting in the queue', () => {
+  const d = new Demo(100, 30); for (let i = 0; i < 4; i++) d.step();
+  assert.equal(d.entries.length, 1); d.instance.defaultSet = true; assert.equal(d.entries.length, 0);
+  type(d, ':NowSyncLocal report\n'); assert.match(text(d), /0 records/);
+  const e = new Demo(100, 30); type(e, 'x:w\n:NowSyncLocal push\n:NowSyncLocal queue\n');
+  assert.match(text(e), /Job 1: awaiting approval: the update was not sent yet/);
+});
+test('the edit of a colleague always changes the text', () => {
+  const d = new Demo(100, 30), file = d.files[path]; file.remote = 'x'; d.colleague(); assert.match(file.remote, /x\n.*colleague/);
+});

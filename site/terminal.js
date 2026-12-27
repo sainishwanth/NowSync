@@ -1,7 +1,7 @@
 // Shows demo.js in the page and gives it the keys: the editor, the instance beside it, and the button for the next step.
 import {Demo, compare} from './demo.js';
 
-const box = document.querySelector('#demo'), output = box.querySelector('.term pre'), input = box.querySelector('textarea'), status = box.querySelector('[role=status]');
+const box = document.querySelector('#demo'), output = box.querySelector('.term pre'), input = box.querySelector('textarea'), status = box.querySelector('.guide [role=status]'), spoken = box.querySelector('.hidden');
 const demo = new Demo();
 
 function measure() {
@@ -9,7 +9,7 @@ function measure() {
   probe.textContent = 'x'.repeat(100);
   output.replaceChildren(probe);
   const width = probe.getBoundingClientRect().width / 100;
-  demo.size(Math.max(30, Math.min(110, Math.floor(output.clientWidth / width))), innerWidth < 600 ? 20 : 24);
+  demo.size(Math.max(30, Math.min(110, Math.floor(output.clientWidth / width))), innerWidth <= 560 ? 20 : 24);
 }
 function draw() {
   const {rows, cursor} = demo.screen();
@@ -36,6 +36,10 @@ function draw() {
   const {label, say} = demo.guide();
   next.textContent = label;
   if (status.textContent !== say) status.textContent = say;
+  // The terminal itself is only a picture for a screen reader, so its messages and pages are said here.
+  const {choice, view} = demo, page = view?.kind === 'review' || view?.kind === 'page' ? view.lines.filter(Boolean).join('. ') : '';
+  const said = choice ? `${choice.prompt} ${choice.items.map((item, n) => `${n + 1}: ${item}`).join(', ')}` : page || demo.message;
+  if (spoken.textContent !== said) spoken.textContent = said;
   instance();
 }
 const next = box.querySelector('[data-step]'), show = name => box.querySelector(`[data-show=${name}]`);
@@ -45,7 +49,7 @@ function instance() {
   const set = (name, text) => { if (show(name).textContent !== text) show(name).textContent = text; };
   set('revision', String(file.now));
   set('set', demo.set.replace(/ \(.*/, '') + (demo.instance.production ? ' (production)' : ''));
-  set('captured', demo.captured.map(file => file.name).join(', ') || 'Nothing yet');
+  set('captured', demo.entries.map(file => file.name).join(', ') || 'Nothing yet');
   if (file.remote === shown) return;
   const before = shown.split('\n'), lines = file.remote.split('\n');
   const same = new Set(compare(before, lines).filter(([i, j]) => i !== null && j !== null && before[i] === lines[j]).map(([, j]) => j));
@@ -88,7 +92,7 @@ for (const button of box.querySelectorAll('button')) button.addEventListener('cl
   if (key) press(key);
   else if (spoil === 'colleague') demo.colleague();
   else if (spoil) demo.instance[spoil] = !demo.instance[spoil];
-  else if (type) { if (!demo.view) demo.edit(demo.path); demo.mode = 'normal'; demo.command(type); }
+  else if (type) demo.help();
   else demo.step();
   draw();
   if (type && !matchMedia('(pointer: coarse)').matches) input.focus({preventScroll: true});
@@ -114,7 +118,6 @@ list.addEventListener('keydown', event => {
   choose(tabs[(tabs.indexOf(document.activeElement) + by + tabs.length) % tabs.length], true);
 });
 
-box.hidden = list.hidden = false;
 choose(tabs.find(tab => '#' + tab.getAttribute('aria-controls') === location.hash) ?? tabs[0]);
 function resize() { if (output.clientWidth) { measure(); draw(); } }
 addEventListener('resize', resize);

@@ -38,7 +38,7 @@ body:not(.home) .top {border-bottom:1px solid var(--line)}
 .intro h1 {font-size:clamp(2.2rem,4.1vw,3.3rem)}
 .intro p {font-size:1.12rem; line-height:1.5}
 
-.stage {background:linear-gradient(var(--mint) 300px,var(--paper) 300px)}
+.stage {background:linear-gradient(var(--mint) 360px,var(--paper) 360px)}
 .stage h2 {font-size:1rem; letter-spacing:0; margin-bottom:8px}
 .tabs {display:flex; flex-wrap:wrap; gap:4px 26px; margin-bottom:14px}
 .tabs[hidden] {display:none}
@@ -57,12 +57,15 @@ body:not(.home) .top {border-bottom:1px solid var(--line)}
 .record dd {margin:0; font-weight:650; text-align:right}
 .record pre {background:none; color:var(--ink); border-radius:0; margin:0; padding:6px 0 14px; font-size:12px; line-height:1.6}
 .record pre span {display:block; padding:0 16px; width:max-content; min-width:100%}
+/* The space of the demo before its script runs, so that the page does not jump. */
+.term pre {min-height:calc(24 * 1.45em)}
+.record pre {min-height:calc(12 * 1.6em + 20px)}
 .fresh {background:#c6f5e6; animation:arrive 1.6s ease-out}
 @keyframes arrive {from {background:var(--mint)}}
-.spoil {margin-top:18px}
-.spoil p {font-weight:700; margin:0 0 8px}
-.spoil button {display:block; width:100%; text-align:left; font:550 .95rem/1.3 "Schibsted Grotesk",sans-serif; padding:12px 14px; margin-bottom:6px; border:1.5px solid var(--ink); border-radius:8px; background:var(--paper); color:var(--ink); cursor:pointer}
-.spoil button:hover {background:var(--panel)}
+.spoil {display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:20px}
+.spoil p {font-weight:700; margin:0 6px 0 0}
+.spoil button {font:550 .95rem/1.3 "Schibsted Grotesk",sans-serif; padding:11px 14px; border:1.5px solid var(--ink); border-radius:8px; background:none; color:var(--ink); cursor:pointer}
+.spoil button:hover {background:#0c15211a}
 .spoil button[aria-pressed=true] {background:var(--ink); color:white}
 .text {font:inherit; border:0; padding:0; background:none; color:var(--link); text-decoration:underline; text-underline-offset:3px; cursor:pointer}
 .caption {font-size:.9rem; color:var(--muted); margin:14px 0 0}
@@ -70,9 +73,8 @@ body:not(.home) .top {border-bottom:1px solid var(--line)}
 .button.light:hover {background:white}
 
 .block {padding-block:clamp(60px,8vw,108px)}
-.block:not(.dark) + .block:not(.dark) {padding-top:0}
 .split {display:grid; grid-template-columns:minmax(0,5fr) minmax(0,7fr); gap:32px 60px; align-items:center}
-.split h2,.lead h2 {margin-bottom:18px}
+.split h2 {margin-bottom:18px}
 .shot {display:block; overflow:hidden; border-radius:10px; box-shadow:0 0 0 1px var(--line)}
 .shot img {width:100%}
 .split.picture {grid-template-columns:minmax(0,7fr) minmax(0,4fr); gap:32px 48px}
@@ -81,6 +83,7 @@ body:not(.home) .top {border-bottom:1px solid var(--line)}
 figure {margin:0}
 figcaption {font-size:.9rem; color:var(--muted); margin-top:10px}
 .dark {background:var(--ink); color:#dce7f1}
+.dark :focus-visible {outline-color:var(--mint)}
 .dark a {color:var(--mint)}
 .lead {max-width:680px}
 
@@ -167,9 +170,11 @@ footer nav a {display:inline-block; margin-right:20px; padding:4px 0; color:inhe
 @media (pointer:coarse) {.keys.touch {display:flex}}
 @media (max-width:560px) {
   .tabs {gap:4px 20px}
+  .term pre {min-height:calc(20 * 1.45em)}
+  .spoil p {width:100%}
   .guide {flex-direction:column; align-items:stretch; gap:10px}
   .guide p {min-height:3.2em}
-  .stage {background:linear-gradient(var(--mint) 420px,var(--paper) 420px)}
+  .stage {background:linear-gradient(var(--mint) 520px,var(--paper) 520px)}
   /* A whole window is too small to read here. Show the part that matters at full height; a tap opens all of it. */
   .shot img {height:auto; aspect-ratio:5/6; object-fit:cover; object-position:left}
   .shot.right img {object-position:78%}

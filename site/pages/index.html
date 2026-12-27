@@ -5,31 +5,32 @@ kind: home
 <section class="hero"><div class="wrap intro">
 <h1>Edit ServiceNow scripts in your own editor</h1>
 <div>
-<p>Open a script from the browser tab you're signed in to. Push it back after a review. There's no OAuth app and nothing to install on the instance.</p>
+<p>Open a script from the browser tab you're signed in to. Push it back after a review. You install a small program, a browser extension and an editor plugin. Nothing goes on the instance.</p>
 <a class="button" href="download.html">Download the beta</a><a class="button plain" href="docs/index.html">Read the docs</a>
 </div>
 </div></section>
 
-<noscript><style>.panel[hidden] {display:block!important; margin-top:48px}</style></noscript>
+<noscript><style>.tabs,#demo {display:none!important} .panel[hidden] {display:block!important; margin-top:48px}</style></noscript>
 <section class="stage" id="try" aria-label="Try NowSync"><div class="wrap">
-<div class="tabs" role="tablist" aria-label="Editor" hidden><button type="button" role="tab" id="tab-neovim" aria-controls="neovim" aria-selected="true">Try Neovim</button><button type="button" role="tab" id="tab-emacs" aria-controls="emacs" aria-selected="false" tabindex="-1">See Emacs</button><button type="button" role="tab" id="tab-vscode" aria-controls="vscode" aria-selected="false" tabindex="-1">See VS Code</button></div>
+<div class="tabs" role="tablist" aria-label="Editor"><button type="button" role="tab" id="tab-neovim" aria-controls="neovim" aria-selected="true">Try Neovim</button><button type="button" role="tab" id="tab-emacs" aria-controls="emacs" aria-selected="false" tabindex="-1">See Emacs</button><button type="button" role="tab" id="tab-vscode" aria-controls="vscode" aria-selected="false" tabindex="-1">See VS Code</button></div>
 
 <div class="panel" id="neovim" role="tabpanel" aria-labelledby="tab-neovim">
-<div id="demo" hidden>
-<div class="guide"><button type="button" class="button" data-step></button><p role="status"></p></div>
+<div id="demo">
+<div class="guide"><button type="button" class="button" data-step>Make an edit</button><p role="status">Type in the editor, or let the button do each step.</p></div>
+<div class="spoil" role="group" aria-labelledby="spoil"><p id="spoil">Try to break it:</p><button type="button" data-spoil="colleague">A colleague edits the record</button><button type="button" data-spoil="defaultSet" aria-pressed="false">Use the Default update set</button><button type="button" data-spoil="production" aria-pressed="false">Make it production</button></div>
 <div class="board">
-<div class="side-a"><h2>On your computer</h2>
+<div><h2>On your computer</h2>
 <div class="term"><textarea aria-label="Neovim demo. Type Neovim commands here. In normal mode, Tab leaves the demo." autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" rows="1"></textarea><pre aria-hidden="true"></pre></div>
 <div class="keys touch"><button type="button" data-key="Escape">Esc</button><button type="button" data-key="Enter">Enter</button><button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="k">Up</button><button type="button" data-key="j">Down</button></div>
 </div>
-<div class="side-b"><h2>On the instance</h2>
+<div><h2>On the instance</h2>
 <div class="record">
-<dl><div><dt>Revision</dt><dd data-show="revision"></dd></div><div><dt>Update set</dt><dd data-show="set"></dd></div><div><dt>Captured</dt><dd data-show="captured"></dd></div></dl>
+<dl><div><dt>Revision</dt><dd data-show="revision">7</dd></div><div><dt>Update set</dt><dd data-show="set">Greeting work</dd></div><div><dt>Captured</dt><dd data-show="captured">Nothing yet</dd></div></dl>
 <pre data-show="script" tabindex="0" role="region" aria-label="Script on the instance"></pre>
 </div>
-<div class="spoil" role="group" aria-labelledby="spoil"><p id="spoil">Try to break it</p><button type="button" data-spoil="colleague">A colleague edits the record</button><button type="button" data-spoil="defaultSet" aria-pressed="false">Use the Default update set</button><button type="button" data-spoil="production" aria-pressed="false">Make it production</button></div>
 </div>
 </div>
+<p class="hidden" role="status"></p>
 <p class="caption">An imitation that runs in this page, with the plugin's own messages. Click the editor to type. <button type="button" class="text" data-run="help">Show the commands</button></p>
 </div>
 <noscript><img class="shot" src="images/neovim.webp" width="1962" height="1454" alt="Neovim showing the NowSync push review above a side-by-side diff of the instance text and the saved file"></noscript>
@@ -61,8 +62,8 @@ kind: home
 <a class="shot right" href="images/browser.webp"><img src="images/browser.webp" width="2400" height="1520" loading="lazy" alt="A browser with a Script Include. The NowSync popup shows the instance, user, scope and update set, with Send scripts to set to VS Code and a button Open in VS Code"></a>
 <div>
 <h2>It starts from the record you have open</h2>
-<p>Click the NowSync icon on a saved script and pick your editor, or press Alt+Shift+O. One command pulls a whole application scope.</p>
-<p>Your session stays in the browser, and the scripts stay on your computer.</p>
+<p>Click the NowSync icon on a saved script and pick your editor, or press Alt+Shift+O. One command pulls every supported script of an application scope.</p>
+<p>Pushing is off until you turn it on for an instance. Your session stays in the browser.</p>
 <p><a href="features.html">All features and supported scripts</a></p>
 </div>
 </div></section>
@@ -71,6 +72,6 @@ kind: home
 <h2>Before you rely on it</h2>
 <div>
 <p>NowSync is a beta. Live pushes have been tested with Script Includes, from Brave on Linux. The builds are unsigned, so Windows and macOS may warn you.</p>
-<p>ServiceNow can't lock a record during a push. A save by someone else in the moment after the last check can be overwritten. NowSync keeps the text it read before, so you can restore it. <a href="docs/user-guide.html#push">How pushing works</a></p>
+<p>ServiceNow can't lock a record during a push. A save by someone else in the moment after the last check can be overwritten. NowSync keeps only the text it read before the push, so that save can't be restored from it. <a href="docs/user-guide.html#push">How pushing works</a></p>
 <a class="button light" href="download.html">Download {{version}}</a>
 </div></div></section>
