@@ -38,7 +38,7 @@ func clients(t *testing.T, root, browser, vscode string) {
 	t.Helper()
 	write(t, `{"version":"`+browser+`"}`, 0600, root, "clients", "browser", "dist", "manifest.json")
 	write(t, "code", 0600, root, "clients", "browser", "dist", "worker.js")
-	neovim(t, root)
+	sources(t, root)
 	vsix := filepath.Join(root, "clients", "vscode", "nowsync.vsix")
 	write(t, "", 0600, vsix)
 	f, err := os.Create(vsix)
@@ -61,15 +61,18 @@ func clients(t *testing.T, root, browser, vscode string) {
 	}
 }
 
-// neovim adds a plugin, with a test that no user needs and notes that git does
+// sources adds the editor clients that are shipped as they are, with a test that no user needs and notes that git does
 // not know.
-func neovim(t *testing.T, root string) {
+func sources(t *testing.T, root string) {
 	t.Helper()
 	for _, name := range []string{"README.md", "doc/help.txt", "lua/client/init.lua", "plugin/client.lua", "tests/run.lua"} {
 		write(t, name, 0600, root, "clients", "neovim", filepath.FromSlash(name))
 	}
+	for _, name := range []string{"README.md", "nowsync.el", "tests/nowsync-test.el"} {
+		write(t, name, 0600, root, "clients", "emacs", filepath.FromSlash(name))
+	}
 	// The files have to be known to git, but need no commit.
-	for _, args := range [][]string{{"init", "-q"}, {"add", "clients/neovim"}} {
+	for _, args := range [][]string{{"init", "-q"}, {"add", "clients/neovim", "clients/emacs"}} {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = root
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -243,7 +246,7 @@ func TestReleaseChecksumsCoverEveryFile(t *testing.T) {
 		}
 	}
 	start := "nowsync-" + version + "-"
-	want := []string{"SHA256SUMS", start + "aur.zip", start + "darwin-amd64.zip", start + "darwin-arm64.zip", start + "extension.zip", start + "linux-amd64.zip", start + "linux-arm64.zip", start + "neovim.zip", start + "vscode.vsix", start + "windows-amd64.zip"}
+	want := []string{"SHA256SUMS", start + "aur.zip", start + "darwin-amd64.zip", start + "darwin-arm64.zip", start + "emacs.zip", start + "extension.zip", start + "linux-amd64.zip", start + "linux-arm64.zip", start + "neovim.zip", start + "vscode.vsix", start + "windows-amd64.zip"}
 	if !slices.Equal(names, want) {
 		t.Fatal(names)
 	}
@@ -456,12 +459,12 @@ func TestAReleaseBuildsTheClientsAgain(t *testing.T) {
 func TestAllZipsWithoutVSIX(t *testing.T) {
 	root := small(t)
 	write(t, `{"version":"`+version+`"}`, 0600, root, "clients", "browser", "dist", "manifest.json")
-	neovim(t, root)
+	sources(t, root)
 	if err := run(root, testCommit, []string{"all"}); err != nil {
 		t.Fatal(err)
 	}
 	sums := text(t, root, "dist", "SHA256SUMS")
-	if strings.Count(sums, ".zip\n") != 7 || !strings.Contains(sums, "-extension.zip") || !strings.Contains(sums, "-neovim.zip") {
+	if strings.Count(sums, ".zip\n") != 8 || !strings.Contains(sums, "-emacs.zip") || !strings.Contains(sums, "-extension.zip") || !strings.Contains(sums, "-neovim.zip") {
 		t.Fatal(sums)
 	}
 	for _, s := range systems {
@@ -481,13 +484,13 @@ func TestAllZipsWithoutVSIX(t *testing.T) {
 				t.Error(f.Name, f.Mode())
 			}
 		}
-		if !slices.Equal(names, []string{"INSTALL.txt", "THIRD-PARTY-NOTICES.txt", "docs/PRIVACY.md", "docs/TROUBLESHOOTING.md", "docs/USER_GUIDE.md", "extension/manifest.json", s.program(), "SHA256SUMS"}) {
+		if !slices.Equal(names, []string{"INSTALL.txt", "LICENSE", "THIRD-PARTY-NOTICES.txt", "docs/PRIVACY.md", "docs/TROUBLESHOOTING.md", "docs/USER_GUIDE.md", "extension/manifest.json", s.program(), "SHA256SUMS"}) {
 			t.Error(names)
 		}
 	}
 }
 
-func TestNeovimPluginWithoutItsTests(t *testing.T) {
+func TestEditorClientsWithoutTheirTests(t *testing.T) {
 	root := small(t)
 	clients(t, root, version, version)
 	if err := release(root, testCommit); err != nil {
@@ -496,11 +499,16 @@ func TestNeovimPluginWithoutItsTests(t *testing.T) {
 	if names, _ := zipped(t, root, "neovim.zip"); !slices.Equal(names, []string{"README.md", "doc/help.txt", "lua/client/init.lua", "plugin/client.lua"}) {
 		t.Fatal(names)
 	}
-	if err := os.RemoveAll(filepath.Join(root, "clients", "neovim")); err != nil {
-		t.Fatal(err)
+	if names, _ := zipped(t, root, "emacs.zip"); !slices.Equal(names, []string{"README.md", "nowsync.el"}) {
+		t.Fatal(names)
 	}
-	if err := release(root, testCommit); err == nil {
-		t.Fatal("a release without the Neovim plugin")
+	for _, editor := range []string{"emacs", "neovim"} {
+		if err := os.RemoveAll(filepath.Join(root, "clients", editor)); err != nil {
+			t.Fatal(err)
+		}
+		if err := release(root, testCommit); err == nil {
+			t.Fatal("a release without the client for", editor)
+		}
 	}
 }
 
@@ -527,7 +535,7 @@ func TestArchPackageNamesThisRelease(t *testing.T) {
 		}
 		return strings.Fields(strings.NewReplacer(`"`, "", "'", "").Replace(found[1]))
 	}
-	for suffix, files := range map[string][]string{"": {"neovim.zip", "vscode.vsix"}, "_x86_64": {"linux-amd64.zip"}, "_aarch64": {"linux-arm64.zip"}} {
+	for suffix, files := range map[string][]string{"": {"neovim.zip", "emacs.zip", "vscode.vsix"}, "_x86_64": {"linux-amd64.zip"}, "_aarch64": {"linux-arm64.zip"}} {
 		var sources, sums []string
 		for _, file := range files {
 			sources = append(sources, "$_files/nowsync-$pkgver-"+file)
@@ -547,7 +555,7 @@ func TestArchPackageNamesThisRelease(t *testing.T) {
 	}
 	// It is the first file that a person opens, and nothing can be downloaded.
 	top, _, _ := strings.Cut(pkgbuild, "\npkgname=")
-	for _, words := range []string{"makepkg -si", "not public", "cannot download", "neovim.zip", "vscode.vsix", "linux-amd64.zip", "linux-arm64.zip"} {
+	for _, words := range []string{"makepkg -si", "not public", "cannot download", "neovim.zip", "emacs.zip", "vscode.vsix", "linux-amd64.zip", "linux-arm64.zip"} {
 		if !strings.Contains(top, words) {
 			t.Error("the top of PKGBUILD does not mention", words)
 		}
@@ -623,7 +631,8 @@ func TestArchPackageBuilds(t *testing.T) {
 		slices.Sort(names)
 		want := []string{".BUILDINFO", ".INSTALL", ".MTREE", ".PKGINFO", "usr/bin/nowsync",
 			"usr/share/doc/nowsync-bin/PRIVACY.md", "usr/share/doc/nowsync-bin/TROUBLESHOOTING.md", "usr/share/doc/nowsync-bin/USER_GUIDE.md",
-			"usr/share/licenses/nowsync-bin/THIRD-PARTY-NOTICES.txt",
+			"usr/share/licenses/nowsync-bin/LICENSE", "usr/share/licenses/nowsync-bin/THIRD-PARTY-NOTICES.txt",
+			"usr/share/nowsync/emacs/README.md", "usr/share/nowsync/emacs/nowsync.el",
 			"usr/share/nowsync/extension/manifest.json", "usr/share/nowsync/extension/worker.js",
 			"usr/share/nowsync/neovim/README.md", "usr/share/nowsync/neovim/doc/help.txt", "usr/share/nowsync/neovim/lua/client/init.lua", "usr/share/nowsync/neovim/plugin/client.lua",
 			"usr/share/nowsync/nowsync.vsix"}

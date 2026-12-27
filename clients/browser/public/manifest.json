@@ -1,7 +1,7 @@
 {
   "name": "NowSync",
   "description": "Open saved ServiceNow scripts in your own editor.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "manifest_version": 3,
   "minimum_chrome_version": "106",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5s/3OfhlFrZbI5Un22Ln0W8Wopna3Ze6XFLcPsS6JoxSo3OehNlDfBRl7QmxyG7F2o8rNyz4jLe2lujNCHuBmJNMGEkozdMU/7bFua8zIo7INev26xTBTLUQuu0RmSPpecC2ynlVkY9zkrooSBomLqwi0P7w2yGju5SHt5rj0IZNUymnuOqA6JPa/1r9O3FPfWvan816d7GExflM+srK5zjyx/6BBLLQ8Bcwcdv5ayiWYI+whfaLB4tW86kbRbeuZnx659xi5KvGWe96WgH1FO0/qLRWOXMA2SSDIwfqDK6rFnmM2zAnUkgpqSnL+1QsPs/ideSsToBLNMrHWBsDgQIDAQAB",

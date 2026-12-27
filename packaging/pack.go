@@ -88,6 +88,11 @@ func assemble(dir, root, title string) ([]string, error) {
 		"INSTALL.txt":             title + strings.ReplaceAll(installText, "@VERSION@", version),
 		"THIRD-PARTY-NOTICES.txt": notices,
 	}
+	license, err := os.ReadFile(filepath.Join(root, "LICENSE"))
+	if err != nil {
+		return nil, err
+	}
+	files["LICENSE"] = string(license)
 	for _, name := range guideNames {
 		b, err := os.ReadFile(filepath.Join(root, "docs", name))
 		if err != nil {

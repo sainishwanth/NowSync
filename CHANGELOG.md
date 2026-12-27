@@ -4,7 +4,16 @@
 
 - Nineteen more fields can be opened, refreshed, compared and pulled: widget client scripts and link functions, UI actions, UI pages, UI macros, catalog client scripts, scheduled scripts, fix scripts, script actions, scripted REST resources, Angular providers, Service Portal style sheets, and headers and footers. They cannot be pushed yet.
 
-## 0.2.0 (unreleased)
+## 0.2.1
+
+- NowSync works in Emacs 28.1 or newer: open, refresh, compare, push after a review, conflicts, history, queue, update set report, scope pull and a list of the workspace. The release has an Emacs package, and the Arch Linux package installs it.
+- The popup keeps the chosen editor under Send scripts to: Neovim, VS Code, Emacs or only a file. Alt+Shift+O uses it too. Before, the choice was lost when the popup closed.
+- NowSync has the MIT licence. Every package holds it.
+- The privacy policy no longer has a placeholder for a contact.
+- To go back to 0.2.0, first clear `default-editor` and `editor.emacs` if they name Emacs, because 0.2.0 refuses them.
+- Update the program and the browser extension together. An older extension refuses replies that name Emacs.
+
+## 0.2.0
 
 - Release builds show the version and commit in `version`, `doctor` and the installation record.
 - Unsigned packages cover Windows x64, Linux x64 and arm64, and macOS Intel and Apple silicon. The release includes checksums, a browser extension zip, the Neovim plugin, a VS Code package and the files for an Arch Linux package.

@@ -1,8 +1,8 @@
 # Troubleshooting
 
-This is a pre-release, and the builds are unsigned. Nothing is published. Someone has to give you the zip, or you build an unsigned one with `go run ./packaging` in the source repository. How to check it is in [USER_GUIDE.md](USER_GUIDE.md). Start with `nowsync doctor`. It prints what is wrong and the next step.
+This is a pre-release, and the builds are unsigned. Get the zip from [GitHub Releases](https://github.com/sainishwanth/NowSync/releases), or build an unsigned one with `go run ./packaging` in the source repository. How to check it is in [USER_GUIDE.md](USER_GUIDE.md). Start with `nowsync doctor`. It prints what is wrong and the next step.
 
-The command, the popup, Neovim and VS Code each print their own sentence. Do what that sentence says. This page does not list those sentences again. It covers the program name, the service, install and removal, a push that did not come back verified, and the exit codes.
+The command, the popup, Neovim, VS Code and Emacs each print their own sentence. Do what that sentence says. This page does not list those sentences again. It covers the program name, the service, install and removal, a push that did not come back verified, and the exit codes.
 
 `nowsync help` lists the commands. A source build says `nowsync dev`. A packaged build says its version.
 
@@ -23,7 +23,7 @@ Windows            where.exe nowsync
                    nowsync version
 ```
 
-On Windows the first line from `where.exe` is the one that runs. Put the NowSync program folder at the front of PATH, or call the program by its full path. Set that full path in Neovim with `cmd` and in VS Code with `nowsync.binary`. Then run `nowsync stop` so the next command starts the copy you just chose. Run `nowsync doctor` again.
+On Windows the first line from `where.exe` is the one that runs. Put the NowSync program folder at the front of PATH, or call the program by its full path. Set that full path in Neovim with `cmd` in VS Code with `nowsync.binary` and in Emacs with `nowsync-command`. Then run `nowsync stop` so the next command starts the copy you just chose. Run `nowsync doctor` again.
 
 ## The service does not start
 
@@ -151,17 +151,17 @@ Cause: That connected instance failed the check doctor just made. The reason is 
 
 Fix: Do what that sentence says.
 
-Symptom: `the program for neovim is missing` or the same for vscode.
+Symptom: `the program for neovim is missing` or the same for vscode or emacs.
 
-Cause: `editor.neovim` or `editor.vscode` points at a file that is gone.
+Cause: `editor.neovim`, `editor.vscode` or `editor.emacs` points at a file that is gone.
 
 Fix: `nowsync config set editor.<name> <program> {file}`, or set the key with no value to clear it.
 
 Symptom: `no editor is connected or configured`.
 
-Cause: Neither Neovim nor VS Code is connected, and neither has a start command.
+Cause: No editor is connected, and none has a start command.
 
-Fix: Start the editor plugin, or set `editor.neovim` or `editor.vscode`.
+Fix: Start the editor plugin, or set `editor.neovim`, `editor.vscode` or `editor.emacs`.
 
 Symptom: `the workspace <path> is not a writable folder`.
 
@@ -361,7 +361,7 @@ Exporting or abandoning alone does not free space. Discard clears the proposed t
 
 ## The sentence on screen
 
-The popup, Neovim and VS Code use their own words for the same result. Follow the sentence you see. When it tells you to run `nowsync doctor`, or when the service will not start, do that.
+The popup, Neovim, VS Code and Emacs use their own words for the same result. Follow the sentence you see. When it tells you to run `nowsync doctor`, or when the service will not start, do that.
 
 A Neovim connection that cannot find the program says `the program nowsync was not found. Install nowsync, or set cmd to its full path`. `:NowSyncLocal pull` stops at `the program nowsync was not found`. Those are not the same sentence. `:checkhealth nowsync_client` says `<program> was not found. Install nowsync or configure cmd.` Set `cmd` to the full path, or put the right program first on PATH.
 
@@ -371,15 +371,15 @@ A wrong command line prints the usage and exits with 2. `nowsync help`.
 
 ## Settings
 
-`nowsync config list` prints every setting and the path of the settings file. The keys are `default-editor`, `editor.neovim`, `editor.vscode` and `workspace`. `nowsync config set <key>` with no value returns that setting to its default. The default editor is `ask`, which does not start an editor.
+`nowsync config list` prints every setting and the path of the settings file. The keys are `default-editor`, `editor.neovim`, `editor.vscode`, `editor.emacs` and `workspace`. `nowsync config set <key>` with no value returns that setting to its default. The default editor is `ask`, which does not start an editor.
 
-Symptom: `unknown setting; use default-editor, editor.neovim, editor.vscode, workspace`. Exit code 2.
+Symptom: `unknown setting; use default-editor, editor.neovim, editor.vscode, editor.emacs, workspace`. Exit code 2.
 
 Cause: `config set` or `config get` was given another key.
 
 Fix: Use one of those four keys.
 
-Symptom: `default-editor must be neovim, vscode, ask or none`.
+Symptom: `default-editor must be neovim, vscode, emacs, ask or none`.
 
 Cause: The value is not one of those words.
 
@@ -391,7 +391,7 @@ Cause: The path is relative, or it contains a control character.
 
 Fix: Pass a full path.
 
-Symptom: `only neovim and vscode can be configured`.
+Symptom: `only neovim, vscode and emacs can be configured`.
 
 Cause: The settings file names another editor.
 

@@ -1,5 +1,6 @@
 # Put these files of the same release beside this one:
 #   nowsync-@VERSION@-neovim.zip
+#   nowsync-@VERSION@-emacs.zip
 #   nowsync-@VERSION@-vscode.vsix
 #   nowsync-@VERSION@-linux-amd64.zip, or
 #   nowsync-@VERSION@-linux-arm64.zip on an ARM computer (aarch64)
@@ -11,23 +12,25 @@
 pkgname=nowsync-bin
 pkgver=@VERSION@
 pkgrel=1
-pkgdesc='Edit ServiceNow scripts in Neovim or VS Code through the signed-in browser (unsigned pre-release)'
+pkgdesc='Edit ServiceNow scripts in Neovim, VS Code or Emacs through the signed-in browser (unsigned pre-release)'
 arch=('x86_64' 'aarch64')
 url='https://github.com/sainishwanth/NowSync'
-license=('LicenseRef-NowSync')
+license=('MIT')
 provides=('nowsync')
 conflicts=('nowsync')
 optdepends=('neovim: edit in Neovim'
+            'emacs: edit in Emacs'
             'visual-studio-code-bin: edit in VS Code')
 # The program carries its checksum in the release, so it is installed unchanged.
 options=('!strip' '!debug')
 install=nowsync-bin.install
 _files="$url/releases/download/v$pkgver"
-source=("$_files/nowsync-$pkgver-neovim.zip" "$_files/nowsync-$pkgver-vscode.vsix")
+source=("$_files/nowsync-$pkgver-neovim.zip" "$_files/nowsync-$pkgver-emacs.zip" "$_files/nowsync-$pkgver-vscode.vsix")
 source_x86_64=("$_files/nowsync-$pkgver-linux-amd64.zip")
 source_aarch64=("$_files/nowsync-$pkgver-linux-arm64.zip")
-noextract=("nowsync-$pkgver-neovim.zip" "nowsync-$pkgver-linux-amd64.zip" "nowsync-$pkgver-linux-arm64.zip")
+noextract=("nowsync-$pkgver-neovim.zip" "nowsync-$pkgver-emacs.zip" "nowsync-$pkgver-linux-amd64.zip" "nowsync-$pkgver-linux-arm64.zip")
 sha256sums=('@NEOVIM@'
+            '@EMACS@'
             '@VSCODE@')
 sha256sums_x86_64=('@AMD64@')
 sha256sums_aarch64=('@ARM64@')
@@ -36,10 +39,11 @@ prepare() {
   local machine=amd64
   if [[ $CARCH == aarch64 ]]; then machine=arm64; fi
   # Both archives have a file list and a guide at the top.
-  rm -rf program neovim
-  mkdir program neovim
+  rm -rf program neovim emacs
+  mkdir program neovim emacs
   bsdtar -xf "nowsync-$pkgver-linux-$machine.zip" -C program
   bsdtar -xf "nowsync-$pkgver-neovim.zip" -C neovim
+  bsdtar -xf "nowsync-$pkgver-emacs.zip" -C emacs
 }
 
 check() {
@@ -51,8 +55,8 @@ package() {
   local share="$pkgdir/usr/share/nowsync"
   install -Dm755 program/nowsync "$pkgdir/usr/bin/nowsync"
   install -dm755 "$share"
-  cp -r --no-preserve=ownership program/extension neovim "$share/"
+  cp -r --no-preserve=ownership program/extension neovim emacs "$share/"
   install -Dm644 "nowsync-$pkgver-vscode.vsix" "$share/nowsync.vsix"
   install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" program/docs/*.md
-  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" program/THIRD-PARTY-NOTICES.txt
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" program/LICENSE program/THIRD-PARTY-NOTICES.txt
 }

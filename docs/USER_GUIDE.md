@@ -2,7 +2,7 @@
 
 This is a pre-release. The builds are unsigned and not notarized, and the extension is not from a browser store. Windows and macOS may warn about the program or block it. Run it only if you trust the person you got it from.
 
-A program you build yourself reports `nowsync dev`. A packaged build reports its version and, when it was set, the commit. This guide is for version 0.2.0.
+A program you build yourself reports `nowsync dev`. A packaged build reports its version and, when it was set, the commit. This guide is for version 0.2.1.
 
 NowSync opens a saved ServiceNow script as a file on your computer. The browser tab you are already signed in to does the reading and writing. NowSync does not need an application registry, an OAuth setup, or any other change on the instance. The session cookie and the user token stay in the page.
 
@@ -73,6 +73,7 @@ The toolbar can still preview a Script Include when the service is not running. 
 - Chrome, Brave, Chromium or Edge, version 106 or newer. Incognito windows are not used.
 - A signed-in tab on `https://<name>.service-now.com`.
 - For Neovim: Neovim 0.10 or newer.
+- For Emacs: Emacs 28.1 or newer.
 - For VS Code: VS Code 1.150 or newer. The extension does not run in an untrusted workspace.
 - To build from the source repository: the Go version in its `go.mod` (Go 1.27) and Node.js. The release steps use Node 26.
 
@@ -82,16 +83,17 @@ A release has these files. You need the zip for your computer, and the package o
 
 | File | Holds |
 |---|---|
-| `nowsync-0.2.0-<system>.zip` | The program, the browser extension, this guide and the licences of third-party code |
-| `nowsync-0.2.0-neovim.zip` | The Neovim plugin |
-| `nowsync-0.2.0-vscode.vsix` | The VS Code extension |
-| `nowsync-0.2.0-aur.zip` | The files that build a package for Arch Linux |
-| `nowsync-0.2.0-extension.zip` | Only the browser extension |
+| `nowsync-0.2.1-<system>.zip` | The program, the browser extension, this guide and the licences of third-party code |
+| `nowsync-0.2.1-neovim.zip` | The Neovim plugin |
+| `nowsync-0.2.1-emacs.zip` | The Emacs client |
+| `nowsync-0.2.1-vscode.vsix` | The VS Code extension |
+| `nowsync-0.2.1-aur.zip` | The files that build a package for Arch Linux |
+| `nowsync-0.2.1-extension.zip` | Only the browser extension |
 | `SHA256SUMS` | The checksum of each file above |
 
-There is no public release yet. Someone has to give you these files, or you build them in the source repository. In its top folder, `go run ./packaging` writes one zip for this computer there, and prints its path. `go run ./packaging release` writes all files of the table into `dist/`. The steps are in the file `docs/RELEASING.md` of the source repository.
+Download them from [GitHub Releases](https://github.com/sainishwanth/NowSync/releases), or build them in the source repository. In its top folder, `go run ./packaging` writes one zip for this computer there, and prints its path. `go run ./packaging release` writes all files of the table into `dist/`. The steps are in the file `docs/RELEASING.md` of the source repository.
 
-Use the zip for your computer. The names use `amd64` for 64-bit Intel and `arm64` for 64-bit ARM: `windows-amd64`, `linux-amd64`, `linux-arm64`, `darwin-amd64`, `darwin-arm64`. A release file is named `nowsync-0.2.0-` plus that system, such as `nowsync-0.2.0-windows-amd64.zip`.
+Use the zip for your computer. The names use `amd64` for 64-bit Intel and `arm64` for 64-bit ARM: `windows-amd64`, `linux-amd64`, `linux-arm64`, `darwin-amd64`, `darwin-arm64`. A release file is named `nowsync-0.2.1-` plus that system, such as `nowsync-0.2.1-windows-amd64.zip`.
 
 When `SHA256SUMS` sits beside those files, check it before you unpack. It lists the zip files and the `.vsix`. When you have only some of them, add `--ignore-missing` on Linux or macOS. It shows that those files were not damaged. It does not show who made them. It does not list the program inside the zip.
 
@@ -144,7 +146,7 @@ Put that line in the shell file you already use if you want it after a new login
 
 ### Arch Linux
 
-`nowsync-0.2.0-aur.zip` holds a `PKGBUILD`. It is not in the AUR. Unpack it into an empty folder, and copy the `linux` zip for your computer, the `neovim` zip and the `vsix` into the same folder. They are not public, so `makepkg` cannot download them. In that folder, as your own user:
+`nowsync-0.2.1-aur.zip` holds a `PKGBUILD`. It is not in the AUR. Unpack it into an empty folder, and copy the `linux` zip for your computer, the `neovim` and `emacs` zips and the `vsix` into the same folder. `makepkg` reads them from that folder and does not download them. In that folder, as your own user:
 
 ```sh
 makepkg -si
@@ -162,7 +164,7 @@ Then register the browser that you use:
 /usr/bin/nowsync host install --browser brave --extension-id fkkjlbnipecgbggiglbjmjhidjjemmgp
 ```
 
-The program is `/usr/bin/nowsync`. The extension, the Neovim plugin and the VS Code package are in `/usr/share/nowsync`, this guide is in `/usr/share/doc/nowsync-bin`, and the licences of third-party code are in `/usr/share/licenses/nowsync-bin`. Load `/usr/share/nowsync/extension` in the browser.
+The program is `/usr/bin/nowsync`. The extension, the Neovim plugin, the Emacs client and the VS Code package are in `/usr/share/nowsync`, this guide is in `/usr/share/doc/nowsync-bin`, and the licences of third-party code are in `/usr/share/licenses/nowsync-bin`. Load `/usr/share/nowsync/extension` in the browser.
 
 Pacman updates and removes this program. Do not run `nowsync install`, because that makes a second copy. After an update run `/usr/bin/nowsync stop` and reload the extension. Before you remove the package, stop the service and remove the registrations:
 
@@ -213,7 +215,7 @@ Windows            where.exe nowsync
                    nowsync version
 ```
 
-`where.exe` lists every match. The first one is the one that runs. `nowsync version` prints the version of that file. NowSync says `nowsync dev (protocol 1.1)` or `nowsync 0.2.0` with a protocol version. `nowsync doctor` also says when the running service and the program you just typed are different versions, and tells you to check which one is first on PATH.
+`where.exe` lists every match. The first one is the one that runs. `nowsync version` prints the version of that file. NowSync says `nowsync dev (protocol 1.1)` or `nowsync 0.2.1` with a protocol version. `nowsync doctor` also says when the running service and the program you just typed are different versions, and tells you to check which one is first on PATH.
 
 Put the NowSync program folder at the front of PATH, or call the program by its full path. In Neovim and VS Code you can set that full path and ignore PATH.
 
@@ -262,7 +264,7 @@ A personal developer instance whose host is `dev` and at least five digits, such
 
 ## Open a first script
 
-Open the form of a saved Script Include, business rule, client script, UI script or widget. In the popup, choose Open in editor. For a widget, choose `script`, `template` or `css` first. The shortcut Alt+Shift+O is the one the extension suggests. It opens the `script` field.
+Open the form of a saved Script Include, business rule, client script, UI script or widget. In the popup, pick your editor under **Send scripts to** and choose Open. The choice is kept. For a widget, choose `script`, `template` or `css` first. The shortcut Alt+Shift+O is the one the extension suggests. It opens the `script` field.
 
 From a terminal, a Script Include is:
 
@@ -282,7 +284,7 @@ The command prints the file path. It also says whether an editor opened it, is s
 nowsync config set default-editor neovim
 ```
 
-`vscode` works the same way. `ask` is the default and does not start an editor. `none` only writes the file. The popup has the same editor choice.
+`vscode` works the same way. `ask` is the default and does not start an editor. `none` only writes the file. In the popup, **Send scripts to** chooses Neovim, VS Code, Emacs or only a file. The browser keeps that choice for Open and for Alt+Shift+O on every instance. Default editor uses the setting above.
 
 To start an editor from NowSync, set the program and its arguments. `{file}` becomes the file path. Arguments are passed as they are. There is no shell, so quotes, `$` and `~` are not special. The program is looked up once and stored as an absolute path.
 
@@ -295,7 +297,7 @@ On Windows, use `Code.exe`, not `code.cmd`. Batch files are refused. A browser c
 
 An editor that is already connected is used first. Otherwise NowSync starts the configured program.
 
-`nowsync config list` prints every setting and the path of the settings file. `nowsync config set <key>` with no value returns that setting to its default. The keys are `default-editor`, `editor.neovim`, `editor.vscode` and `workspace`.
+`nowsync config list` prints every setting and the path of the settings file. `nowsync config set <key>` with no value returns that setting to its default. The keys are `default-editor`, `editor.neovim`, `editor.vscode`, `editor.emacs` and `workspace`.
 
 ## Edit
 
@@ -320,7 +322,7 @@ nowsync diff <file> --with https://acmedevtest.service-now.com
 
 `--history` uses a saved copy from `nowsync history <file>` and does not need a browser. `--with` needs the full origin and a browser connected to that instance. It looks up the same table, sys_id and field. It does not search by name. The two flags cannot be combined.
 
-In Neovim, `:NowSyncLocal diff` shows the base, the file and the instance. In VS Code, Compare with instance shows the saved file beside the instance text.
+In Neovim, `:NowSyncLocal diff` shows the base, the file and the instance. In Emacs, `nowsync-diff` shows your changes and those on the instance. In VS Code, Compare with instance shows the saved file beside the instance text.
 
 ## Push
 
@@ -385,7 +387,7 @@ The 64 MiB queue limit counts the proposed and previous texts of all jobs except
 
 ## Neovim
 
-Needs Neovim 0.10 or newer and the `nowsync` program. Unpack `nowsync-0.2.0-neovim.zip` into a folder that can stay, and add that folder to the runtime path in `init.lua`:
+Needs Neovim 0.10 or newer and the `nowsync` program. Unpack `nowsync-0.2.1-neovim.zip` into a folder that can stay, and add that folder to the runtime path in `init.lua`:
 
 ```lua
 vim.opt.runtimepath:prepend("/path/to/nowsync-neovim")
@@ -427,9 +429,24 @@ On push, read the review and press Enter in the upper window. Choose yes. Any ot
 
 There is no default key map. Each command has a `<Plug>(NowSyncLocal-<command>)` mapping.
 
+## Emacs
+
+Needs Emacs 28.1 or newer and the `nowsync` program. Unpack `nowsync-0.2.1-emacs.zip` into a folder that can stay, and add this to `init.el`:
+
+```elisp
+(add-to-list 'load-path "/path/to/nowsync-emacs")
+(require 'nowsync)
+(nowsync-mode 1)
+(global-set-key (kbd "C-c n") 'nowsync-command-map)
+```
+
+With the Arch package the folder is `/usr/share/nowsync/emacs`. The README.md there has the steps for Doom Emacs and all commands.
+
+`C-c n p` reviews and pushes the saved file, `C-c n d` compares it, `C-c n r` reads it again and `C-c n e` lists the workspace. Saving never pushes. In the review press `RET` and answer yes. Any other answer cancels, and so does closing the review.
+
 ## VS Code
 
-Needs VS Code 1.150 or newer. Install `nowsync-0.2.0-vscode.vsix`: in the Extensions view choose Install from VSIX, or run `code --install-extension nowsync-0.2.0-vscode.vsix`. In the source repository, `npm ci && npm run package` in `clients/vscode` makes the same package.
+Needs VS Code 1.150 or newer. Install `nowsync-0.2.1-vscode.vsix`: in the Extensions view choose Install from VSIX, or run `code --install-extension nowsync-0.2.1-vscode.vsix`. In the source repository, `npm ci && npm run package` in `clients/vscode` makes the same package.
 
 Set NowSync: Binary (`nowsync.binary`) to the program, for this computer. A workspace setting cannot choose it. If a workspace tries, the extension ignores it and says so. In an untrusted workspace the extension stays off.
 
@@ -466,6 +483,13 @@ A newer program can upgrade the database. The copies made before an upgrade sit 
 This build upgrades the queue to schema version 6. Programs that only understand earlier schemas cannot open it. `nowsync install --rollback` swaps programs, not databases.
 
 ## Go back
+
+Version 0.2.0 does not know Emacs and refuses settings that name it. Before you go back to it, clear them:
+
+```text
+nowsync config set default-editor
+nowsync config set editor.emacs
+```
 
 ```text
 nowsync install --rollback

@@ -8,7 +8,7 @@ test('popup connects only this origin, shows context, opens a saved version and 
   globalThis.Option=class {};
   globalThis.document={getElementById:id=>elements[id]??={focus(){},replaceChildren(){}}};
   const tab={id:1,url:origin+'/sys_script_include.do?sys_id='+ids.record};
-  const state={origin,connected:false,look:{record:{table:'sys_script_include',id:ids.record},unsaved:true}};
+  const state={origin,connected:false,editor:'emacs',look:{record:{table:'sys_script_include',id:ids.record},unsaved:true}};
   let permission;
   globalThis.chrome={
     tabs:{query:async()=>[tab]},scripting:{executeScript:async()=>[]},
@@ -26,7 +26,15 @@ test('popup connects only this origin, shows context, opens a saved version and 
   assert.deepEqual(permission,{origins:[origin+'/*']});
   assert.match(elements.context.textContent,/Dev Example.*Global.*Work/);
   assert.match(elements.draft.textContent,/saved version/i);
-  document.getElementById('editor').value='neovim';
+  assert.equal(elements.target.hidden,false);
+  assert.equal(elements.editor.value,'emacs');
+  assert.equal(elements.open.textContent,'Open in Emacs');
+  for (const [value,label] of [['none','Save file only'],['','Open in editor'],['neovim','Open in Neovim']]) {
+    elements.editor.value=value;
+    await elements.editor.onchange();
+    assert.deepEqual(messages.at(-1),{do:'editor',editor:value});
+    assert.equal(elements.open.textContent,label);
+  }
   await elements.open.onclick();
   assert.equal(messages.at(-1).editor,'neovim');
   assert.match(elements.feedback.textContent,/Neovim/);

@@ -13,7 +13,7 @@ undamaged, not who made it. In the unpacked folder:
 
 docs/USER_GUIDE.md explains every step below, and what to do when macOS blocks
 the program. docs/TROUBLESHOOTING.md and docs/PRIVACY.md are there too.
-THIRD-PARTY-NOTICES.txt has the licences of the code that is part of the program.
+NowSync has the MIT licence, in LICENSE. THIRD-PARTY-NOTICES.txt has the licences of the code that is part of the program.
 
 Install, without administrator rights
 -------------------------------------
@@ -36,6 +36,8 @@ first command, on Linux and macOS ./nowsync
             code --install-extension nowsync-@VERSION@-vscode.vsix
             If "code" is not found, choose Install from VSIX in the Extensions
             view.
+   Emacs    Unpack nowsync-@VERSION@-emacs.zip and add that folder to the
+            load-path. Its README.md shows how.
 4. nowsync doctor
 
 Pushing stays off until: nowsync push enable <origin>

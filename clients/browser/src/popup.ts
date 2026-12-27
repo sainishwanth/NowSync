@@ -98,8 +98,8 @@ const advice:Record<string,string> = {
   too_large:'The record exceeds the size limit.'
 };
 type Outcome = {result?:FieldOpenResult,problem?:string,host?:string,access?:string};
-type State = Outcome & {origin?:string,connected:boolean,look:Look,instance?:Instance,last?:Outcome};
-const editorName = (name?:string)=>name === 'neovim' ? 'Neovim' : name === 'vscode' ? 'VS Code' : 'the editor';
+type State = Outcome & {origin?:string,editor?:string,connected:boolean,look:Look,instance?:Instance,last?:Outcome};
+const editorName = (name?:string)=>name === 'neovim' ? 'Neovim' : name === 'vscode' ? 'VS Code' : name === 'emacs' ? 'Emacs' : 'the editor';
 function explain({result:r,problem,host,access}:Outcome) {
   el('install').hidden = host !== 'missing';
   if (host && host !== 'ready') return advice[host];
@@ -133,6 +133,16 @@ function offer(table = '') {
   if (table !== offered) field.replaceChildren(...names.map(name=>new Option(name)));
   offered = table;
 }
+const editor = el('editor') as HTMLSelectElement;
+function label() {
+  open.textContent = editor.value === 'none' ? 'Save file only' : 'Open in '+(editor.value ? editorName(editor.value) : 'editor');
+}
+// The keyboard shortcut uses the choice too, so the worker keeps it.
+editor.onchange = async ()=>{
+  label();
+  try { await send({do:'editor',editor:editor.value}); }
+  catch { feedback.textContent = 'Could not save this choice. Reload the extension and try again.'; }
+};
 async function connection() {
   const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
   const tabId = tab?.id;
@@ -146,6 +156,9 @@ async function connection() {
   el('context').textContent = instance ? [instance.user.name,'Scope '+(instance.scope?.name ?? 'unknown'),
     'Update set '+(instance.updateSet?.name ?? 'unknown'),instance.production && 'Treat as production'].filter(Boolean).join(' · ') : '';
   el('draft').textContent = unsaved ? 'Unsaved changes stay here. NowSync opens the saved version.' : '';
+  el('target').hidden = !connected;
+  editor.value = state.editor ?? '';
+  label();
   el('actions').hidden = !connected || !record;
   offer(record?.table);
   feedback.textContent = explain(state.problem || state.host && state.host !== 'ready' ? state : state.last ?? state);
@@ -169,7 +182,7 @@ async function connection() {
     feedback.textContent = 'Opening saved version…';
     try {
       feedback.textContent = explain(await send({do:'open',origin,tabId,recordId:record.id,table:record.table,field:field.value,
-        editor:(el('editor') as HTMLSelectElement).value}));
+        editor:editor.value}));
     } catch { feedback.textContent = 'Refresh NowSync and try again.'; }
     finally { open.disabled = false; open.focus(); }
   };
