@@ -6,7 +6,10 @@ import {result,signedIn,table as path,type Fetch,type Row} from './provider.js';
 export type Match = {table:string; id:string; name?:string; scope?:string};
 export type Field = {name:string; value:string; display?:string; refTable?:string};
 const labels:Record<string,string> = {sys_script_include:'Script Include', sys_script:'Business rule', sys_script_client:'Client script',
-  sp_widget:'Widget', sys_ui_script:'UI script'};
+  sp_widget:'Widget', sys_ui_script:'UI script', sys_ui_action:'UI action', sys_ui_page:'UI page', sys_ui_macro:'UI macro',
+  catalog_script_client:'Catalog client script', sysauto_script:'Scheduled script', sys_script_fix:'Fix script',
+  sysevent_script_action:'Script action', sys_ws_operation:'Scripted REST resource', sp_angular_provider:'Angular provider',
+  sp_css:'Style sheet', sp_header_footer:'Header or footer'};
 export const kinds:Record<string,string> = Object.fromEntries(supported.map(s => [s.table, labels[s.table] ?? s.table]));
 const shown = 50, parallel = 4;
 
@@ -41,8 +44,11 @@ export async function find(fetch:Fetch, typed:string): Promise<{matches:Match[];
         const got = await result(fetch, path(table, 'sys_id,name,sys_class_name,sys_scope,sys_scope.scope',
           `sys_class_name=${table}^nameLIKE${text}^ORDERBYname`, shown + 1));
         if ('value' in got && !Array.isArray(got.value)) throw new Refusal('invalid_reply');
+        // The child has its own query. Do not count it against the parent's limit.
+        const child = table === 'sp_widget' ? 'sp_header_footer' : table === 'sys_script_client' ? 'catalog_script_client' : undefined;
         const name = table;
-        found.set(name, 'value' in got ? (got.value as (Row|null)[]).map(row => match(name, text, row)) : undefined);
+        found.set(name, 'value' in got ? (got.value as (Row|null)[])
+          .filter(row => !child || row?.sys_class_name !== child).map(row => match(name, text, row)) : undefined);
       }
     }));
     return {matches:tables.flatMap(t => found.get(t)?.slice(0, shown) ?? []),

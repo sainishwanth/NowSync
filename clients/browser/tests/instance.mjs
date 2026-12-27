@@ -107,7 +107,10 @@ export class Instance {
       if (term.startsWith('OR') && groups.length) groups.at(-1).push(term.slice(2));
       else groups.push([term]);
     }
-    const found=rows.filter(row=>groups.every(group=>group.some(term=>matchTerm(row,term))));
+    // Parent lists include child records unless the query restricts the class.
+    const child=table==='sp_widget'?'sp_header_footer':table==='sys_script_client'?'catalog_script_client':undefined;
+    const candidates=child && !this.denied.has(child)?rows.concat(this.tables[child] ?? []):rows;
+    const found=candidates.filter(row=>groups.every(group=>group.some(term=>matchTerm(row,term))));
     if (url.pathname.startsWith('/api/now/stats/')) {
       const by=url.searchParams.get('sysparm_group_by');
       if (!by) return json(200,{result:{stats:{count:String(found.length)}}});

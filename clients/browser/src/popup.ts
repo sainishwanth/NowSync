@@ -1,5 +1,5 @@
 import type {FieldOpenResult,Instance} from '../../../contracts/v1/types.js';
-import {fieldsOf,isOrigin,outcomeOf,supported} from './contract.js';
+import {fieldsOf,isOrigin,outcomeOf} from './contract.js';
 import {inspect} from './inspect.js';
 import {find,values,kinds,type Field} from './lookup.js';
 import type {Look} from './page.js';

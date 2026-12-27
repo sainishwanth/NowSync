@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {Instance,ids,origin} from './instance.mjs';
 import {Chrome} from './chrome.mjs';
 import {dom} from './dom.mjs';
+import {supported} from '../dist/contract.js';
 
 const instance=new Instance(), elements=dom(), copied=[], messages=[], logged=[];
 Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{copied.push(text)}}});
@@ -70,23 +71,31 @@ test('an empty answer never says that nothing exists',async()=>{
   await search('Nowhere');
   assert.equal(elements.found.textContent,'None that your account can see.');
 });
-test('one denied table is named beside the others; all denied is a failure',async()=>{
+test('one denied table is named beside the others; all denied is a failure',async t=>{
+  t.after(()=>instance.denied.clear());
   instance.denied.add('sys_script');
   await search('Greeting');
   assert.equal(results().length,1);
   assert.match(elements.found.textContent,/could not be read: Business rule/i);
-  for (const table of ['sys_script_include','sys_script_client','sp_widget','sys_ui_script']) instance.denied.add(table);
+  instance.denied.add('sys_ui_action');
+  await search('Greeting');
+  assert.equal(results().length,1);
+  assert.match(elements.found.textContent,/Could not be read: Business rule, UI action\./);
+  for (const {table} of supported) instance.denied.add(table);
   await search('Greeting');
   assert.match(elements.found.textContent,/^Access denied/);
   assert.equal(results().length,0);
-  instance.denied.clear();
 });
-test('more than 50 matches say that more exist',async()=>{
+test('more than 50 matches say that more exist',async t=>{
   const kept=instance.tables.sys_script;
+  t.after(()=>{ instance.tables.sys_script=kept; delete instance.tables.sp_header_footer; });
   instance.tables.sys_script=Array.from({length:51},(_,i)=>({...row('sys_script','Greeting '+i,6),sys_id:i.toString(16).padStart(32,'0')}));
   await search('Greeting ');
   assert.match(elements.found.textContent,/more exist.*Business rule/i);
-  instance.tables.sys_script=kept;
+  instance.tables.sp_header_footer=instance.tables.sys_script.map(r=>({...r,sys_class_name:'sp_header_footer'}));
+  await search('Greeting ');
+  assert.equal(results().length,101,'50 of each and one Script Include');
+  assert.match(elements.found.textContent,/more exist: Business rule, Header or footer\./);
 });
 test('a hidden name or scope is said to be hidden',async()=>{
   instance.hidden.add('sys_script.name').add('sys_script.sys_scope.scope');

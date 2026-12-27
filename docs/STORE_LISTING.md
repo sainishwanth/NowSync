@@ -20,6 +20,8 @@ NowSync opens a saved ServiceNow script in an editor on your computer. You stay 
 
 This is a pre-release build. It is unsigned. It does not update itself.
 
+Find a script works without Connect. When you submit a search, the popup sends part of the name to your instance. It checks all 16 supported tables without fetching script text.
+
 NowSync is an independent project. It is not affiliated with ServiceNow, and it is not a ServiceNow product.
 
 What you can do:

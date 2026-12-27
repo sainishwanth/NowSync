@@ -2,14 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Instance,ids,origin} from './instance.mjs';
 import {Chrome} from './chrome.mjs';
-import {find,values} from '../dist/lookup.js';
+import {find,kinds,values} from '../dist/lookup.js';
+import {supported} from '../dist/contract.js';
 import {inPage} from '../dist/provider.js';
 
-const five=['sys_script_include','sys_script','sys_script_client','sp_widget','sys_ui_script'];
+const tables=[...new Set(supported.map(s=>s.table))];
+test('find: every supported table has a plain label in contract order',()=>{
+  assert.deepEqual(Object.keys(kinds),tables);
+  assert.deepEqual(Object.values(kinds),['Script Include','Business rule','Client script','Widget','UI script',
+    'UI action','UI page','UI macro','Catalog client script','Scheduled script','Fix script','Script action',
+    'Scripted REST resource','Angular provider','Style sheet','Header or footer']);
+});
 const script=(table,n,more={})=>({sys_id:n.toString(16).padStart(32,'0'),name:'Greeting '+n,sys_class_name:table,sys_scope:ids.scope,'sys_scope.scope':'x_acme_app',script:'secret source',...more});
 function setup() {
   const instance=new Instance();
-  five.forEach((table,i)=>{ instance.tables[table]=[script(table,i+1),script(table,i+101,{name:'Other'})]; });
+  tables.forEach((table,i)=>{ instance.tables[table]=[script(table,i+1),script(table,i+101,{name:'Other'})]; });
   globalThis.chrome=new Chrome(instance);
   const tab=chrome.tab('/now/workspace/home');
   return {instance,tab,search:text=>inPage(tab.id,origin,fetch=>find(fetch,text)),
@@ -19,19 +26,30 @@ const refused=outcome=>e=>e.outcome===outcome && e.message===outcome;
 const asked=instance=>instance.calls.map(c=>new URL(c,origin));
 const reply=value=>({status:200,type:'application/json',body:JSON.stringify(value)});
 
-test('find: a match in each of the five tables, with its name, type and scope',async()=>{
+for (const [parent,child] of [['sp_widget','sp_header_footer'],['sys_script_client','catalog_script_client']]) {
+  test(`find: ${child} also matches ${parent} but appears only under its own table`,async()=>{
+    const {instance,search}=setup();
+    const rows=JSON.parse(instance.reply(`/api/now/table/${parent}?sysparm_query=nameLIKEGreeting&sysparm_limit=51`).body).result;
+    assert.deepEqual(rows.map(r=>r.sys_class_name),[parent,child]);
+    // Even if the instance returns both classes, the child belongs to its own query.
+    instance.before=path=>path.includes(`/${parent}?`)?reply({result:rows}):undefined;
+    const found=await search('Greeting');
+    for (const row of rows) assert.deepEqual(found.matches.filter(m=>m.id===row.sys_id).map(m=>m.table),[row.sys_class_name]);
+  });
+}
+test('find: a match in each supported table, with its name, type and scope',async()=>{
   const {search}=setup();
   assert.deepEqual(await search('eeting'),{denied:[],more:[],
-    matches:five.map((table,i)=>({table,id:script(table,i+1).sys_id,name:'Greeting '+(i+1),scope:'x_acme_app'}))});
+    matches:tables.map((table,i)=>({table,id:script(table,i+1).sys_id,name:'Greeting '+(i+1),scope:'x_acme_app'}))});
 });
 test('find: one bounded query per table asks for names, never for script text',async()=>{
   const {instance,search}=setup();
   await search(' Greeting ');
   const urls=asked(instance), lists=urls.slice(1,-1);
   for (const url of [urls[0],urls.at(-1)]) assert.equal(url.pathname,'/api/now/table/sys_user');
-  assert.deepEqual(lists.map(u=>u.pathname),five.map(t=>'/api/now/table/'+t));
+  assert.deepEqual(lists.map(u=>u.pathname),tables.map(t=>'/api/now/table/'+t));
   lists.forEach((url,i)=>assert.deepEqual(Object.fromEntries(url.searchParams),{
-    sysparm_query:`sys_class_name=${five[i]}^nameLIKEGreeting^ORDERBYname`,sysparm_limit:'51',
+    sysparm_query:`sys_class_name=${tables[i]}^nameLIKEGreeting^ORDERBYname`,sysparm_limit:'51',
     sysparm_fields:'sys_id,name,sys_class_name,sys_scope,sys_scope.scope',sysparm_display_value:'false',sysparm_exclude_reference_link:'true'}));
 });
 for (const text of ['a^active=true','javascript:gs.getUserID()','a','  a  ','','a,b','a%b','a\nb','x'.repeat(81)])
@@ -48,7 +66,7 @@ test('find: a denied table is named and the others stay visible',async()=>{
   instance.denied.add('sys_script');
   const found=await search('Greeting');
   assert.deepEqual(found.denied,['sys_script']);
-  assert.deepEqual(found.matches.map(m=>m.table),five.filter(t=>t!=='sys_script'));
+  assert.deepEqual(found.matches.map(m=>m.table),tables.filter(t=>t!=='sys_script'));
 });
 test('find: 51 matches give 50 and say that more exist; 50 do not',async()=>{
   const {instance,search}=setup();
@@ -89,16 +107,18 @@ test('find: a changed user, a sign-out and a broken instance give no partial res
     await assert.rejects(search('Greeting'),refused(outcome));
   }
 });
-test('find: at most four requests at a time',async()=>{
+test('find: at most four requests at a time, with results in table order even when replies arrive out of order',async()=>{
   let now=0, most=0;
-  const instance=new Instance();
-  await find(async path=>{
+  const {instance}=setup();
+  const found=await find(async path=>{
     most=Math.max(most,++now);
     await new Promise(setImmediate);
+    if (path.includes('/sys_script_include?')) await new Promise(setImmediate);
     now--;
     return instance.reply(path);
   },'Greeting');
   assert.equal(most,4);
+  assert.deepEqual(found.matches.map(m=>m.table),tables);
 });
 test('a page that went away is not replaced by another tab',async()=>{
   const {instance,tab,search}=setup();

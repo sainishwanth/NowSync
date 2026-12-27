@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import {cpSync,mkdtempSync,readFileSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {Instance,ids,origin,token} from './instance.mjs';
+import {supported} from '../dist/contract.js';
 
 // /tmp is a link on macOS, and the service prints real paths.
-const root=realpathSync(mkdtempSync('/tmp/ns-'));
+const root=realpathSync(mkdtempSync(resolve(process.env.TMPDIR || '/tmp','ns-')));
 const bin=resolve(root,'nowsync'), profile=resolve(root,'profile'), extension=resolve(root,'extension');
 const extensionId='fkkjlbnipecgbggiglbjmjhidjjemmgp';
 const env={...process.env,NOWSYNC_ROOT:root,GOPROXY:'off'};
@@ -225,7 +226,11 @@ try {
  assert.equal(calls.length,0,'typing sends nothing');
  await key('Enter',13,{text:'\r'});
  await until(()=>evaluate('document.querySelectorAll("#matches button").length===2'));
- assert.equal(calls.length,7);
+ assert.equal(calls.length,18,'16 script tables and two user checks');
+ const userPath='/api/now/table/sys_user';
+ assert.equal(calls[0][1],userPath);
+ assert.equal(calls.at(-1)[1],userPath);
+ assert.deepEqual(calls.slice(1,-1).map(c=>c[1]).sort(),[...new Set(supported.map(s=>'/api/now/table/'+s.table))].sort());
  assert.ok(calls.every(([method,,signed])=>method==='GET' && signed));
  assert.ok(!remote.calls.some(c=>/script[,&]|%2Cscript/.test(new URL(c,origin).searchParams.get('sysparm_fields')+'&')),'no script text');
  assert.equal(await evaluate('document.querySelectorAll("#matches b").length'),0);

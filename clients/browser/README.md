@@ -34,7 +34,7 @@ They are hidden on every other page. Each click first checks that the tab still 
 
 ## Find a script
 
-On any page of an instance, type part of a name in the popup and press Enter. It searches the five supported tables and shows name, type and scope. Choosing a result opens its form in a new tab. It needs neither the service nor Connect. Letters, digits, spaces, `_`, `.` and `-` are accepted, 2 to 80 characters. Each table shows at most 50 results and says when more exist. A table that your account may not read is named. Not proven live yet, also not from workspace pages.
+On any page of an instance, type part of a name in the popup and press Enter. It searches all 16 supported tables and shows name, type and scope. Each record appears under its own table. Choosing a result opens its form in a new tab. It needs neither the service nor Connect. Letters, digits, spaces, `_`, `.` and `-` are accepted, 2 to 80 characters. Each table shows at most 50 results and says when more exist. A table that your account may not read is named. Not proven live yet, also not from workspace pages.
 
 ## Field names and values
 

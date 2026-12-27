@@ -33,7 +33,7 @@ Opening the toolbar looks for a saved Script Include. It sends that request only
 
 On a saved record of any table, Copy sys_id, Copy link, and Copy encoded query read the table and sys_id from the page and put text on the clipboard. They send no API request. Open table list asks the browser to open `{origin}/{table}_list.do`. That is an ordinary page load.
 
-Find a script sends a request only when you press Enter or choose Find. It reads the names of matching records in the five supported script tables: `sys_id`, `name`, class and scope, at most 51 per table. The typed text is part of that request to the instance. No script text is requested. Choosing a result opens its form in a new tab, an ordinary page load.
+Find a script sends your text to the instance only when you press Enter or choose Find. It checks who is signed in before and after the search. It sends one request per supported table, up to four at a time. Each of the 16 requests asks for `sys_id`, `name`, class and scope for up to 51 matches. No script text is requested. Choosing a result opens its form in a new tab, an ordinary page load.
 
 Show field names and values sends a request only when you click it. It is one GET of the open record, of any table, and it returns every field that your account may read, with stored and display values. That can include business and personal data. For both, the signed-in user is read before and after. Neither needs Connect or the local service.
 
