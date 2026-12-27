@@ -16,6 +16,7 @@ browser.tabs.create=async o=>{created.push(o)};
 // The service worker never answers: neither the search nor the values may need it.
 browser.runtime.sendMessage=m=>{ messages.push(m);return new Promise(()=>{}); };
 const row=(table,name,n)=>({sys_id:String(n).repeat(32),name,sys_class_name:table,sys_scope:ids.scope,'sys_scope.scope':'x_acme_app'});
+for (const {table} of supported) instance.tables[table]=[];
 instance.tables.sys_script=[row('sys_script','Greeting <b>rule</b>\u202e',6)];
 instance.tables.sys_script_include=[row('sys_script_include','Greeting',1)];
 const long='line\n'.repeat(100), odd='a\u202eb\u0007\r\n<img src=x>';
@@ -86,9 +87,18 @@ test('one denied table is named beside the others; all denied is a failure',asyn
   assert.match(elements.found.textContent,/^Access denied/);
   assert.equal(results().length,0);
 });
+test('missing and unreadable tables have separate notices beside the matches',async t=>{
+  delete instance.tables.sp_header_footer;
+  instance.denied.add('sys_script');
+  t.after(()=>{ instance.tables.sp_header_footer=[]; instance.denied.clear(); });
+  await search('Greeting');
+  assert.equal(results().length,1);
+  assert.match(elements.found.textContent,/Could not be read: Business rule\./);
+  assert.match(elements.found.textContent,/Not on this instance: Header or footer\./);
+});
 test('more than 50 matches say that more exist',async t=>{
   const kept=instance.tables.sys_script;
-  t.after(()=>{ instance.tables.sys_script=kept; delete instance.tables.sp_header_footer; });
+  t.after(()=>{ instance.tables.sys_script=kept; instance.tables.sp_header_footer=[]; });
   instance.tables.sys_script=Array.from({length:51},(_,i)=>({...row('sys_script','Greeting '+i,6),sys_id:i.toString(16).padStart(32,'0')}));
   await search('Greeting ');
   assert.match(elements.found.textContent,/more exist.*Business rule/i);

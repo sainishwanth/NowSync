@@ -74,7 +74,8 @@ export class Instance {
     }
     const [,,,,table,id]=url.pathname.split('/');
     if (this.denied.has(table)) return failure(403,'Insufficient rights');
-    const rows=table==='sys_user'?[this.user]:(this.tables[table] ?? []);
+    const rows=table==='sys_user'?[this.user]:this.tables[table];
+    if (!Array.isArray(rows)) return json(400,{error:{message:`Invalid table ${table}`,detail:null},status:'failure'});
     if (method==='PATCH') {
       const row=rows.find(r=>r.sys_id===id);
       if (!row) return failure(404,'No Record found');

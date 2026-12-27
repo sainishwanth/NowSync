@@ -32,27 +32,52 @@ function match(table:string, text:string, row:Row|null): Match {
   return {table, id, ...(name !== undefined && {name}), ...(scopeName && {scope:scopeName})};
 }
 
-// find lists the supported scripts whose name contains the text. denied and more name the tables that are not complete.
-export async function find(fetch:Fetch, typed:string): Promise<{matches:Match[]; denied:string[]; more:string[]}> {
+// Only script searches can skip a table that is not installed.
+async function searchTable(fetch:Fetch, table:string, text:string): Promise<Match[]|'missing'|'denied'> {
+  const url = path(table, 'sys_id,name,sys_class_name,sys_scope,sys_scope.scope',
+    `sys_class_name=${table}^nameLIKE${text}^ORDERBYname`, shown + 1);
+  const reply = await fetch(url);
+  if (reply.status === 400 && /application\/json/i.test(reply.type)) {
+    let answer;
+    try { answer = JSON.parse(reply.body); } catch { throw new Refusal('instance_unavailable'); }
+    if (answer?.status === 'failure' && answer.error?.message === `Invalid table ${table}`) return 'missing';
+  }
+  const got = await result(async () => reply, url);
+  if ('access' in got) return 'denied';
+  if (!Array.isArray(got.value)) throw new Refusal('invalid_reply');
+  return got.value.map(row => match(table, text, row));
+}
+
+// find lists the supported scripts whose name contains the text.
+export async function find(fetch:Fetch, typed:string): Promise<{matches:Match[]; denied:string[]; missing:string[]; more:string[]}> {
   const text = typed.trim();
   // Anything else could add a condition or be evaluated by the instance.
   if (!/^[\p{L}\p{M}\p{Nd} _.-]{2,80}$/u.test(text)) throw new Refusal('invalid_params');
   return asOneUser(fetch, async () => {
-    const tables = Object.keys(kinds), waiting = [...tables], found = new Map<string,Match[]|undefined>();
+    const tables = Object.keys(kinds), waiting = [...tables], found = new Map<string,Match[]>(), missing = new Set<string>();
     await Promise.all(Array.from({length:parallel}, async () => {
-      for (let table; table = waiting.shift();) {
-        const got = await result(fetch, path(table, 'sys_id,name,sys_class_name,sys_scope,sys_scope.scope',
-          `sys_class_name=${table}^nameLIKE${text}^ORDERBYname`, shown + 1));
-        if ('value' in got && !Array.isArray(got.value)) throw new Refusal('invalid_reply');
-        // The child has its own query. Do not count it against the parent's limit.
-        const child = table === 'sp_widget' ? 'sp_header_footer' : table === 'sys_script_client' ? 'catalog_script_client' : undefined;
-        const name = table;
-        found.set(name, 'value' in got ? (got.value as (Row|null)[])
-          .filter(row => !child || row?.sys_class_name !== child).map(row => match(name, text, row)) : undefined);
+      try {
+        for (let table; table = waiting.shift();) {
+          const rows = await searchTable(fetch, table, text);
+          if (rows === 'missing') missing.add(table);
+          else if (rows !== 'denied') found.set(table, rows);
+        }
+      } catch (error) {
+        waiting.length = 0;
+        throw error;
       }
     }));
+    // A hidden class can leave the same id in both lists. Prefer the child's form.
+    for (const [parent,child] of [['sp_widget','sp_header_footer'],['sys_script_client','catalog_script_client']]) {
+      const rows = found.get(parent), children = found.get(child);
+      if (rows && children) {
+        const ids = new Set(children.map(row => row.id));
+        found.set(parent, rows.filter(row => !ids.has(row.id)));
+      }
+    }
     return {matches:tables.flatMap(t => found.get(t)?.slice(0, shown) ?? []),
-      denied:tables.filter(t => !found.get(t)), more:tables.filter(t => (found.get(t)?.length ?? 0) > shown)};
+      denied:tables.filter(t => !found.has(t) && !missing.has(t)), missing:tables.filter(t => missing.has(t)),
+      more:tables.filter(t => (found.get(t)?.length ?? 0) > shown)};
   });
 }
 

@@ -47,6 +47,7 @@ try {
  const {targetId} = (await cdp.send('Target.getTargets',{filter:[{type:'tab'}]})).targetInfos.find(t=>t.type==='tab');
  assert.equal(id,extensionId);
  const sys_id=ids.record, remote=new Instance();
+ for (const {table} of supported) remote.tables[table] ??= [];
  let integration=false;
  const form='/sys_script_include.do?sys_id='+sys_id;
  const queried='/sys_script_include.do?sysparm_query=name=Greeting', missing='/sys_script_include.do?sysparm_query=name=Missing';

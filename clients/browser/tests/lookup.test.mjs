@@ -31,15 +31,25 @@ for (const [parent,child] of [['sp_widget','sp_header_footer'],['sys_script_clie
     const {instance,search}=setup();
     const rows=JSON.parse(instance.reply(`/api/now/table/${parent}?sysparm_query=nameLIKEGreeting&sysparm_limit=51`).body).result;
     assert.deepEqual(rows.map(r=>r.sys_class_name),[parent,child]);
-    // Even if the instance returns both classes, the child belongs to its own query.
-    instance.before=path=>path.includes(`/${parent}?`)?reply({result:rows}):undefined;
     const found=await search('Greeting');
     for (const row of rows) assert.deepEqual(found.matches.filter(m=>m.id===row.sys_id).map(m=>m.table),[row.sys_class_name]);
+    instance.before=path=>path.includes(`/${parent}?`)?reply({result:rows}):undefined;
+    await assert.rejects(search('Greeting'),refused('invalid_reply'));
+  });
+  test(`find: hidden classes keep distinct ${parent} and ${child} records but not a parent copy`,async()=>{
+    const {instance,search}=setup();
+    for (const table of [parent,child]) instance.hidden.add(table+'.sys_class_name');
+    const expected=tables.map((table,i)=>[table,script(table,i+1).sys_id]);
+    const matches=async()=> (await search('Greeting')).matches.map(m=>[m.table,m.id]);
+    assert.deepEqual(await matches(),expected);
+    const rows=JSON.parse(instance.reply(`/api/now/table/${parent}?sysparm_query=nameLIKEGreeting&sysparm_limit=51`).body).result;
+    instance.before=path=>path.includes(`/${parent}?`)?reply({result:rows}):undefined;
+    assert.deepEqual(await matches(),expected);
   });
 }
 test('find: a match in each supported table, with its name, type and scope',async()=>{
   const {search}=setup();
-  assert.deepEqual(await search('eeting'),{denied:[],more:[],
+  assert.deepEqual(await search('eeting'),{denied:[],missing:[],more:[],
     matches:tables.map((table,i)=>({table,id:script(table,i+1).sys_id,name:'Greeting '+(i+1),scope:'x_acme_app'}))});
 });
 test('find: one bounded query per table asks for names, never for script text',async()=>{
@@ -59,7 +69,23 @@ for (const text of ['a^active=true','javascript:gs.getUserID()','a','  a  ','','
     assert.deepEqual(instance.calls,[]);
   });
 for (const text of ['ab','x_acme.Util-2 b','Größe','x'.repeat(80)]) test('find: accepts '+text.slice(0,20),async()=>{
-  assert.deepEqual(await setup().search(text),{matches:[],denied:[],more:[]});
+  assert.deepEqual(await setup().search(text),{matches:[],denied:[],missing:[],more:[]});
+});
+test('find: a missing table leaves the other 15 results intact, unlike a record read',async()=>{
+  const {instance,search,load}=setup();
+  delete instance.tables.sp_header_footer;
+  const found=await search('Greeting');
+  assert.deepEqual(found.missing,['sp_header_footer']);
+  assert.deepEqual(found.denied,[]);
+  assert.deepEqual(found.matches.map(m=>m.table),tables.filter(t=>t!=='sp_header_footer'));
+  await assert.rejects(load('sp_header_footer'),refused('instance_unavailable'));
+});
+test('find: other bad requests still fail the search',async()=>{
+  for (const message of ['Invalid query','Invalid table sys_script_include']) {
+    const {instance,search}=setup();
+    instance.before=path=>path.includes('/sys_script?')?{...reply({error:{message,detail:null},status:'failure'}),status:400}:undefined;
+    await assert.rejects(search('Greeting'),refused('instance_unavailable'));
+  }
 });
 test('find: a denied table is named and the others stay visible',async()=>{
   const {instance,search}=setup();
@@ -119,6 +145,19 @@ test('find: at most four requests at a time, with results in table order even wh
   },'Greeting');
   assert.equal(most,4);
   assert.deepEqual(found.matches.map(m=>m.table),tables);
+});
+test('find: workers finishing after a failure start no more requests',async()=>{
+  const {instance}=setup(), pending=Promise.withResolvers(), started=[];
+  await assert.rejects(find(async path=>{
+    started.push(path);
+    if (path.includes('/sys_script?')) return {status:500,type:'application/json',body:'{}'};
+    if (!path.includes('/sys_user?')) await pending.promise;
+    return instance.reply(path);
+  },'Greeting'),refused('instance_unavailable'));
+  const before=started.length;
+  pending.resolve();
+  await new Promise(setImmediate);
+  assert.equal(started.length,before);
 });
 test('a page that went away is not replaced by another tab',async()=>{
   const {instance,tab,search}=setup();
