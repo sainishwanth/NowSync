@@ -119,7 +119,8 @@ test('switchUpdateSet reports scopeChanged when application switched but update 
   const res=await switchUpdateSet(origin,{id:setGlobalWork,name:'Global <b>work</b>',scopeId:'global',scopeName:'Global'});
   assert.equal(res.ok,false);
   assert.equal(res.scopeChanged,true);
-  assert.deepEqual(chrome.storage.session.data,{},'a completed HTTP error and read-back must not block Go back');
+  assert.equal(res.problem,'pending');
+  assert.equal(Object.values(chrome.storage.session.data)[0].phase,'updateset');
   assert.equal(res.current.scopeId,'global');
   assert.equal(res.current.setId,setGlobalDef);
   assert.equal(res.previous.scopeId,ids.scope);
@@ -314,7 +315,7 @@ test('a push excludes a switch until the PATCH returns',async()=>{
   assert.equal((await ask(change)).ok,true);
 });
 
-test('a late application write holds new writes until a separate read-only refresh',async()=>{
+test('a late application write blocks both operations even after a partial match',async()=>{
   const {instance,tab}=setup();
   const service=await connected();
   instance.before=(_,method)=>method==='PUT'?{timeout:true}:undefined;
@@ -327,10 +328,212 @@ test('a late application write holds new writes until a separate read-only refre
   assert.equal((await state()).recovery.problem,'unknown');
   instance.signedIn=true;
   instance.tables.sys_user_preference[0].value=setGlobalDef;
-  assert.equal((await state()).recovery.current.setId,setGlobalDef);
+  const {recovery}=await state();
+  assert.equal(recovery.current.setId,setGlobalDef);
+  assert.equal(recovery.problem,'pending');
+  assert.equal((await ask(change)).ok,false);
+  assert.equal((await service.ask('provider.update',push)).error.data.outcome,'provider_unavailable');
+  instance.tables.sys_user_preference[0].value=target.id;
+  assert.equal((await state()).recovery.current.setId,target.id);
   assert.equal(writes(instance).length,1);
   assert.deepEqual(chrome.storage.session.data,{});
 });
+
+const stateFor=tab=>ask({do:'state',tabId:tab.id,url:tab.url});
+const marker=()=>chrome.storage.session.data['switch:'+origin];
+const tick=()=>new Promise(setImmediate);
+
+test('simultaneous pushes claim the lock before awaiting storage, independently per origin',async()=>{
+  const {instance}=setup();
+  const service=await connected();
+  const other='https://acmetest.service-now.com';
+  chrome.tab(other+'/');
+  chrome.granted.add(other+'/*');
+  await ask({do:'connect',origin:other});
+  const first=service.ask('provider.update',push);
+  const second=service.ask('provider.update',push);
+  const separate=service.ask('provider.update',{...push,origin:other,revision:'6'});
+  assert.equal((await second).error?.data.outcome,'provider_unavailable');
+  assert.equal((await separate).error?.data.outcome,'update_rejected');
+  assert.equal((await first).result.revision,'8');
+  assert.equal(writes(instance).length,1);
+  assert.equal(marker(),undefined);
+});
+
+test('recovery skips a running write and holds the lock during its own read',async()=>{
+  const {tab,instance}=setup();
+  await connected();
+  const gate=Promise.withResolvers();
+  chrome.scripting.executeScript=async i=>{
+    if (i.args?.length===5) await gate.promise;
+    return chrome.execute(i);
+  };
+  const running=ask(change);
+  await tick();
+  assert.ok(marker());
+  assert.equal((await stateFor(tab)).recovery,undefined);
+  assert.equal(instance.calls.filter(c=>c===picker+'current').length,1);
+  const saved=structuredClone(chrome.storage.session.data);
+  gate.resolve();
+  assert.ok((await running).ok);
+  await chrome.storage.session.set(saved);
+  const read=Promise.withResolvers();
+  chrome.scripting.executeScript=async i=>{
+    if (i.args?.[1]===picker+'current') await read.promise;
+    return chrome.execute(i);
+  };
+  const recovery=stateFor(tab);
+  await tick();
+  const attempt=ask(change);
+  await tick();
+  read.resolve();
+  assert.equal((await attempt).problem,'switch_in_progress');
+  assert.equal((await recovery).recovery.current.setId,target.id);
+});
+
+for (const fault of ['tab','network',502,504]) test(`PUT ${fault} leaves an uncertain result`,async()=>{
+  const {instance,tab}=setup();
+  instance.before=(_,method)=>{
+    if (method!=='PUT') return;
+    if (fault==='tab') tab.document='changed';
+    if (fault==='network') throw Error('offline');
+    return {...json({}),status:fault==='tab'?403:fault};
+  };
+  assert.equal((await switchUpdateSet(origin,target)).problem,'pending');
+  assert.equal(marker().phase,'application');
+  assert.equal(writes(instance).length,1);
+});
+
+test('worker requires its own scope list without a popup answer and checks set success',async()=>{
+  const {instance}=setup();
+  instance.before=path=>path===picker+'application'?json({current:ids.scope,list:[{sysId:ids.scope}]}):undefined;
+  assert.equal((await switchUpdateSet(origin,target)).problem,'scope_denied');
+  assert.deepEqual(writes(instance),[]);
+  instance.before=(_,method)=>method==='PUT'?json({success:false}):undefined;
+  const res=await switchUpdateSet(origin,{id:set2,name:'Default',scopeId:ids.scope,scopeName:'Acme App'});
+  assert.equal(res.problem,'invalid_reply');
+  assert.equal(marker(),undefined);
+});
+
+test('a late PUT that the next read confirms is a success and leaves no marker',async()=>{
+  const {instance}=setup();
+  instance.before=(path,method,body)=>{
+    if (method!=='PUT' || !path.endsWith('/updateset')) return;
+    instance.before=()=>{};
+    instance.reply(path,undefined,method,body);
+    return {timeout:true};
+  };
+  assert.equal((await switchUpdateSet(origin,target)).ok,true);
+  assert.equal(marker(),undefined);
+});
+
+test('recovery needs the target scope as well as the target set, and removes an old marker quietly',async()=>{
+  const {instance,tab}=setup();
+  await connected();
+  const saved={origin,phase:'updateset',target:target.id,scopeId:'global',time:Date.now()};
+  await chrome.storage.session.set({['switch:'+origin]:saved});
+  instance.before=path=>path===picker+'current'?json({currentUpdateSet:{sysId:target.id,name:'Work [Acme App]'},
+    currentApplication:{sysId:ids.scope,name:'Acme App',scopeName:'x_acme_app'}}):undefined;
+  assert.equal((await stateFor(tab)).recovery.problem,'pending');
+  assert.ok(marker());
+  await chrome.storage.session.set({['switch:'+origin]:{...saved,time:Date.now()-120000}});
+  assert.equal((await stateFor(tab)).recovery,undefined);
+  assert.equal(marker(),undefined);
+});
+
+test('a page that wakes up after the deadline sends nothing, and the result stays unknown',async t=>{
+  for (const method of ['PATCH','PUT']) {
+    const {instance}=setup();
+    const service=await connected();
+    t.mock.timers.enable({apis:['setTimeout','Date'],now:Date.now()});
+    const awake=Promise.withResolvers();
+    let late;
+    chrome.scripting.executeScript=i=>i.args?.length===5?late=awake.promise.then(()=>chrome.execute(i)):chrome.execute(i);
+    const attempt=method==='PATCH'?service.ask('provider.update',push):ask(change);
+    while (!late) await tick();
+    t.mock.timers.tick(18200);
+    const res=await attempt;
+    if (method==='PATCH') assert.equal(res.error.data.outcome,'instance_unavailable');
+    else assert.equal(res.problem,'pending');
+    awake.resolve();
+    assert.equal((await late)[0].result.kind,'unsent');
+    assert.deepEqual(writes(instance),[]);
+    assert.ok(marker(),'the worker cannot know that nothing was sent');
+    t.mock.timers.reset();
+  }
+});
+
+for (const status of [200,401,403]) test(`PUT ${status} is definite: the marker goes even if the read afterwards fails`,async()=>{
+  const {instance}=setup();
+  instance.before=(_,method)=>{
+    if (method!=='PUT') return;
+    instance.signedIn=false;
+    return {...json({app_id:'global'}),status};
+  };
+  const res=await switchUpdateSet(origin,target);
+  assert.equal(res.problem,'unknown');
+  assert.equal(res.until,undefined);
+  assert.equal(marker(),undefined);
+  assert.equal(writes(instance).length,1);
+});
+
+for (const method of ['PATCH','PUT']) {
+  test(`${method} waits for session storage and fails closed on refusal`,async()=>{
+    const {instance}=setup();
+    const service=await connected();
+    const gate=Promise.withResolvers();
+    chrome.storage.session.set=()=>gate.promise;
+    const attempt=method==='PATCH'?service.ask('provider.update',push):ask(change);
+    await tick();
+    assert.deepEqual(writes(instance),[]);
+    gate.reject(Error('full'));
+    const res=await attempt;
+    if (method==='PATCH') assert.equal(res.error?.data.outcome,'provider_unavailable');
+    else assert.equal(res.ok,false);
+    assert.deepEqual(writes(instance),[]);
+  });
+
+  test(`${method} cannot start on a delayed page at the deadline`,async t=>{
+    const {instance}=setup();
+    const service=await connected();
+    let now=Date.now();
+    t.mock.method(Date,'now',()=>now);
+    chrome.scripting.executeScript=i=>{
+      if (i.args?.length===5) now+=18000;
+      return chrome.execute(i);
+    };
+    if (method==='PATCH') assert.equal((await service.ask('provider.update',push)).error?.data.outcome,'provider_unavailable');
+    else assert.equal((await ask(change)).problem,'provider_unavailable');
+    assert.deepEqual(writes(instance),[]);
+    assert.equal(marker(),undefined);
+  });
+
+  test(`${method} survives restart and early refresh but expires without picker access`,async t=>{
+    const {instance,tab}=setup();
+    const service=await connected();
+    let now=Date.now();
+    t.mock.method(Date,'now',()=>now);
+    instance.before=(_,m)=>m===method?{timeout:true}:undefined;
+    if (method==='PATCH') assert.equal((await service.ask('provider.update',push)).error.data.outcome,'instance_unavailable');
+    else assert.equal((await ask(change)).problem,'pending');
+    instance.before=()=>{};
+    assert.equal(marker().time,now);
+    chrome.reloadExtension();
+    const next=await connected();
+    now+=119999;
+    const {recovery}=await stateFor(tab);
+    assert.equal(recovery.current.setId,ids.set);
+    assert.equal(recovery.until,now+1);
+    assert.equal((await next.ask('provider.update',push)).error.data.outcome,'provider_unavailable');
+    assert.equal((await ask(change)).ok,false);
+    assert.equal(writes(instance).length,1);
+    instance.denied.add('concoursepicker');
+    now++;
+    if (method==='PUT') assert.equal((await stateFor(tab)).recovery,undefined);
+    assert.equal((await next.ask('provider.update',push)).result.revision,'8');
+    assert.equal(marker(),undefined);
+  });
+}
 
 test('session markers precede both PUTs; a restarted worker only reads and never resumes',async()=>{
   const {instance,tab}=setup();
@@ -341,7 +544,7 @@ test('session markers precede both PUTs; a restarted worker only reads and never
   assert.deepEqual(chrome.storage.session.data,{});
   for (const [index,phase] of ['application','updateset'].entries()) {
     const marker=Object.values(markers[index])[0];
-    assert.deepEqual(marker,{origin,phase,target:target.id,time:marker?.time});
+    assert.deepEqual(marker,{origin,phase,target:target.id,scopeId:target.scopeId,time:marker?.time});
     assert.equal(typeof marker.time,'number');
     await chrome.storage.session.set(markers[index]);
     chrome.reloadExtension();

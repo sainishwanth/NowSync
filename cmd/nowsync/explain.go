@@ -8,7 +8,7 @@ import (
 
 // advice says for each refusal what happened and what to do next.
 var advice = map[p.Outcome][2]string{
-	"provider_unavailable":  {"no browser is connected to this instance", "open the instance in your browser and connect it with the NowSync extension"},
+	"provider_unavailable":  {"no browser is connected to this instance (open it in your browser and connect it with the NowSync extension), or an update set switch or an earlier push is not finished", "wait two minutes or open the NowSync popup to check"},
 	"provider_disconnected": {"the browser disconnected during the request", "try again"},
 	"account_ambiguous":     {"two browsers are signed in to this instance with different accounts", "open the field from the browser you want to use"},
 	"identity_changed":      {"the browser is signed in with another account than the one this file was opened with", "sign in with that account, or open the field from the browser again"},

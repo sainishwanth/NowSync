@@ -233,15 +233,16 @@ async function setupSwitcher(tabId:number, origin:string, instance?:Instance, in
 
   let current:PickerCurrent|undefined = recovery?.current;
   const scopeDenied = 'ServiceNow does not let you enter this scope.';
-  const scopes = await inPage(tabId,origin,pickerScopes).catch(()=>undefined);
-  const canEnter = (id:string) => scopes ? scopes.has(id) : current?.scopeId === id;
+  let scopes:Set<string>|undefined;
+  const canEnter = (id:string) => current?.scopeId === id || scopes?.has(id) === true;
   let allSets:UpdateSetItem[] = [];
   let hasMore = false;
   let busy = false;
-  let saved:SavedSets = await loadSavedSets(origin);
-  if (mine !== switcherTurn) return;
+  let saved:SavedSets = {pinned:[], recent:[]};
 
   const deniedText = 'Access denied. ServiceNow only lets administrators use the update set picker by default.';
+  const notKnown = (until?:number, last?:string) => ['The result of the last push or switch is not known yet.', last && `Last read: ${last}`,
+    until && `New pushes and switches wait until ${new Date(until).toLocaleTimeString()}.`, 'Refresh to check.'].filter(Boolean).join(' ');
 
   function updateHeader() {
     if (current) {
@@ -264,7 +265,7 @@ async function setupSwitcher(tabId:number, origin:string, instance?:Instance, in
     renderAll();
   }
 
-  function unknownResult() {
+  function unknownResult(until?:number) {
     // Discard any list reads started before the switch. Refresh starts a new turn.
     ++switcherTurn;
     reloadListBtn.disabled = false;
@@ -277,7 +278,7 @@ async function setupSwitcher(tabId:number, origin:string, instance?:Instance, in
     noteEl.textContent = '';
     actionsEl.replaceChildren();
     actionsEl.hidden = true;
-    statusEl.textContent = 'The scope or set may have changed. Sign in and refresh to check.';
+    statusEl.textContent = until ? notKnown(until)+' Sign in first if needed.' : 'The scope or set may have changed. Sign in and refresh to check.';
     reloadListBtn.onclick = () => void connection();
     updateHeader();
     renderAll();
@@ -293,7 +294,7 @@ async function setupSwitcher(tabId:number, origin:string, instance?:Instance, in
       const allowScopeChange = scopes?.has(target.scopeId) ?? false;
       const res:SwitchResult = await send({do:'switch-set', origin, target, allowScopeChange});
       if (mine !== switcherTurn) return;
-      if (!res || res.problem === 'unknown') return unknownResult();
+      if (!res || res.problem === 'unknown') return unknownResult(res?.until);
       if (res.current) {
         current = res.current;
         updateHeader();
@@ -308,13 +309,13 @@ async function setupSwitcher(tabId:number, origin:string, instance?:Instance, in
           scopes?.delete(target.scopeId);
           statusEl.textContent = `${scopeDenied} Current: ${destination}`;
         } else if (res.problem === 'pending') {
-          statusEl.textContent = `The result is not known yet. Last read: ${destination} Refresh to check.`;
+          statusEl.textContent = notKnown(res.until, destination);
         } else if (res.scopeChanged) {
           statusEl.textContent = `Scope changed to ${current.scopeName}, but update set is now ${current.setName}.`;
         } else {
           statusEl.textContent = `Could not switch. Current: ${destination}`;
         }
-        if (res.ok || changed) {
+        if (res.ok || changed && res.problem !== 'pending') {
           statusEl.textContent += ' Forms that are already open can keep the old scope until they are reloaded.';
           if (prev && canEnter(prev.scopeId)) {
             actionsEl.append(action(res.ok ? 'Undo' : 'Go back', () => doSwitch({
@@ -334,6 +335,8 @@ async function setupSwitcher(tabId:number, origin:string, instance?:Instance, in
         statusEl.textContent = deniedText;
       } else if (res.problem === 'not_signed_in') {
         statusEl.textContent = advice.not_signed_in;
+      } else if (res.problem === 'pending') {
+        statusEl.textContent = notKnown(res.until);
       } else if (res.problem === 'switch_in_progress') {
         statusEl.textContent = 'A switch is already running.';
       } else if (res.problem === 'push_in_progress') {
@@ -459,10 +462,15 @@ async function setupSwitcher(tabId:number, origin:string, instance?:Instance, in
       renderAll();
     }
   };
-  if (recovery?.problem === 'unknown') return unknownResult();
-  statusEl.textContent = recovery ? 'The switch was interrupted. Check the current scope and set below before continuing.' : '';
-  reloadListBtn.onclick = () => void loadList(filterEl.value);
+  if (recovery?.problem === 'unknown') return unknownResult(recovery.until);
+  statusEl.textContent = recovery?.problem === 'pending' && current ? notKnown(recovery.until,`${current.setName}, ${current.scopeName}.`)
+    : recovery ? 'The switch was interrupted. Check the current scope and set below before continuing.' : '';
+  reloadListBtn.onclick = () => void (recovery?.problem ? connection() : loadList(filterEl.value));
   updateHeader();
+  // The list of scopes can take long. The current choice is already shown.
+  scopes = await inPage(tabId,origin,pickerScopes).catch(()=>undefined);
+  saved = await loadSavedSets(origin);
+  if (mine !== switcherTurn) return;
   await loadList();
 }
 const moved = 'The page changed. Refresh NowSync.';

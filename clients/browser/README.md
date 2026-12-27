@@ -60,11 +60,19 @@ This works on classic forms, directly and inside `iframe#gsft_main`. Workspace p
 
 On a connected instance, the popup shows your current scope and update set and lists in-progress sets across readable scopes (up to 200; typing searches on the instance when more exist). A default set shows a clear warning.
 
-You can pin sets with a star. NowSync remembers the last 5 sets you switched to per instance. It offers only scopes that the picker allows. If that list is unavailable, you can still switch within the current scope.
+You can pin sets with a star. NowSync remembers the last 5 sets you switched to per instance. It offers only scopes that the picker allows. If that list is unavailable, you can still switch within the current scope. By default, ServiceNow lets only administrators use its picker.
 
-A push and a switch cannot run together on the same instance in this extension. Try again after the first finishes. Entering a scope selects the last set used there. On a first visit, ServiceNow selects Default and can create it if missing. NowSync checks the scope before selecting another set. It skips that step if the target is already current. It checks both IDs before reporting success.
+A push and a switch never overlap in this extension while answers arrive in time. Try again after the first finishes. Entering a scope selects the last set used there. On a first visit, ServiceNow selects Default and can create it if missing. NowSync checks the scope before selecting another set. It skips that step if the target is already current. It checks both IDs before reporting success.
 
-Use **Undo** after success or **Go back** if an incomplete switch changed either choice. **Reload active tab** warns about unsaved edits. If a reply is late or the worker stops, refresh the popup to check the result. NowSync only reads during recovery. It never repeats a write.
+Before each write (scope change, set change or push) NowSync stores a marker for that instance in session storage. If it cannot store the marker, it sends nothing. A definite answer removes the marker. Without one, for example after a timeout, a 5xx answer to a set or scope change, or a stopped worker, no push and no switch starts for 120 seconds after the write began. The popup then shows the last read set, "not known yet" and the time when the wait ends. A switch ends the wait earlier when a read shows its target scope and set. After 120 seconds the marker no longer counts, even if nobody can read the picker. A page that wakes up after the 18-second limit sends nothing.
+
+Some cases are not covered:
+
+- Another tab, another browser or ServiceNow's own picker can still switch between the last check and the write.
+- An instance can finish a write after more than 120 seconds.
+- Reloading the extension or closing the browser clears session storage, and the marker with it.
+
+Use **Undo** after success or **Go back** if an incomplete switch changed either choice. **Reload active tab** warns about unsaved edits. After a late reply or a stopped worker, NowSync only reads. It never repeats a write.
 
 ## What it reads
 

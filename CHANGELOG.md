@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Pushes and switches now exclude each other on the same instance. The switcher checks the scope between writes. It never resumes an interrupted switch. The session scope now comes from the current update set, even when the application preference is stale. The popup hides switches into unavailable scopes and handles long set names.
+- Pushes and switches now exclude each other on the same instance. After a write without a definite answer, no push or switch starts there for 120 seconds, and a page that wakes up late sends nothing. The switcher checks the scope between writes. It never resumes an interrupted switch. The session scope now comes from the current update set, even when the application preference is stale. The popup hides switches into unavailable scopes and handles long set names.
 
 - The fields panel checks the record and frame before and after reading. It hides password values and marks unreadable fields. **Changed** skips differences in display format and line endings. The panel closes when site access ends or the extension reloads.
 

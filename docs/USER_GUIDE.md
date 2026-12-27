@@ -83,11 +83,13 @@ After you connect an instance, two more tools are available in the browser:
 
   Wait for a push to finish before switching, and vice versa. ServiceNow remembers the last set you used in each scope. On your first visit it selects Default and may create one. NowSync checks the scope before selecting a set. It checks both choices afterwards. Use **Undo** after success or **Go back** if either choice changed unexpectedly. Open forms may keep the old scope. **Reload active tab** warns about unsaved edits.
 
-  If the result is unknown, sign in and refresh the popup. After an interruption NowSync checks what is current. It never resumes the switch.
+  If the result of a push or switch is unknown, NowSync starts no other push or switch on that instance for 120 seconds, because the write can still arrive. The popup shows the last read set, "not known yet" and the time when the wait ends. Refresh the popup to check. If a refresh shows the set you switched to, the wait ends at once. NowSync never resumes or repeats the switch.
+
+  NowSync cannot rule out every overlap. Another tab, another browser or ServiceNow's own picker can still switch between the last check and the write. An instance can also finish a write after more than 120 seconds. Reloading the extension or closing the browser ends the wait early.
 
 ## Requirements
 
-- Your own user account. Nothing here needs administrator rights.
+- Your own user account. Nothing here needs administrator rights, except the update set switcher: by default, ServiceNow lets only administrators use its picker.
 - Chrome, Brave, Chromium or Edge, version 106 or newer. Incognito windows are not used.
 - A signed-in tab on `https://<name>.service-now.com`.
 - For Neovim: Neovim 0.10 or newer.

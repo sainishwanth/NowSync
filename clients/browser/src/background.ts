@@ -3,9 +3,10 @@ import {descriptor,fieldsOf,isOrigin,isRecordId,outcomeOf,Refusal,supports} from
 import {formDocument,inspect} from './inspect.js';
 import {values} from './lookup.js';
 import type {Look} from './page.js';
+import {pendingWrite,readMarker} from './marker.js';
 import {capture,identity,inPage,names,read,scope,update,updates} from './provider.js';
 import {Session} from './session.js';
-import {pendingSwitch,recoverSwitch,switchUpdateSet} from './updatesets.js';
+import {recoverSwitch,switchUpdateSet} from './updatesets.js';
 
 // Without a needed operation the service is too old. Without an optional one only that operation is off.
 const needed = ['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','provider.updates','field.open'];
@@ -147,7 +148,7 @@ export function start(offers = {needed,optional}) {
       if (writing.has(p.origin)) throw new Refusal('provider_unavailable');
       writing.set(p.origin,'push');
       try {
-        if (await pendingSwitch(p.origin).catch(()=>true)) throw new Refusal('provider_unavailable');
+        if (await pendingWrite(p.origin).catch(()=>true)) throw new Refusal('provider_unavailable');
         return await update(p);
       } finally { writing.delete(p.origin); }
     }
@@ -230,7 +231,7 @@ export function start(offers = {needed,optional}) {
     return {};
   }
   async function recovery(origin:string) {
-    if (!await pendingSwitch(origin) || writing.has(origin)) return;
+    if (!await readMarker(origin) || writing.has(origin)) return;
     writing.set(origin,'switch');
     try { return await recoverSwitch(origin); }
     finally { writing.delete(origin); }
@@ -284,7 +285,8 @@ export function start(offers = {needed,optional}) {
       if (active) return {ok:false,problem:active+'_in_progress'};
       writing.set(origin,'switch');
       try {
-        if (await pendingSwitch(origin)) return {ok:false,problem:'unknown'};
+        const pending = await pendingWrite(origin);
+        if (pending) return {ok:false,problem:'pending',until:pending.until};
         const res = await switchUpdateSet(origin,m.target,m.allowScopeChange);
         // Re-register the instance so the service sees the new update set and scope.
         await refresh(origin).catch(()=>{});
