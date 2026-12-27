@@ -464,6 +464,13 @@ This build upgrades the queue to schema version 6. Programs that only understand
 
 ## Go back
 
+Version 0.2.0 does not know Emacs and refuses settings that name it. Before you go back to it, clear them:
+
+```text
+nowsync config set default-editor
+nowsync config set editor.emacs
+```
+
 ```text
 nowsync install --rollback
 ```
