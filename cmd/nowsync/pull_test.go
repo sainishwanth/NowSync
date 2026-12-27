@@ -159,14 +159,14 @@ func TestPull(t *testing.T) {
 	bin := binary(t)
 	l := rootFor(t)
 	// A production instance can be pulled.
-	s := &scoped{production: true, text: "// one\r\n", records: append(includes(2), scopeRecord{"sp_widget", recordID(8), "Card"}, scopeRecord{"sys_ui_page", recordID(9), "Page"})}
+	s := &scoped{production: true, text: "// one\r\n", records: append(includes(2), scopeRecord{"sp_widget", recordID(8), "Card"}, scopeRecord{"sys_ui_policy", recordID(9), "Page"})}
 	scopeBrowser(t, bin, s)
 
 	out := tool(t, bin, 0, "pull", origin, "x_acme_app")
-	if len(starting(out, "opened: ")) != 5 || !strings.Contains(out, "Opened all 5 supported fields") {
+	if len(starting(out, "opened: ")) != 7 || !strings.Contains(out, "Opened all 7 supported fields") {
 		t.Fatal(out)
 	}
-	if skipped := starting(out, "skipped: "); len(skipped) != 1 || !strings.Contains(skipped[0], "sys_ui_page") {
+	if skipped := starting(out, "skipped: "); len(skipped) != 1 || !strings.Contains(skipped[0], "sys_ui_policy") {
 		t.Fatal(out)
 	}
 	folder := filepath.Join(l.Workspace, "acmedev", "x_acme_app")
@@ -176,7 +176,7 @@ func TestPull(t *testing.T) {
 			t.Fatal(file)
 		}
 	}
-	if _, e := os.Stat(filepath.Join(folder, "sys_ui_page")); !os.IsNotExist(e) {
+	if _, e := os.Stat(filepath.Join(folder, "sys_ui_policy")); !os.IsNotExist(e) {
 		t.Fatal("wrote an unsupported table")
 	}
 	if _, e := os.Stat(l.Config); !os.IsNotExist(e) {
