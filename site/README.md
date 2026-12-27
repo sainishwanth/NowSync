@@ -17,5 +17,5 @@ Links are relative, so `dist` works on any static host. The repository is privat
 
 ```sh
 npx wrangler login
-npx wrangler pages deploy dist --project-name nowsync
+npx wrangler pages deploy dist --project-name nowsync --branch main
 ```
