@@ -1,11 +1,12 @@
 import {chromium} from 'playwright-core';
 import {resolve} from 'node:path';
 import assert from 'node:assert/strict';
-import {cpSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {cpSync,mkdtempSync,readFileSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {Instance,ids,origin,token} from './instance.mjs';
 
-const root=mkdtempSync('/tmp/ns-');
+// /tmp is a link on macOS, and the service prints real paths.
+const root=realpathSync(mkdtempSync('/tmp/ns-'));
 const bin=resolve(root,'nowsync'), profile=resolve(root,'profile'), extension=resolve(root,'extension');
 const extensionId='fkkjlbnipecgbggiglbjmjhidjjemmgp';
 const env={...process.env,NOWSYNC_ROOT:root,GOPROXY:'off'};

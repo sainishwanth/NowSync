@@ -204,7 +204,8 @@ func FuzzWrite(f *testing.F) {
 			}
 			found++
 			for _, file := range files {
-				if file == path {
+				// The walk names a folder as it was created, which differs in case on Windows and macOS.
+				if strings.EqualFold(file, path) {
 					return nil
 				}
 			}
