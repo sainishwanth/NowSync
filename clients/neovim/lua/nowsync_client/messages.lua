@@ -1,6 +1,8 @@
 -- Everything the user is told. Script text never gets here.
 local M = {}
 
+local script_hint = '. If a script write gets HTTP 403, you may need the snc_required_script_writer_permission role, even as admin'
+
 local outcomes = {
   account_ambiguous = 'two browsers are signed in with different accounts. Open the field from the one you want to use',
   approval_expired = 'the review is too old. Push again to get a new one',
@@ -8,7 +10,7 @@ local outcomes = {
   capture_unknown = 'the entry in the update set could not be confirmed. Check the update set on the instance',
   default_set = 'the current update set is Default. Choose another one in ServiceNow',
   default_set_unknown = 'the browser did not say whether the current update set is the Default one. Update the extension, and check that you may read the update set',
-  delivery_unknown = 'the instance did not confirm the update',
+  delivery_unknown = 'the instance did not confirm the update' .. script_hint,
   field_read_only = 'NowSync cannot push this field',
   history_not_found = 'this saved version no longer exists. List them again',
   job_not_found = 'this job no longer exists. Run :NowSyncLocal queue again',
@@ -30,7 +32,7 @@ local outcomes = {
   unresolved_push = 'an earlier push of this record has no known result. Run :NowSyncLocal queue to check it',
   unsaved_edits = 'an editor has unsaved edits of this file, or did not answer. Save them first',
   unsupported_field = 'NowSync does not handle this table and field',
-  update_rejected = 'the instance refused the update. Check your roles there',
+  update_rejected = 'the instance refused the update. Check your roles there' .. script_hint,
   wrong_scope = 'the current scope is not the scope of this record. Change it in ServiceNow',
   wrong_state = 'this job has changed. Run :NowSyncLocal queue to see its state',
   disconnected = 'the connection to the service ended. Try again',

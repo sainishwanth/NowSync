@@ -19,6 +19,12 @@ test('only a matched and captured text is called verified', () => {
   }
 });
 
+test('a possible script permission refusal explains what to check', () => {
+  for (const [state, problem] of [['unknown', 'delivery_unknown'], ['rejected', 'update_rejected']]) {
+    assert.match(said({ state, problems: [problem] }).text, /403.*snc_required_script_writer_permission/);
+  }
+});
+
 test('every end of a push has its own words', () => {
   assert.match(said({ state: 'saved', value: 'matched', capture: 'not_proven' }).text, /^Saved, capture not proven/);
   assert.match(said({ state: 'rejected', problems: ['update_rejected'] }).text, /^Rejected/);

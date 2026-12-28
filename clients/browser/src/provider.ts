@@ -327,7 +327,12 @@ export async function update(p:ProviderUpdateParams, connected = ()=>true): Prom
     const set = (await updateSet(fetch, p.updateSetId))?.set;
     // The same rule as in the service, applied again right before the request.
     if (!set || set.isDefault !== false || namedDefault(set.name)) throw new Refusal('update_rejected');
-    const got = await record(fetch, p.table, p.recordId, 'sys_id,sys_mod_count,sys_scope');
+    // Parent URLs can return a child, e.g. a header under sp_widget. The write
+    // allowlist and the update-set entry both depend on the exact table.
+    const checkClass = ['sp_widget','sys_ui_action','sys_script_client','catalog_script_client'].includes(p.table);
+    const fields = 'sys_id,sys_mod_count,sys_scope' + (checkClass ? ',sys_class_name' : '');
+    const got = await record(fetch, p.table, p.recordId, fields);
+    if (checkClass && (!('row' in got) || got.row.sys_class_name !== p.table)) throw new Refusal('update_rejected');
     const prefs = await result(fetch, table('sys_user_preference', 'name,value', `user=${user.id}^name=sys_update_set`, 10));
     const values = !('access' in prefs) && Array.isArray(prefs.value) ? prefs.value.filter(row => row?.name === 'sys_update_set').map(row => row.value) : undefined;
     const current = values && new Set(values).size === 1 ? values[0] : undefined;

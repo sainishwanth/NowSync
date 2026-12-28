@@ -1,6 +1,8 @@
 // What the user reads. No editor types here, and never script text.
 import type { Job, Review } from './contract';
 
+const scriptHint = ' If a script write gets HTTP 403, you may need the snc_required_script_writer_permission role, even as admin.';
+
 const words: Record<string, string> = {
   // The service refused or could not finish a request.
   disconnected: 'NowSync is not connected. Run "NowSync: Reconnect".',
@@ -48,9 +50,9 @@ const words: Record<string, string> = {
   no_change: 'The instance already has this text.',
   approval_expired: 'The review expired.',
   unresolved_push: 'An earlier push of this record has no known result. Check it in the job queue first.',
-  update_rejected: 'The instance refused the update.',
+  update_rejected: 'The instance refused the update.' + scriptHint,
   capture_unknown: 'The entry in the update set could not be confirmed.',
-  delivery_unknown: 'The reply to the update was lost.',
+  delivery_unknown: 'The instance did not confirm the update.' + scriptHint,
   overlap_possible: 'Somebody else may have changed the record at the same time.',
 };
 

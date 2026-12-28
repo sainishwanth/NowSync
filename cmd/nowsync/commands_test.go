@@ -319,6 +319,11 @@ func TestRefusedCommands(t *testing.T) {
 
 // Every refusal the contract knows needs words and a next step.
 func TestAdvice(t *testing.T) {
+	for _, problem := range []string{"delivery_unknown", "update_rejected"} {
+		if hint := advice[problem][1]; !strings.Contains(hint, "403") || !strings.Contains(hint, "snc_required_script_writer_permission") {
+			t.Errorf("%s: missing script permission hint: %s", problem, hint)
+		}
+	}
 	for _, outcome := range []domain.Outcome{
 		domain.ProviderUnavailable, domain.ProviderDisconnected, domain.AccountAmbiguous, domain.IdentityChanged, domain.NotSignedIn, domain.TabUnavailable, domain.InstanceUnavailable,
 		domain.Timeout, domain.TooLarge, domain.InvalidReply, domain.Busy, domain.UnsupportedField, domain.NotInWorkspace, domain.FileUnavailable, domain.InvalidConfig, domain.ScopeNotFound, domain.ProviderOutdated, domain.SetUnknown,

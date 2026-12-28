@@ -6,6 +6,8 @@ import (
 	p "github.com/sainishwanth/NowSync/internal/protocol"
 )
 
+const scriptHint = ". If a script write gets HTTP 403, you may need the snc_required_script_writer_permission role, even as admin"
+
 // advice says for each refusal what happened and what to do next.
 var advice = map[p.Outcome][2]string{
 	"provider_unavailable":  {"no browser is connected to this instance (open it in your browser and connect it with the NowSync extension), or an update set switch or an earlier push is not finished", "wait two minutes or open the NowSync popup to check"},
@@ -41,10 +43,10 @@ var advice = map[p.Outcome][2]string{
 	"no_change":             {"the instance already has this text", "there is nothing to push"},
 	"approval_expired":      {"the review is too old", "push again to get a new one"},
 	"capture_unknown":       {"the entry in the update set could not be confirmed", "check the update set in ServiceNow"},
-	"delivery_unknown":      {"the instance did not confirm the update", "check it with nowsync job reconcile <id>"},
+	"delivery_unknown":      {"the instance did not confirm the update", "check it with nowsync job reconcile <id>" + scriptHint},
 	"unresolved_push":       {"an earlier push of this record has no known result", "find it with nowsync jobs and check it with nowsync job reconcile <id>"},
 	"overlap_possible":      {"someone else may have edited the record at the same time", "compare with nowsync diff <file>"},
-	"update_rejected":       {"the update was refused", "check the record, your roles and your current update set in ServiceNow"},
+	"update_rejected":       {"the update was refused", "check the record, your roles and your current update set in ServiceNow" + scriptHint},
 	"not_sent":              {"the update never left the browser, so the instance still has its old text", "correct the cause below and push again"},
 	"unsaved_edits":         {"an editor has unsaved edits of this file, or did not answer", "save them first"},
 	"no_conflict":           {"the instance has not changed since the last read", "push the file with nowsync push <file>"},

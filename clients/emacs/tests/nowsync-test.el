@@ -33,6 +33,11 @@
   `(let ((,name (file-name-as-directory (file-truename (make-temp-file "ns" t)))))
      (unwind-protect (progn ,@body) (delete-directory ,name t))))
 
+(ert-deftest nowsync-script-permission-hint ()
+  (dolist (job '(((state . "unknown") (problems . ("delivery_unknown")))
+                 ((state . "rejected") (problems . ("update_rejected")))))
+    (should (string-match-p "403.*snc_required_script_writer_permission" (nowsync--describe job)))))
+
 (ert-deftest nowsync-explains-every-outcome ()
   (should (string-match-p "update set switch.*earlier push.*two minutes.*NowSync popup"
                           (nowsync--explain '((outcome . "provider_unavailable")))))
