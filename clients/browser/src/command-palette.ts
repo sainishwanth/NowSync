@@ -113,19 +113,19 @@
     turn++;
     results = false;
     waiting = keys;
-    if (!refresh) {
-      form = undefined;
-      say('');
-    }
+    if (!refresh) say('');
     const reply = await ask({do:'palette-query', text:input.value});
     if (!reply) return;
+    // Typing changes the rows, never the form that queued keys belong to.
+    if (form !== undefined && reply.form !== undefined && reply.form !== form) return close(false);
     const now = look();
+    if (form !== undefined && moved(now)) return close(false);
     if (!same(now)) {
       seen = now;
       return query(refresh, keys);
     }
     waiting = undefined;
-    form = reply.form;
+    form ??= reply.form;
     const chosen = refresh && (active || keys.length) ? rows[active]?.title : undefined;
     const empty = !rows.length;
     draw(reply.rows ?? []);
@@ -232,6 +232,7 @@
     host = input = list = status = undefined!;
     rows = options = [];
     waiting = undefined;
+    form = undefined;
     seen = {parts:[], loaded:true};
     frames = [];
     if (restore && previous?.isConnected) previous.focus();

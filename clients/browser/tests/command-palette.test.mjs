@@ -479,27 +479,59 @@ test('a form that changes while its URL change is looked up closes the palette, 
   assert.deepEqual(clipboard,[]);
 });
 
-test('a frame that moves while a typed text is looked up is looked up again',async()=>{
-  const {open,show,input,options,requests,chrome,host,advance,key,clipboard}=await page();
+test('a different worker form also cancels queued Enter even if the page looks unchanged',async()=>{
+  const {open,show,setForm,setRows,input,key,clipboard,host}=await page();
   show(ids.record,'form 1');
   await open();
-  const answers=[];
-  chrome.runtime.sendMessage=message=>{ requests.push(message); return new Promise(resolve=>answers.push(resolve)); };
+  setForm('form 2');
+  setRows([{group:'This record',title:'Copy sys_id',copy:ids.other}]);
   input().value='copy';
   input().fire('input');
   key('Enter');
+  await tick();
+  assert.deepEqual(clipboard,[]);
+  assert.equal(host(),undefined);
+});
+
+test('typed queries retry with queued Enter for a shell URL change or a newly identified form',async()=>{
+  for (const known of [true,false]) {
+    const {open,show,location,input,key,clipboard,requests,host}=await page();
+    if (known) show(ids.record,'form 1');
+    await open();
+    input().value='copy';
+    input().fire('input');
+    key('Enter');
+    if (known) location.href=origin+'/shell?target=x';
+    else show(ids.record,'form 1');
+    await tick();
+    assert.deepEqual(requests.map(message=>message.text),['','copy','copy']);
+    assert.deepEqual(clipboard,[ids.record]);
+    assert.ok(host());
+  }
+});
+
+for (const [text,action] of [
+  ['copy',id=>({copy:id})],
+  ['copy link',id=>({copy:origin+'/incident.do?sys_id='+id})],
+  ['copy encoded query',id=>({copy:'sys_id='+id})],
+  ['show fields',()=>({run:'fields'})],
+  ['open in editor',()=>({run:'editor'})],
+]) test(`changing records during a typed query drops queued Enter for ${text}`,async()=>{
+  const {open,show,input,requests,host,key,clipboard,setRows}=await page();
+  const rows=id=>[{group:'This record',title:text,...action(id)}];
+  show(ids.record,'form 1');
+  setRows(rows(ids.record));
+  await open();
+  input().value=text;
+  input().fire('input');
+  key('Enter');
+  // Replace the frame before the first reply. Any retry would get the new record.
   show(ids.other,'form 2');
-  answers[0]({rows:[{group:'This record',title:'Copy sys_id',copy:ids.record}],form:'form 1'});
+  setRows(rows(ids.other));
   await tick();
-  assert.equal(answers.length,2);
-  assert.deepEqual(clipboard,[],'not from the first answer');
-  assert.equal(requests.at(-1).text,'copy');
-  answers[1]({rows:[{group:'This record',title:'Copy sys_id',copy:ids.other}],form:'form 2'});
-  await tick();
-  advance();
-  assert.ok(host());
-  assert.equal(options().length,1);
-  assert.deepEqual(clipboard,[ids.other]);
+  assert.deepEqual(clipboard,[]);
+  assert.deepEqual(requests.map(message=>message.do),['palette-query','palette-query']);
+  assert.equal(host(),undefined);
 });
 
 test('a page that keeps the focus gets no palette, and one that takes it for good closes it with a reason',async()=>{
