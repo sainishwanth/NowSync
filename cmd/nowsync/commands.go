@@ -45,7 +45,7 @@ func (a app) open(ctx context.Context, c *client.Client) int {
 	case "launched":
 		text += "\nStarting " + editor
 	case "choose":
-		text += "\nNo default editor is set; choose one with: nowsync config set default-editor neovim|vscode"
+		text += "\nNo default editor is set; choose one with: nowsync config set default-editor " + strings.Join(config.Editors, "|")
 	case "not_configured":
 		text += "\n" + editor + " is not running; to start it from here use: nowsync config set editor." + editor + " <program> {file}"
 	case "not_found":

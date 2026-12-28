@@ -25,6 +25,7 @@ These fields can be opened and pushed. The second table lists fields that can on
 | Widget, HTML template | `sp_widget.template` | `<name>.template.html` |
 | Widget, CSS | `sp_widget.css` | `<name>.css.css` |
 | UI script | `sys_ui_script.script` | `<name>.script.js` |
+| Fix script, not in 0.2.1 | `sys_script_fix.script` | `<name>.script.js` |
 
 **Unreleased:** The following fields are not in 0.2.1. Update the program and browser extension together to open, refresh and compare them. A scope pull can now create additional files. These fields cannot be pushed, even when push is enabled for the instance.
 
@@ -39,7 +40,6 @@ These fields can be opened and pushed. The second table lists fields that can on
 | UI macro | `sys_ui_macro.xml` | `<name>.xml.xml` |
 | Catalog client script | `catalog_script_client.script` | `<name>.script.js` |
 | Scheduled script | `sysauto_script.script` | `<name>.script.js` |
-| Fix script | `sys_script_fix.script` | `<name>.script.js` |
 | Script action | `sysevent_script_action.script` | `<name>.script.js` |
 | Scripted REST resource | `sys_ws_operation.operation_script` | `<name>.operation_script.js` |
 | Angular provider | `sp_angular_provider.script` | `<name>.script.js` |
@@ -123,7 +123,7 @@ emacs -Q --batch -L clients/emacs -l clients/emacs/tests/nowsync-test.el -f ert-
 
 The tests use a fake instance and do not contact ServiceNow. Run them yourself before a release. A workflow for hosted CI is configured for Linux, Windows and macOS, but the recorded results are mostly from Linux. [QUALIFICATION.md](docs/planning/QUALIFICATION.md) lists what is proven and what still needs a real machine or instance. `npm run test:editor` in `clients/vscode` runs a real VS Code.
 
-On 2026-12-26 one Script Include was pushed four times to a personal developer instance, from Brave on Linux: twice from the command line, once from Neovim and once from VS Code. The value and the update set entry were confirmed each time. Other tables, an account without the admin role and a lost reply have not been tried on an instance.
+On 2026-12-26 one Script Include was pushed four times to a personal developer instance, from Brave on Linux: twice from the command line, once from Neovim and once from VS Code. The value and the update set entry were confirmed each time. Other tables, including fix scripts, an account without the admin role and a lost reply have not been tried on an instance.
 
 `npm run e2e` in `clients/browser` drives the toolbar in a temporary browser profile. Set `BROWSER_PATH` to Chrome, Brave or Chromium. It does not sign in anywhere.
 

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sainishwanth/NowSync/internal/config"
 	"github.com/sainishwanth/NowSync/internal/domain"
 	"github.com/sainishwanth/NowSync/internal/paths"
 	p "github.com/sainishwanth/NowSync/internal/protocol"
@@ -287,6 +288,18 @@ func TestDoctorProblems(t *testing.T) {
 	}
 	if out := tool(t, bin, 1, "doctor"); !strings.Contains(out, "not a writable folder") || !strings.Contains(out, "correct or delete") || strings.Count(out, "Next: ") != 5 {
 		t.Fatal(out)
+	}
+}
+
+// The hint names every editor that the setting accepts.
+func TestOpenNamesEveryEditor(t *testing.T) {
+	bin := binary(t)
+	rootFor(t)
+	tool(t, bin, 0, "host", "install", "--browser", "chrome", "--extension-id", extension)
+	chrome(t, bin)
+	out := tool(t, bin, 0, "open", origin, sysID)
+	if want := "default-editor " + strings.Join(config.Editors, "|") + "\n"; !strings.Contains(out, want) {
+		t.Fatalf("%q is not in %q", want, out)
 	}
 }
 
