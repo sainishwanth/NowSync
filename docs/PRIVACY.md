@@ -43,6 +43,8 @@ On a connected instance, **Fields on the form** registers a content script for c
 
 The panel is part of the page that you have open. Scripts of that page cannot read its content directly, but they can see the keys you type in the filter and the text you select in the panel. The panel's width is kept in memory until the page loads again. A value you copy is on the clipboard.
 
+The command palette is a second content script on those same connected origins, and only in the top page. Disconnect, lost site access and an extension reload remove it. Choosing **Search scripts** runs the same reads as Find a script. Typing alone sends nothing. Copying a sys_id, link or query uses the clipboard and sends no request. Stored field values are not shown. The page can see the keys you type in the box. The list is not stored.
+
 On a connected instance, the **Update set switcher** reads the current selection, the available applications and in-progress rows of `sys_update_set`. A click checks the target again. It can send one application PUT and one update set PUT. It reads the current selection after each change. Entering a scope can create a Default set there.
 
 When you type in the search box, the switcher sends that text to this instance. It also sends the IDs of current, pinned and recent sets missing from the page in one request. It removes saved entries only when the instance reports that they are no longer in progress. A pinned set that the instance does not find stays until you unpin it. Session storage keeps the previous and resulting set (ID, name, scope ID and scope name) and whether the switch succeeded. This lets you undo a change after closing the popup. Disconnect clears this Undo, the pins and the recent sets for that origin.

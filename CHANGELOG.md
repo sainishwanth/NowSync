@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The browser has a command palette on a connected instance. Press Alt+Shift+K, or **Command palette** in the popup. It runs the actions for the open record, opens plain lists and forms, and searches scripts. Nothing is sent until you choose the search.
+
 - Fixed four review findings in the browser extension: oversized 5xx replies to a PUT or PATCH now keep the 120-second write marker (oversized replies below 500 stay definite); **↻ Sets** now checks with the worker for a running or unclear write and shows the held state; a switch whose writes got definite answers but whose final check failed now keeps a non-blocking session record so the next verified read can still offer **Undo** or **Go back** (the record is ignored after 10 minutes and removed at the next check); and **↻ Sets** after an invalid search keeps the search box editable.
 
 - Fixed the last review findings in the update set switcher. Checking a switch whose final read failed no longer refuses a push or another switch. A late check no longer brings back Undo or recent sets after Disconnect. **↻ Sets** still shows the current set and the Default warning without access to the picker. The search box stays editable when only the search failed. If the worker cannot read the current set but the popup can, the popup asks once more, so **Undo** is not missing. A read with an oversized answer always reports that it is too large.

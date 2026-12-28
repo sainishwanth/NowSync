@@ -176,6 +176,13 @@ async function connection() {
     const reply = await send({do:'toggle-fields',origin,tabId,via:'popup'}).catch(()=>undefined);
     if (!reply || reply.problem) feedback.textContent = 'Could not identify a classic form in this tab.';
   };
+  const paletteBtn = el('palette-btn') as HTMLButtonElement;
+  paletteBtn.hidden = !connected;
+  paletteBtn.onclick = async ()=>{
+    if (tabId == null) return;
+    const reply = await send({do:'command-palette',origin,tabId}).catch(()=>undefined);
+    if (!reply || reply.problem) feedback.textContent = 'Could not open the command palette.';
+  };
   editor.value = state.editor ?? '';
   label();
   el('actions').hidden = !connected || !record;

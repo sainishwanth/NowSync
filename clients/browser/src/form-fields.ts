@@ -541,7 +541,7 @@
     const target = raw instanceof Element ? raw : raw instanceof Node ? raw.parentElement : null;
     if (!target) return;
     if (panelHost && (target === panelHost || panelHost.contains(target))) return;
-    if (target.closest('[data-nowsync-badge],[data-nowsync-panel]')) return;
+    if (target.closest('[data-nowsync-badge],[data-nowsync-panel],[data-nowsync-palette]')) return;
     if (event.composedPath().some(node=>node instanceof Element && node.closest(skipSelector))) return;
     toggle('dblclick');
   };

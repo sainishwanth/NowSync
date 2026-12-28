@@ -606,10 +606,145 @@ try {
  sessionId=await attach(await until(findPopup));
  await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Connect' && !document.querySelector('#connection').hidden"));
  await evaluate("document.querySelector('#connect').click()");
- await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Disconnect'"));
- await closePopup();
- console.log('PASS extension reload and site access removed while panel open');
- await tab.close();
+   await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Disconnect'"));
+   assert.equal(await evaluate("document.querySelector('#palette-btn')?.hidden"), false, 'command palette button while connected');
+     await closePopup();
+     console.log('PASS extension reload and site access removed while panel open');
+
+   // Command palette: keyboard only, on the classic form inside iframe#gsft_main and on a page without a form.
+   await tab.bringToFront();
+   await tab.setViewportSize({width:1100,height:800});
+   await tab.goto(origin+'/classic-form');
+     const paletteFrame=await until(async()=>tab.frames().find(f=>f.url().includes('/incident.do')));
+   const pageCdp=await ctx.newCDPSession(tab);
+   await pageCdp.send('Emulation.setFocusEmulationEnabled',{enabled:true});
+   async function paletteRoot() {
+     const {root}=await pageCdp.send('DOM.getDocument',{depth:-1,pierce:true});
+     const find=node=>{
+       const attrs=node.attributes??[];
+       for (let i=0;i<attrs.length;i+=2) if (attrs[i]==='data-nowsync-palette') return node.shadowRoots?.[0];
+       return (node.children??[]).map(find).find(Boolean);
+     };
+     return find(root);
+   }
+   async function inPalette(fn,...args) {
+     const node=await paletteRoot();
+     if (!node) return;
+     const {object}=await pageCdp.send('DOM.resolveNode',{backendNodeId:node.backendNodeId});
+     const {result,exceptionDetails}=await pageCdp.send('Runtime.callFunctionOn',{objectId:object.objectId,returnByValue:true,
+       functionDeclaration:fn.toString(),arguments:args.map(value=>({value}))});
+     assert.ok(!exceptionDetails,exceptionDetails?.exception?.description);
+     return result.value;
+   }
+   async function openPalette() {
+       await closePopup();
+       await tab.bringToFront();
+       const worker=ctx.serviceWorkers().find(w=>w.url().includes(id));
+       for (let i=0;i<40;i++) {
+         const ready=await worker.evaluate(async origin=>{
+           const [current]=await chrome.tabs.query({active:true,url:origin+'/*'});
+           if (!current?.id) return false;
+           try {
+             const [found]=await chrome.scripting.executeScript({target:{tabId:current.id,frameIds:[0]},world:'ISOLATED',func:()=>!!window.__nowsyncCommandPalette});
+             return !!found?.result;
+           } catch { return false; }
+         },origin);
+         if (ready) break;
+         await new Promise(resolve=>setTimeout(resolve,75));
+       }
+       for (let attempt=0; attempt<3; attempt++) {
+         await cdp.send('Extensions.triggerAction',{id,targetId});
+         sessionId=await attach(await until(findPopup));
+         await until(()=>evaluate("!document.querySelector('#palette-btn')?.hidden"));
+         await send('Runtime.evaluate',{expression:`new Promise(resolve=>{
+           const btn=document.querySelector('#palette-btn');
+           const previous=btn.onclick;
+           btn.onclick=async event=>{ try { await previous.call(btn,event); } finally { resolve(true); } };
+           btn.click();
+         })`,awaitPromise:true,returnByValue:true,userGesture:true});
+         let seen=false;
+         for (let i=0;i<20;i++) {
+           if (await tab.locator('[data-nowsync-palette]').count()===1) { seen=true; break; }
+           await new Promise(resolve=>setTimeout(resolve,75));
+         }
+         if (seen) break;
+         await closePopup();
+       }
+       await until(async()=>await tab.locator('[data-nowsync-palette]').count()===1);
+       await closePopup();
+       await inPalette(function(){this.querySelector('[role=combobox]').focus(); return true});
+     }
+   async function shot(name) {
+     const dir=process.env.PALETTE_SHOTS;
+     if (!dir) return;
+     const image=await pageCdp.send('Page.captureScreenshot',{format:'png'});
+     writeFileSync(resolve(dir,name+'.png'),Buffer.from(image.data,'base64'));
+   }
+   await tab.evaluate(()=>{
+     document.documentElement.style.background='#f4f7fb';
+     const box=document.createElement('input');
+     box.id='before-palette';
+     document.body.append(box);
+     box.focus();
+   });
+   await openPalette();
+     assert.equal(await paletteFrame.locator('[data-nowsync-palette]').count(),0,'palette stays in the top page');
+     assert.equal(await inPalette(function(){return this.querySelector('[role=dialog]')?.getAttribute('aria-label')}),'Command palette');
+     assert.equal(await inPalette(function(){return this.querySelector('[role=option]')?.textContent}),'Copy sys_id');
+     const beforeCopy=calls.length;
+     await shot('light-form');
+     await tab.keyboard.press('Enter');
+   await until(()=>inPalette(function(){return /Copied/.test(this.textContent)}));
+   await until(async()=>await tab.locator('[data-nowsync-palette]').count()===0);
+   await tab.locator('#before-palette').focus();
+     await tab.keyboard.press('Control+a');
+     await tab.keyboard.press('Control+v');
+     assert.equal(await tab.locator('#before-palette').inputValue(),sys_id,'copied sys_id');
+     assert.equal(await tab.evaluate(()=>document.activeElement?.id),'before-palette');
+  assert.equal(calls.length,beforeCopy,'copy sends no request');
+
+   await tab.goto(origin+'/sys_script_include_list.do');
+     await tab.evaluate(()=>{document.documentElement.style.background='#10141c';document.body.style.background='#10141c'});
+   await openPalette();
+   assert.equal(await inPalette(function(){return [...this.querySelectorAll('[role=option]')].some(row=>row.textContent==='Copy sys_id')}),false,'a page without a form has no record commands');
+   const beforePage=calls.length;
+   await tab.keyboard.type('system log');
+   await until(()=>inPalette(function(){return this.querySelector('[role=option]')?.textContent==='System log'}));
+   assert.equal(calls.length,beforePage,'typing sends nothing');
+   await shot('dark-commands');
+   const openedPage=ctx.waitForEvent('page',{timeout:8000});
+   await tab.keyboard.press('Enter');
+   const logPage=await openedPage;
+   await logPage.waitForURL(origin+'/syslog_list.do');
+   await logPage.close();
+   assert.equal(calls.length,beforePage,'opening a list sends no API request');
+
+   await tab.bringToFront();
+     await openPalette();
+     const beforeSearch=calls.length;
+     await tab.keyboard.type('Greeting');
+     await until(()=>inPalette(function(){return /Search scripts for "Greeting"/.test(this.textContent)}));
+     assert.equal(calls.length,beforeSearch,'the search row sends nothing');
+     await tab.keyboard.press('Enter');
+     await until(()=>inPalette(function(){return /script/.test(this.querySelector('[role=status]')?.textContent||'') && this.querySelectorAll('[role=option]').length>0}));
+     assert.ok(calls.length>beforeSearch,'choosing the search reads the instance');
+   assert.equal(await inPalette(function(){return /<b>/.test(this.textContent) && !this.querySelector('b')}),true,'a name stays text');
+   await shot('results');
+   await tab.setViewportSize({width:400,height:700});
+   await until(()=>inPalette(function(){
+     const box=this.querySelector('[role=dialog]').getBoundingClientRect();
+     return box.width<=400 && box.left>=0 && box.right<=innerWidth+1 && box.bottom<=innerHeight+1;
+   }));
+   await shot('narrow');
+   await tab.setViewportSize({width:1100,height:800});
+   const openedRecord=ctx.waitForEvent('page',{timeout:8000});
+   await tab.keyboard.press('Enter');
+   const foundPage=await openedRecord;
+     await foundPage.waitForURL(/\/sys_script(?:_include)?\.do\?sys_id=[a-f0-9]{32}$/);
+     await foundPage.close();
+   console.log('PASS command palette: copy, list page and script search, on a framed form and a page without a form');
+
+   await tab.close();
  const closed=cli('open',origin,sys_id,'--json');
  assert.ok(closed.status!==0 && (closed.stdout+closed.stderr).includes('tab_unavailable'),'closed tab');
  console.log('PASS native host, connection, file bytes, sign-out, denied, hidden, reconnect and closed tab');

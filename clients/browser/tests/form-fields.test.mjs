@@ -128,7 +128,8 @@ test('background form-fields reads only the inspected record for connected origi
     chrome.sender(tab)
   );
   assert.equal(forged.problem,'not_allowed');
-  assert.equal(chrome.scripts.size,1,'still connected');
+  assert.equal(chrome.scripts.size,2,'still connected');
+  assert.ok(chrome.scripts.has('nowsync-form-fields') && chrome.scripts.has('nowsync-command-palette'));
 });
 
 test('background form-fields returns unsaved without API request on new record',async()=>{
@@ -222,7 +223,7 @@ for (const phase of ['start','connect']) {
     const replies=[];
     if (phase==='connect') chrome.runtime.onMessage.emit({do:'connect',origin},{id:chrome.runtime.id},r=>replies.push(r));
     await new Promise(setImmediate);
-    assert.deepEqual(chrome.injected.map(i=>i.tabId),[failed.id,hung.id,tab.id]);
+    assert.deepEqual(chrome.injected.map(i=>i.tabId),[failed.id,failed.id,hung.id,hung.id,tab.id,tab.id]);
     assert.ok(service.received.some(([method])=>method==='provider.register'));
     if (phase==='connect') assert.deepEqual(replies,[{}]);
     chrome.runtime.onMessage.emit({do:'form-fields'},chrome.sender(tab),r=>replies.push(r));

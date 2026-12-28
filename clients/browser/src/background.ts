@@ -1,7 +1,8 @@
 import type {Instance,SessionHelloParams,SessionHelloResult,FieldOpenParams,FieldOpenResult} from '../../../contracts/v1/types.js';
-import {descriptor,fieldsOf,isOrigin,isRecordId,outcomeOf,Refusal,supports} from './contract.js';
+import {descriptor,fieldsOf,isOrigin,isRecordId,outcomeOf,Refusal,supports,within} from './contract.js';
 import {formDocument,inspect} from './inspect.js';
-import {values} from './lookup.js';
+import {canFind,find,kinds,values} from './lookup.js';
+import {commandsFor,editorText,findProblem,pagePath,searchNotice,type Open} from './palette.js';
 import type {Look} from './page.js';
 import {forgetUnverified,lastUnverified,lastWrite,pendingWrite,readMarker} from './marker.js';
 import {capture,identity,inPage,names,read,scope,update,updates} from './provider.js';
@@ -15,6 +16,7 @@ const optional:string[] = [];
 const editors = ['neovim','vscode','emacs'], targets = [...editors,'none'];
 const permission = (origin:string) => ({origins:[origin+'/*']});
 const fieldsScriptId = 'nowsync-form-fields';
+const paletteScriptId = 'nowsync-command-palette';
 
 // The editor only takes the records of supported tables. Any other record is none at all here.
 async function editable(tabId:number, origin:string):Promise<Look> {
@@ -48,36 +50,45 @@ export function start(offers = {needed,optional}) {
   }
   let session:Session|undefined, host = 'connecting';
 
+  function contentScripts() {
+    const matches = [...origins].map(origin => origin+'/*');
+    const world = 'ISOLATED' as const, runAt = 'document_idle' as const;
+    return [
+      {id:fieldsScriptId, js:['form-fields.js'], matches, allFrames:true, world, runAt},
+      {id:paletteScriptId, js:['command-palette.js'], matches, allFrames:false, world, runAt},
+    ];
+  }
   async function syncContentScripts() {
     if (!chrome.scripting?.registerContentScripts) return;
+    const ids = [fieldsScriptId, paletteScriptId];
     if (!origins.size) {
-      await chrome.scripting.unregisterContentScripts({ids:[fieldsScriptId]}).catch(()=>{});
+      await chrome.scripting.unregisterContentScripts({ids}).catch(()=>{});
       return;
     }
-    const def = {
-      id:fieldsScriptId,
-      js:['form-fields.js'],
-      matches:[...origins].map(o=>o+'/*'),
-      allFrames:true,
-      world:'ISOLATED' as const,
-      runAt:'document_idle' as const
-    };
-    const existing = await chrome.scripting.getRegisteredContentScripts({ids:[fieldsScriptId]}).catch(()=>[]);
-    if (existing.length) await chrome.scripting.updateContentScripts([def]).catch(()=>{});
-    else await chrome.scripting.registerContentScripts([def]).catch(()=>{});
+    const defs = contentScripts();
+    const existing = await chrome.scripting.getRegisteredContentScripts({ids}).catch(()=>[]);
+    const have = new Set(existing.map(script => script.id));
+    const update = defs.filter(script => have.has(script.id));
+    const insert = defs.filter(script => !have.has(script.id));
+    if (update.length) await chrome.scripting.updateContentScripts(update).catch(()=>{});
+    if (insert.length) await chrome.scripting.registerContentScripts(insert).catch(()=>{});
   }
   async function injectOpenTabs(origin:string) {
     const all = await chrome.tabs.query({url:origin+'/*'}).catch(()=>[]);
     for (const tab of all) {
       if (tab.id != null && !tab.discarded && tab.url && new URL(tab.url).origin === origin) {
         void chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['form-fields.js'],world:'ISOLATED'}).catch(()=>{});
+        void chrome.scripting.executeScript({target:{tabId:tab.id},files:['command-palette.js'],world:'ISOLATED'}).catch(()=>{});
       }
     }
   }
   async function teardownOpenTabs(origin:string) {
     const all = await chrome.tabs.query({url:origin+'/*'}).catch(()=>[]);
     for (const tab of all) {
-      if (tab.id != null) await chrome.tabs.sendMessage(tab.id,{do:'fields-disconnect'}).catch(()=>{});
+      if (tab.id != null) {
+        await chrome.tabs.sendMessage(tab.id,{do:'fields-disconnect'}).catch(()=>{});
+        await chrome.tabs.sendMessage(tab.id,{do:'palette-disconnect'}).catch(()=>{});
+      }
     }
   }
 
@@ -220,7 +231,117 @@ export function start(offers = {needed,optional}) {
     const {doubleClickFields} = await chrome.storage.local.get('doubleClickFields');
     return doubleClickFields !== false;
   }
+  const finding = new Map<number,number>();
+  let findSerial = 0;
+  async function topPage(tabId:number, origin:string) {
+    try {
+      const [found] = await within(1500, chrome.scripting.executeScript({
+        target:{tabId, frameIds:[0]}, injectImmediately:true, func:() => location.href,
+      }), () => []);
+      if (found?.frameId !== 0 || !found.documentId || typeof found.result !== 'string') return;
+      if (new URL(found.result).origin !== origin) return;
+      return {documentId:found.documentId, href:found.result};
+    } catch { return; }
+  }
+  async function contentGate(sender:chrome.runtime.MessageSender) {
+    const tabId = sender.tab?.id;
+    if (tabId == null || sender.frameId !== 0 || !sender.documentId || !sender.url) return;
+    let pageOrigin:string, tabOrigin:string;
+    try {
+      pageOrigin = new URL(sender.url).origin;
+      tabOrigin = new URL(sender.tab?.url ?? '').origin;
+    } catch { return; }
+    if (!isOrigin(pageOrigin) || pageOrigin !== tabOrigin || !origins.has(pageOrigin)) return;
+    const page = await topPage(tabId, pageOrigin);
+    if (!page || page.documentId !== sender.documentId) return;
+    return {tabId, origin:pageOrigin, documentId:page.documentId, href:page.href};
+  }
+  async function samePage(gate:{tabId:number; origin:string; documentId:string; href:string}) {
+    const after = await topPage(gate.tabId, gate.origin);
+    return !!after && origins.has(gate.origin) && after.documentId === gate.documentId && after.href === gate.href;
+  }
+  async function paletteQuery(gate:{tabId:number; origin:string; documentId:string; href:string}, text:unknown) {
+    const typed = typeof text === 'string' ? text.slice(0, 200) : '';
+    const form = await formDocument(gate.tabId, gate.origin);
+    if (!await samePage(gate)) return {dropped:true};
+    const record = form?.record;
+    const editor = !!record && fieldsOf(record.table).length > 0;
+    return {rows:commandsFor(record ? {table:record.table, id:record.id, origin:gate.origin, editor} : undefined, typed)};
+  }
+  async function paletteFind(gate:{tabId:number; origin:string; documentId:string; href:string}, text:unknown) {
+    if (typeof text !== 'string' || !canFind(text)) return {notice:findProblem('invalid_params')};
+    const serial = ++findSerial;
+    finding.set(gate.tabId, serial);
+    const same = unchanged(gate.origin);
+    try {
+      const found = await inPage(gate.tabId, gate.origin, fetch => find(fetch, text));
+      if (finding.get(gate.tabId) !== serial || !same() || !await samePage(gate)) return {dropped:true};
+      const matches = found.matches.filter(match => kinds[match.table] && isRecordId(match.id)).map(match => ({
+        ...(typeof match.name === 'string' && {name:match.name}),
+        ...(typeof match.scope === 'string' && {scope:match.scope}),
+        kind:kinds[match.table],
+        open:{kind:'record' as const, table:match.table, id:match.id},
+      }));
+      return {matches, notice:searchNotice(found, kinds)};
+    } catch (error) {
+      if (finding.get(gate.tabId) !== serial || !same() || !origins.has(gate.origin)) return {dropped:true};
+      return {notice:findProblem(outcomeOf(error))};
+    }
+  }
+  function askedOpen(message:any): Open|undefined {
+    if (message?.kind === 'goto' && typeof message.key === 'string') return {kind:'goto', key:message.key};
+    if (typeof message?.table !== 'string') return;
+    if (message.kind === 'list' || message.kind === 'new') return {kind:message.kind, table:message.table};
+    if (message.kind === 'record' && typeof message.id === 'string') return {kind:'record', table:message.table, id:message.id};
+    if (message.kind === 'number' && typeof message.value === 'string') return {kind:'number', table:message.table, value:message.value};
+  }
+  async function paletteOpen(gate:{tabId:number; origin:string; documentId:string; href:string}, message:any) {
+    const wanted = askedOpen(message);
+    const path = wanted && pagePath(wanted);
+    if (!path) return {problem:'not_allowed'};
+    if (!await samePage(gate)) return {dropped:true};
+    await chrome.tabs.create({url:gate.origin + path, active:message.background !== true});
+    return {};
+  }
+  async function paletteFields(gate:{tabId:number; origin:string}) {
+    const result = await toggleFields(gate.tabId, gate.origin, 'popup');
+    return {status:result.problem ? 'Could not identify a classic form in this tab.' : 'Showing fields.'};
+  }
+  async function paletteEditor(gate:{tabId:number; origin:string; documentId:string; href:string}) {
+    const page = await editable(gate.tabId, gate.origin);
+    if (!page.record) return {status:editorText({problem:'no_record'})};
+    if (!await samePage(gate)) return {dropped:true};
+    const last = await open({origin:gate.origin, tabId:gate.tabId, table:page.record.table, recordId:page.record.id, editor:await chosenEditor()});
+    if (!origins.has(gate.origin)) return {dropped:true};
+    return {status:editorText(last)};
+  }
+  async function paletteContent(message:any, sender:chrome.runtime.MessageSender) {
+    const gate = await contentGate(sender);
+    if (!gate) return {problem:'not_connected'};
+    if (message.do === 'palette-close') { finding.set(gate.tabId, ++findSerial); return {}; }
+    if (message.do === 'palette-query') return paletteQuery(gate, message.text);
+    if (message.do === 'palette-find') return paletteFind(gate, message.text);
+    if (message.do === 'palette-open') return paletteOpen(gate, message);
+    if (message.do === 'palette-fields') return paletteFields(gate);
+    if (message.do === 'palette-editor') return paletteEditor(gate);
+    return {problem:'not_allowed'};
+  }
+  async function openPalette(tabId:number, origin:string) {
+    if (!origins.has(origin) || !Number.isInteger(tabId)) return {problem:'not_connected'};
+    const tabs = await chrome.tabs.query({});
+    const tab = tabs.find(item => item.id === tabId);
+    if (!tab?.url) return {problem:'not_connected'};
+    try { if (new URL(tab.url).origin !== origin) return {problem:'not_connected'}; }
+    catch { return {problem:'not_connected'}; }
+    const page = await topPage(tabId, origin);
+    if (!page) return {problem:'not_connected'};
+    try {
+      await chrome.tabs.sendMessage(tabId, {do:'toggle-palette'}, {documentId:page.documentId});
+    } catch { return {problem:'not_connected'}; }
+    return {};
+  }
   async function handleContentMessage(m:any, sender:chrome.runtime.MessageSender) {
+    if (typeof m?.do === 'string' && m.do.startsWith('palette-')) return paletteContent(m, sender);
     if (m?.do !== 'form-fields') return {problem:'not_allowed'};
     const tabId = sender.tab?.id;
     if (tabId == null || !sender.url) return {problem:'not_connected'};
@@ -332,6 +453,10 @@ export function start(offers = {needed,optional}) {
     if (m.do === 'toggle-fields') {
       if (!origins.has(origin) || typeof m.tabId !== 'number') return {problem:'not_connected'};
       return toggleFields(m.tabId,origin,m.via === 'keyboard' ? 'keyboard' : 'popup');
+    }
+    if (m.do === 'command-palette') {
+      if (typeof m.tabId !== 'number') return {problem:'not_connected'};
+      return openPalette(m.tabId, origin);
     }
     if (m.do === 'pin-set') return sets.pin(origin,m.item);
     if (m.do === 'prune-sets' && Array.isArray(m.closed)) return sets.prune(origin,m.closed);
@@ -445,6 +570,11 @@ export function start(offers = {needed,optional}) {
       await toggleFields(tabId,origin,'keyboard');
       return;
     }
+    if (command === 'command-palette') {
+      if (!origins.has(origin)) return;
+      await openPalette(tabId, origin);
+      return;
+    }
     if (command !== 'open-in-editor') return;
     const {record,unsaved} = await editable(tabId,origin);
     const last = record ? await open({origin,tabId,table:record.table,recordId:record.id,editor:await chosenEditor()}) : {problem:'no_record'};
@@ -454,7 +584,7 @@ export function start(offers = {needed,optional}) {
   });
   chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     if (sender.id !== chrome.runtime.id) return;
-    const run = sender.tab != null ? ()=>handleContentMessage(m,sender) : ()=>handle(m);
+    const run = ():Promise<unknown> => sender.tab != null ? handleContentMessage(m,sender) : handle(m);
     ready.then(run).then(reply,e=>reply({problem:outcomeOf(e)}));
     return true;
   });
