@@ -59,13 +59,15 @@ this instance as production. You marked it as not production on <date>." The use
 
 - `production` of an instance is what that browser concluded: the property says so, or it could not be read. In `edit.review` it is true when
   any connected browser says so now, for any account. A browser that fails to answer does not count with what it said earlier.
+  One that answers for another account than it registered counts as production until it has registered the new account.
 - In `edit.review`, `notProductionSince` is present only when the statement outweighs `production`.
   A client refuses a review with `production: true` and no date.
 - A session without this capability gets the problem `production` at review and at commit, as before. So older clients cannot push there.
 - At commit the statement, compared as the exact stored text, and the need for it must be the same as in the review. Otherwise the job is `held`
   with `production`. That is also so when the instance no longer counts as production.
 - Right before `provider.update` the service reads the clock and the settings again: the review is still valid, push is enabled, the
-  statement is the same. If not, the job is `held`, or `rejected` with `not_sent` and the reason if it was already `dispatching`.
+  statement is the same. For a push without a statement, no browser that registered after the others were asked says `production`.
+  If not, the job is `held`, or `rejected` with `not_sent` and the reason if it was already `dispatching`.
   Once the request is handed to the connection of the browser, nothing calls it back.
 - `push.status` gives the date to every client that asks. It does not mean that push is enabled.
 - A browser is never offered this capability and does not decide about it, so an older extension works with a marked instance too.

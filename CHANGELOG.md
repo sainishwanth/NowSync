@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fix scripts (`sys_script_fix.script`) can be pushed after a review, like the other writable fields. A push saves the text and does not run the script. Update the program and the browser extension together. The live check on a developer instance is still open.
+- Fix scripts (`sys_script_fix.script`) can be pushed after a review, like the other writable fields. A push saves the text and does not run the script. Update the program and the browser extension together. A live check on a personal developer instance passed on 2026-12-28: the push was refused for the Default set, then saved once and captured in the chosen set. The text was identical and the script was not run.
 - An older browser extension that cannot push a field yet now gives "not sent, update the extension" instead of an unknown result.
 - `nowsync open` names Emacs too when no default editor is set.
 - NowSync often treats a clone of production as production too and refuses to push to it. If you know that it is a development or test instance, `nowsync push not-production <origin>` marks that one instance on your computer. It asks for the full host name. `nowsync push enable` is still a separate step. Every review and `nowsync doctor` show the mark and its date. `--remove` takes it back.

@@ -257,3 +257,79 @@ func TestEnableNamesTheMark(t *testing.T) {
 	a.report(p.Job{JobID: "4", State: "held", Problems: []string{"production"}})
 	contains(t, out.String(), "nowsync push not-production <origin>")
 }
+
+// The question goes to stderr. With the review in a file, the mark must be there too.
+func TestRedirectedReviewShowsTheMark(t *testing.T) {
+	bin := binary(t)
+	l := rootFor(t)
+	b := cloned(t, bin, inClone)
+	file := b.ask("field.open", strings.Replace(openInNeovim, "neovim", "none", 1)).(*p.FieldOpenReply).Result.Path
+	if e := os.WriteFile(file, []byte("// mine\r\n"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	c := config.Config{Push: map[string]config.Push{origin: {Enabled: true}}}
+	c.Mark(origin, time.Now())
+	if e := config.Save(l.Config, c); e != nil {
+		t.Fatal(e)
+	}
+	for _, redirected := range []bool{true, false} {
+		var out, screen bytes.Buffer
+		typed(t, "n\n")
+		terminal = func(w io.Writer) bool { return w == io.Writer(&screen) || !redirected }
+		if code := run([]string{"push", file}, &out, &screen); code != 9 {
+			t.Fatal(code, screen.String())
+		}
+		contains(t, out.String(), sentence)
+		want := "Continue? [y/N] "
+		if redirected {
+			want = marked(c.NotProduction[origin].Date()) + "\n" + want
+		}
+		if screen.String() != want {
+			t.Errorf("redirected %t: %q", redirected, screen.String())
+		}
+	}
+}
+
+// A service that offers a review of production without the date gets no commit, also with --yes.
+func TestReviewWithoutTheMarkIsCancelled(t *testing.T) {
+	l := rootFor(t)
+	if e := os.Mkdir(l.Dir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	listener, e := ipc.Listen(l.Dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer listener.Close()
+	job := `{"baseRevision":"7","createdAt":"2026-12-28T00:00:00Z","updatedAt":"2026-12-28T00:00:00Z","jobId":"1","origin":"` + origin + `","problems":[],"recordId":"` + sysID + `","state":"awaiting_approval","table":"sys_script_include","field":"script"}`
+	replies := map[string]string{
+		"session.hello": `{"major":1,"minor":1,"enabled":[{"name":"edit.stage","version":1},{"name":"edit.review","version":1},{"name":"edit.cancel","version":1},{"name":"edit.commit","version":1}],"disabled":[]}`,
+		"edit.stage":    job,
+		"edit.review":   `{"base":"a","local":"b","remote":"a","remoteRevision":"7","guard":"checked","job":` + job + `,"preconditions":[],"production":true,"reviewId":"r1","expiresAt":"2026-12-28T00:05:00Z","user":{"id":"` + devUser + `","name":"Dev Example"}}`,
+		"edit.cancel":   job,
+		"edit.commit":   job,
+	}
+	calls := make(chan []string, 1)
+	go func() {
+		var methods []string
+		defer func() { calls <- methods }()
+		c, e := listener.Accept()
+		if e != nil {
+			return
+		}
+		defer c.Close()
+		for {
+			wire, e := p.ReadFrame(c)
+			var q struct{ Method string }
+			if e != nil || json.Unmarshal(wire, &q) != nil {
+				return
+			}
+			methods = append(methods, q.Method)
+			p.WriteFrame(c, []byte(`{"jsonrpc":"2.0","id":1,"result":`+replies[q.Method]+`}`))
+		}
+	}()
+	contains(t, inProcess(t, 9, "push", filepath.Join(t.TempDir(), "a.js"), "--yes"), "Treat as production: true", "nowsync push not-production")
+	if got := strings.Join(<-calls, " "); got != "session.hello edit.stage edit.review edit.cancel" {
+		t.Fatal(got)
+	}
+}

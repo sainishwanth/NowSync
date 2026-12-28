@@ -212,16 +212,16 @@ func showsMark(m *member) bool {
 }
 
 // check also returns the user's statement "not production" if the push relies on it.
-func (h *hub) check(ctx context.Context, m *member, b *browser.Provider, j store.Job, commit bool) (r p.EditReviewResult, id d.Identity, marked config.Mark, e error) {
+// It asks the others too: another browser may know better whether this is production.
+func (h *hub) check(ctx context.Context, m *member, b *browser.Provider, others []registration, j store.Job, commit bool) (r p.EditReviewResult, id d.Identity, marked config.Mark, e error) {
 	u := j.Update
 	old := details(j)
 	r = p.EditReviewResult{Guard: "checked", Base: string(u.Before.Bytes()), Local: string(u.Value.Bytes()), Preconditions: []string{}}
 	read, cancel := context.WithTimeout(ctx, h.wait.identity)
 	defer cancel()
-	// Another browser may know better whether this is production.
 	var answers []p.InstanceInfo
 	var asked sync.WaitGroup
-	asked.Go(func() { answers = h.ask(ctx, h.others(b)) })
+	asked.Go(func() { answers = h.ask(ctx, others) })
 	id, e = b.Describe(read)
 	asked.Wait()
 	if e != nil {
@@ -286,7 +286,8 @@ func (h *hub) check(ctx context.Context, m *member, b *browser.Provider, j store
 
 // stopped looks at everything that the user can still change or that runs out, right
 // before the update goes to the browser. It names what stops the push, or nothing.
-func (h *hub) stopped(m *member, a editData) d.Outcome {
+// A browser that registered after the others were asked counts with what it registered.
+func (h *hub) stopped(m *member, a editData, b *browser.Provider, asked []registration) d.Outcome {
 	if !a.current(h.now()) {
 		return "approval_expired"
 	}
@@ -297,6 +298,10 @@ func (h *hub) stopped(m *member, a editData) d.Outcome {
 	case !settings.Push[a.Job.Origin].Enabled:
 		return "push_disabled"
 	case a.Marked != "" && (settings.NotProduction[a.Job.Origin] != a.Marked || !showsMark(m)):
+		return "production"
+	case a.Marked == "" && slices.ContainsFunc(h.others(b), func(r registration) bool {
+		return r.provider.Instance().Production && !slices.Contains(asked, r)
+	}):
 		return "production"
 	}
 	return ""
@@ -325,7 +330,7 @@ func (h *hub) review(ctx context.Context, m *member, key string) (any, error) {
 	if e = h.move(&j, a, d.Check); e != nil {
 		return nil, e
 	}
-	r, id, marked, e := h.check(ctx, m, b, j, false)
+	r, id, marked, e := h.check(ctx, m, b, h.others(b), j, false)
 	if e != nil {
 		return nil, errors.Join(e, h.move(&j, a, d.Hold))
 	}
@@ -391,7 +396,8 @@ func (h *hub) commit(ctx context.Context, m *member, q p.EditCommitParams) (any,
 	if e != nil {
 		return h.finish(&j, a, d.Hold, "capture_unknown")
 	}
-	r, _, marked, e := h.check(ctx, m, b, j, true)
+	asked := h.others(b)
+	r, _, marked, e := h.check(ctx, m, b, asked, j, true)
 	if e != nil {
 		return h.finish(&j, a, d.Hold, string(problem(e)))
 	}
@@ -401,7 +407,7 @@ func (h *hub) commit(ctx context.Context, m *member, q p.EditCommitParams) (any,
 	if ctx.Err() != nil {
 		return h.finish(&j, a, d.Hold, "approval_expired")
 	}
-	if why := h.stopped(m, a); why != "" {
+	if why := h.stopped(m, a, b, asked); why != "" {
 		return h.finish(&j, a, d.Hold, string(why))
 	}
 	j.Update.Entries = entries
@@ -422,7 +428,7 @@ func (h *hub) commit(ctx context.Context, m *member, q p.EditCommitParams) (any,
 			h.changed(dispatched)
 		}
 		// This is the last moment. After the handoff nothing calls the update back.
-		if why := h.stopped(m, a); why != "" {
+		if why := h.stopped(m, a, b, asked); why != "" {
 			return d.NotSent{Reason: why}
 		}
 		revision, err := update(send, u)

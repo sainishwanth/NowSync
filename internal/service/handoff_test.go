@@ -4,6 +4,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -240,4 +241,124 @@ func TestAnyBrowserCanSayProduction(t *testing.T) {
 			t.Fatal(r.Preconditions)
 		}
 	})
+}
+
+// unmarked is a reviewed push without a mark. Both browsers say "not production"; b sends.
+func unmarked(t *testing.T) (h *hub, s *saved, a, b, c *party, r p.EditReviewResult) {
+	t.Helper()
+	h, s = hubFor(t), greeting("before")
+	mark(t, h, stated)
+	a = s.browser(t, h, false)
+	b = s.browser(t, h, false)
+	f := b.openField(s.table, "script")
+	edit(t, f.Path, "after")
+	c = informed(t, h, "cli")
+	r = review(c, stage(c, f.Handle, "op").JobID)
+	if r.ReviewID == nil {
+		t.Fatal(r.Preconditions)
+	}
+	return h, s, a, b, c, r
+}
+
+// The new account of another browser has not registered yet, so its answer cannot be used.
+func TestAccountChangeInAnotherBrowserHoldsThePush(t *testing.T) {
+	h, s, a, _, c, r := unmarked(t)
+	was := a.answer("provider.identity")
+	a.on("provider.identity", func(q string) string { return strings.Replace(was(q), userA, userB, 1) })
+	var answers []p.InstanceInfo
+	for _, b := range h.inspect(t.Context()).Browsers { // what "push enable" asks
+		answers = append(answers, b.Instances...)
+	}
+	if production, _ := p.Production(answers, origin); !production {
+		t.Error("push can be enabled")
+	}
+	held(t, s, commit(c, r), "production")
+
+	// The extension registers the new account right after its answer.
+	a.ask("provider.register", strings.TrimPrefix(a.answer("provider.identity")(""), `"result":`))
+	if r = review(c, r.Job.JobID); r.ReviewID == nil {
+		t.Fatal(r.Preconditions)
+	}
+	if j := commit(c, r); j.State != "verified" || s.sent() != 1 {
+		t.Fatal(j.State, j.Problems, s.sent())
+	}
+}
+
+// A browser that registers after the others were asked counts with what it registered.
+func TestBrowserJoinsAfterTheOthersWereAsked(t *testing.T) {
+	// joins connects another browser while the writing one reads the record for the commit.
+	joins := func(t *testing.T, h *hub, s *saved, b *party, production bool) {
+		was := b.answer("provider.read")
+		var once sync.Once
+		b.on("provider.read", func(q string) string {
+			once.Do(func() { s.browser(t, h, production) })
+			return was(q)
+		})
+	}
+	t.Run("production", func(t *testing.T) {
+		h, s, _, b, c, r := unmarked(t)
+		joins(t, h, s, b, true)
+		held(t, s, commit(c, r), "production")
+	})
+	t.Run("not production", func(t *testing.T) {
+		h, s, _, b, c, r := unmarked(t)
+		joins(t, h, s, b, false)
+		if j := commit(c, r); j.State != "verified" || s.sent() != 1 {
+			t.Fatal(j.State, j.Problems, s.sent())
+		}
+	})
+	t.Run("the writing browser while it is dispatched", func(t *testing.T) {
+		h, s, _, b, c, r := unmarked(t)
+		lastMinute(h, domain.Dispatching, func() {
+			b.says(true)
+			b.ask("provider.register", strings.TrimPrefix(b.answer("provider.identity")(""), `"result":`))
+		})
+		if j := commit(c, r); j.State != "rejected" || !slices.Equal(j.Problems, []string{"not_sent", "production"}) || s.sent() != 0 {
+			t.Fatal(j.State, j.Problems, s.sent())
+		}
+	})
+	t.Run("production, with a mark", func(t *testing.T) {
+		h, s, c, r := reviewed(t)
+		lastMinute(h, domain.Ready, func() { s.browser(t, h, true) })
+		if j := commit(c, r); j.State != "verified" || s.sent() != 1 {
+			t.Fatal(j.State, j.Problems, s.sent())
+		}
+	})
+	// What a browser said earlier does not count when it was asked and could not answer.
+	t.Run("asked without an answer", func(t *testing.T) {
+		h, s := hubFor(t), greeting("before")
+		mark(t, h, stated)
+		s.browser(t, h, true).on("provider.identity", refuse("not_signed_in"))
+		b := s.browser(t, h, false)
+		f := b.openField(s.table, "script")
+		edit(t, f.Path, "after")
+		c := informed(t, h, "cli")
+		if j := commit(c, review(c, stage(c, f.Handle, "op").JobID)); j.State != "verified" || s.sent() != 1 {
+			t.Fatal(j.State, j.Problems, s.sent())
+		}
+	})
+}
+
+// Without a mark the update itself refuses an instance that has just turned production.
+func TestUnmarkedPushStopsWhenTheWriterTurnsProduction(t *testing.T) {
+	h, s, _, b, c, r := unmarked(t)
+	lastMinute(h, domain.Dispatching, func() { b.says(true); h.inspect(t.Context()) })
+	if j := commit(c, r); j.State != "rejected" || s.sent() != 0 {
+		t.Fatal(j.State, j.Problems, s.sent())
+	}
+}
+
+// A job that was staged as production stays so, also when the browser now says otherwise.
+func TestStagedAsProductionNeedsTheMark(t *testing.T) {
+	h := hubFor(t)
+	mark(t, h, stated)
+	s, b, handle := clone(t, h)
+	c := informed(t, h, "cli")
+	j := stage(c, handle, "op")
+	b.says(false)
+	r := review(c, j.JobID)
+	blocked(t, s, r, "production")
+	if r.Production {
+		t.Fatal("the browser was not asked again")
+	}
 }

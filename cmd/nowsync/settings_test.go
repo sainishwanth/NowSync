@@ -105,7 +105,7 @@ func TestDoctorShowsNothingOfRefusedSettings(t *testing.T) {
 
 // An answer that a browser gave earlier does not say what the instance is now.
 func TestOnlyLiveAnswersCount(t *testing.T) {
-	problem := "not_signed_in"
+	problem, changed := "not_signed_in", "identity_changed"
 	info := func(production bool, problem *string) p.BrowserInfo {
 		return p.BrowserInfo{Instances: []p.InstanceInfo{{Instance: p.Instance{Origin: origin, Production: production}, Problem: problem}}}
 	}
@@ -118,6 +118,10 @@ func TestOnlyLiveAnswersCount(t *testing.T) {
 		"old yes, live no":  {[]p.BrowserInfo{info(true, &problem), info(false, nil)}, false, true},
 		"old no, live yes":  {[]p.BrowserInfo{info(false, &problem), info(true, nil)}, true, true},
 		"live yes, live no": {[]p.BrowserInfo{info(true, nil), info(false, nil)}, true, true},
+		// Enough to refuse, but not to say that the instance reports production.
+		"account changed":           {[]p.BrowserInfo{info(false, &changed)}, true, false},
+		"account changed, live no":  {[]p.BrowserInfo{info(false, &changed), info(false, nil)}, true, false},
+		"live yes, account changed": {[]p.BrowserInfo{info(true, nil), info(false, &changed)}, true, true},
 	} {
 		if production, known := treated(p.ServiceInspectResult{Browsers: tc.browsers}, origin); production != tc.production || known != tc.known {
 			t.Error(name, production, known)
