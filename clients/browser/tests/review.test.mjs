@@ -55,10 +55,29 @@ test('review: hidden rows are counted, hidden fields are left out',async()=>{
   remote.hidden.add('sys_update_xml.update_set');
   assert.deepEqual([(await ask(page)).count,(await ask(page)).entries],[3,[]]);
 });
-test('review: refused rows, a refused table and an unreadable set differ',async()=>{
-  remote.before=path=>path.includes('/table/sys_update_xml')?{status:403,type:'application/json',body:'{}'}:undefined;
-  assert.deepEqual([(await ask(page)).access,(await ask(page)).count],['present',3]);
-  remote.before=()=>{};remote.denied.add('sys_update_xml');
+const only=reply=>{remote.before=path=>path.includes('/table/sys_update_xml')?reply:undefined};
+for (const [what,more] of [['the list',{}],['a later page',{offset:2}],['the overlaps',{names}]]) for (const empty of [false,true])
+  test(`review: a refused table is denied, not ${empty?'empty':'hidden'}: ${what}`,async()=>{
+    // The count can still be there: the instance does not filter it.
+    if (empty) remote.tables.sys_update_xml=[];
+    only({status:403,type:'application/json',body:'{}'});
+    const got=await ask({...page,...more});
+    assert.deepEqual([got.access,got.count,got.entries],['denied',0,[]]);
+    // A missing table or page says nothing about the entries.
+    only({status:404,type:'application/json',body:'{"error":{"message":"No Record found"},"status":"failure"}'});
+    await refused({...page,...more},'instance_unavailable');
+  });
+test('review: a count that is missing is no answer',async()=>{
+  remote.before=path=>path.includes('/stats/')?{status:404,type:'application/json',body:'{}'}:undefined;
+  await refused(page,'instance_unavailable');
+});
+test('review: a list with a total and no rows is hidden, not empty',async()=>{
+  for (const row of remote.tables.sys_update_xml) remote.withheld.add(row.sys_id);
+  const got=await ask(page);
+  assert.deepEqual([got.access,got.count,got.entries],['present',3,[]]);
+});
+test('review: a refused table and an unreadable set differ',async()=>{
+  remote.denied.add('sys_update_xml');
   assert.deepEqual([(await ask(page)).access,(await ask(page)).count],['denied',0]);
   remote.denied.clear();remote.denied.add('sys_update_set');
   assert.equal((await ask(page)).updateSet,undefined);
@@ -128,8 +147,15 @@ test('review with names: rows and sets that are not shown are only counted',asyn
 });
 test('review with names: a name in other letters is another name',async()=>{
   answer('/table/sys_update_xml',[elsewhere('a',script.toUpperCase())]);
-  const {count,entries}=await ask({...page,names});
-  assert.deepEqual([count,entries],[0,[]]);
+  // The count stays that of the instance. The service has to know which of its rows were left out for this reason.
+  const {count,otherCase,entries}=await ask({...page,names});
+  assert.deepEqual([count,otherCase,entries],[1,1,[]]);
+});
+test('review with names: a name in other letters uses up a place in a full page',async()=>{
+  remote.tables.sys_update_xml=Array.from({length:201},(_,i)=>elsewhere('a',i?'foo':'FOO',{sys_id:i.toString(16).padStart(32,'0')}));
+  remote.ignored.add('name'); // the fake compares letters exactly, an instance does not
+  const {count,otherCase,entries}=await ask({...page,limit:200,names:['foo']});
+  assert.deepEqual([count,otherCase,entries.length],[201,1,199]);
 });
 test('review with names: an entry without any set is not trusted',async()=>{
   answer('/table/sys_update_xml',[elsewhere('a',script,{update_set:'','update_set.state':''})]);

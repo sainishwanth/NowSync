@@ -17,16 +17,19 @@ const reviewAcme = `{"origin":"` + origin + `"}`
 
 // reviewed is a fictional instance with one update set and entries in other sets.
 type reviewed struct {
-	mu       sync.Mutex
-	set      string // the updateSet member, empty when the instance does not show it
-	entries  []string
-	hidden   int               // entries that are counted but not shown
-	others   map[string]string // name to an entry of another set
-	unseen   int               // matches per request that are counted but not shown
-	surplus  int               // matches beyond the limit of a request
-	fail     map[int]string    // number of the overlap request to its outcome, or "silent"
-	failPage int               // offset of the page of the list that fails
-	asked    [][]string
+	mu        sync.Mutex
+	set       string // the updateSet member, empty when the instance does not show it
+	entries   []string
+	hidden    int      // entries that are counted but not shown
+	offsets   []uint32 // of the pages of the list that were asked for
+	change    func(page p.ProviderReviewPageParams)
+	others    map[string]string // name to an entry of another set
+	unseen    int               // matches per request that are counted but not shown
+	surplus   int               // matches beyond the limit of a request
+	otherCase int               // matches per request whose name has other letters
+	fail      map[int]string    // number of the overlap request to its outcome, or "silent"
+	failPage  int               // offset of the page of the list that fails
+	asked     [][]string
 }
 
 const reviewSet = `{"id":"` + setA + `","name":"Greeting work","state":"in progress","isDefault":false,"scope":{"id":"global","name":"Global"}}`
@@ -38,9 +41,15 @@ func (s *reviewed) answer(params string) string {
 	if json.Unmarshal([]byte(params), &q) != nil {
 		return refuse("invalid_params")("")
 	}
+	if s.change != nil {
+		s.change(q)
+	}
 	reply := func(count int, set string, list []string) string {
+		if strings.HasPrefix(set, "{") {
+			set = `"updateSet":` + set
+		}
 		if set != "" {
-			set = `"updateSet":` + set + `,`
+			set += ","
 		}
 		return fmt.Sprintf(`"result":{"origin":"%s","userId":"%s","updateSetId":"%s","offset":%d,"access":"present","count":%d,%s"entries":[%s]}`,
 			q.Origin, userA, q.UpdateSetID, q.Offset, count, set, strings.Join(list, ","))
@@ -58,8 +67,12 @@ func (s *reviewed) answer(params string) string {
 				list = append(list, s.others[name])
 			}
 		}
+		if s.otherCase > 0 {
+			return reply(len(list)+s.unseen+s.surplus+s.otherCase, fmt.Sprintf(`"otherCase":%d`, s.otherCase), list)
+		}
 		return reply(len(list)+s.unseen+s.surplus, "", list)
 	}
+	s.offsets = append(s.offsets, q.Offset)
 	if s.failPage > 0 && int(q.Offset) == s.failPage {
 		return refuse("timeout")("")
 	}
@@ -206,11 +219,16 @@ func TestReviewPages(t *testing.T) {
 	}
 	_, _, c := reviewParties(t, "cli", s)
 	r := c.reviewList(reviewAcme)
+	for i, e := range r.Entries[:min(len(r.Entries), 2500)] {
+		if e.ID != id32(i+1) {
+			t.Fatal(i, e.ID)
+		}
+	}
 	if len(r.Entries) != 2500 || r.Hidden != 7 || !slices.Equal(kinds(r), []string{"hidden"}) {
 		t.Fatal(len(r.Entries), r.Hidden, kinds(r))
 	}
 	// At most 50 names per request and 1000 in all.
-	if r.Overlaps.Checked != 1000 || r.Overlaps.NotChecked != 1500 || r.Overlaps.Complete || len(r.Overlaps.Notes) != 1 || !strings.Contains(r.Overlaps.Notes[0], "at most 1000 names") {
+	if r.Overlaps.Checked != 1000 || r.Overlaps.NotChecked != 1507 || r.Overlaps.Complete || len(r.Overlaps.Notes) != 2 || !strings.Contains(r.Overlaps.Notes[1], "at most 1000 names") {
 		t.Fatalf("%+v", r.Overlaps)
 	}
 	if len(s.asked) != 20 || slices.ContainsFunc(s.asked, func(names []string) bool { return len(names) > 50 }) {
@@ -236,7 +254,9 @@ func TestReviewPoints(t *testing.T) {
 		{"nothing", reviewSet, []string{plain}, 0, []string{}, ""},
 		{"empty", reviewSet, nil, 0, []string{}, ""},
 		{"default flag", set("false", "true"), []string{plain}, 0, []string{"default_set"}, "Default"},
-		{"default name", set("Greeting work", " default "), []string{plain}, 0, []string{"default_set"}, "Default"},
+		{"default name", set("Greeting work", " default "), []string{plain}, 0, []string{"default_name"}, "says that it is not a Default set"},
+		{"default name without a flag", strings.Replace(set("Greeting work", "Default"), `"isDefault":false,`, "", 1), []string{plain}, 0, []string{"default_name"}, "does not show whether it is a Default set"},
+		{"default name and flag", strings.Replace(set("Greeting work", "Default"), "false", "true", 1), []string{plain}, 0, []string{"default_set"}, "This is a Default update set"},
 		{"unknown flag", set(`"isDefault":false,`, ""), []string{plain}, 0, []string{"set_unclear"}, "whether it is a Default set"},
 		{"closed", set("in progress", "complete"), []string{plain}, 0, []string{"set_not_in_progress"}, "not in progress"},
 		{"unknown state", set(`"state":"in progress",`, ""), []string{plain}, 0, []string{"set_unclear"}, "its state"},
@@ -248,6 +268,7 @@ func TestReviewPoints(t *testing.T) {
 		{"all hidden", reviewSet, nil, 3, []string{"hidden"}, "3 entries are hidden"},
 		{"no record", reviewSet, []string{entry(1, "sys_dictionary_x_acme_app_greeting_text")}, 0, []string{"no_single_record"}, "1 entry names no single record"},
 		{"no name", reviewSet, []string{entry(1, "", "name", "")}, 0, []string{"fields_not_shown"}, "1 entry does not show"},
+		{"an empty name", reviewSet, []string{strings.Replace(plain, include(9), "", 1)}, 0, []string{"no_single_record"}, "1 entry names no single record"},
 		{"no action", reviewSet, []string{entry(1, include(9), "action", "")}, 0, []string{"fields_not_shown"}, "does not show"},
 		{"no application", reviewSet, []string{entry(1, include(9), "scope", "")}, 0, []string{"fields_not_shown"}, "does not show"},
 	} {
@@ -302,11 +323,11 @@ func TestReviewOverlaps(t *testing.T) {
 func TestReviewOverlapsThatAreNotShown(t *testing.T) {
 	s := &reviewed{set: reviewSet, entries: []string{entry(1, include(1))}, unseen: 2}
 	_, _, c := reviewParties(t, "cli", s)
-	if o := c.reviewList(reviewAcme).Overlaps; o.Complete || len(o.Found) != 0 || len(o.Notes) != 1 || !strings.Contains(o.Notes[0], "2 more matches") || !strings.Contains(o.Notes[0], "not show") {
+	if o := c.reviewList(reviewAcme).Overlaps; o.Complete || len(o.Found) != 0 || len(o.Notes) != 1 || !strings.Contains(o.Notes[0], "2 more possible matches") || !strings.Contains(o.Notes[0], "not show") {
 		t.Fatalf("%+v", o)
 	}
 	s.unseen, s.surplus = 0, 300
-	if o := c.reviewList(reviewAcme).Overlaps; o.Complete || len(o.Notes) != 2 || !strings.Contains(o.Notes[1], "100 matches were left out") {
+	if o := c.reviewList(reviewAcme).Overlaps; o.Complete || len(o.Notes) != 2 || !strings.Contains(o.Notes[1], "100 more candidates were not looked at") {
 		t.Fatalf("%+v", o)
 	}
 }
@@ -410,5 +431,236 @@ func TestReviewUsesTheBrowserThatCan(t *testing.T) {
 	old.ask("provider.register", inSet(userA, setA))
 	if r := c.reviewList(reviewAcme); len(r.Entries) != 1 {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// Entries come and go while the pages are read. What was observed must not become a result.
+func TestReviewOfAChangingList(t *testing.T) {
+	rows := func(numbers ...int) (list []string) {
+		for _, n := range numbers {
+			list = append(list, entry(n, include(n)))
+		}
+		return list
+	}
+	upTo := func(from, to int) (numbers []int) {
+		for n := from; n <= to; n++ {
+			numbers = append(numbers, n)
+		}
+		return numbers
+	}
+	for _, x := range []struct {
+		name          string
+		before, after []int
+		hidden        int // the same in both
+	}{
+		{"the first one is deleted", upTo(1, 1001), upTo(2, 1001), 0},
+		{"one is added in front", upTo(2, 1501), upTo(1, 1501), 0},
+		{"one is added in front and the last one deleted", upTo(2, 1501), upTo(1, 1500), 0},
+		{"one is added at the end", upTo(1, 1500), upTo(1, 1501), 0},
+		{"one is deleted from a list with hidden ones", upTo(1, 1500), upTo(2, 1500), 5},
+		{"the second page is gone", upTo(1, 1001), upTo(1, 900), 0},
+	} {
+		s := &reviewed{set: reviewSet, entries: rows(x.before...), hidden: x.hidden}
+		_, _, c := reviewParties(t, "cli", s)
+		s.change = func(q p.ProviderReviewPageParams) {
+			if q.Offset > 0 {
+				s.entries = rows(x.after...)
+			}
+		}
+		r := c.reviewList(reviewAcme)
+		var got, want []string
+		for _, e := range r.Entries {
+			got = append(got, e.ID)
+		}
+		for _, n := range x.after {
+			want = append(want, id32(n))
+		}
+		if !slices.Equal(got, want) || int(r.Hidden) != x.hidden || !slices.Equal(s.offsets[:min(len(s.offsets), 3)], []uint32{0, 1000, 0}) {
+			t.Errorf("%s: %d entries, %d hidden, pages %v", x.name, len(got), r.Hidden, s.offsets)
+		}
+	}
+
+	// It is read again only once. Then the user hears of it, without a partial list.
+	for _, x := range []struct {
+		name   string
+		change func(s *reviewed, q p.ProviderReviewPageParams)
+		pages  []uint32
+	}{
+		{"it changes again and again", func(s *reviewed, q p.ProviderReviewPageParams) {
+			if q.Offset > 0 {
+				s.entries = s.entries[1:]
+			}
+		}, []uint32{0, 1000, 0, 1000}},
+		{"more entries than the count", func(s *reviewed, _ p.ProviderReviewPageParams) { s.hidden = -1 }, []uint32{0, 1000, 0, 1000}},
+		{"more entries than the count on one page", func(s *reviewed, _ p.ProviderReviewPageParams) { s.entries, s.hidden = rows(1, 2), -1 }, []uint32{0, 0}},
+		{"an entry twice on one page", func(s *reviewed, _ p.ProviderReviewPageParams) { s.entries = rows(1, 2, 2) }, []uint32{0, 0}},
+		{"a later page starts before the end of the one before", func(s *reviewed, _ p.ProviderReviewPageParams) {
+			s.entries = rows(append(upTo(2, 1001), 1)...)
+		}, []uint32{0, 1000, 0, 1000}},
+	} {
+		s := &reviewed{set: reviewSet, entries: rows(upTo(1, 1500)...)}
+		_, _, c := reviewParties(t, "cli", s)
+		s.change = func(q p.ProviderReviewPageParams) { x.change(s, q) }
+		c.refused("review.list", reviewAcme, "list_changed")
+		if !slices.Equal(s.offsets, x.pages) || len(s.asked) != 0 {
+			t.Errorf("%s: pages %v, then %d questions for overlaps", x.name, s.offsets, len(s.asked))
+		}
+	}
+}
+
+// A refusal anywhere in the list is a refusal of the review. One for the overlaps leaves the list.
+func TestReviewOfADeniedTable(t *testing.T) {
+	s := &reviewed{set: reviewSet}
+	for i := range 1500 {
+		s.entries = append(s.entries, entry(i+1, include(i+1)))
+	}
+	_, b, c := reviewParties(t, "cli", s)
+	deny := func(part string) {
+		b.on("provider.reviewPage", func(params string) string {
+			var q p.ProviderReviewPageParams
+			if json.Unmarshal([]byte(params), &q) != nil || !strings.Contains(params, part) {
+				return s.answer(params)
+			}
+			return fmt.Sprintf(`"result":{"origin":"%s","userId":"%s","updateSetId":"%s","offset":%d,"access":"denied","count":0,"entries":[]}`, q.Origin, userA, q.UpdateSetID, q.Offset)
+		})
+	}
+	for _, part := range []string{`"offset":0`, `"offset":1000`} {
+		deny(part)
+		if data := c.refused("review.list", reviewAcme, "field_unavailable"); data.Access == nil || *data.Access != "denied" {
+			t.Fatal(part, data)
+		}
+	}
+	deny(`"names"`)
+	if r := c.reviewList(reviewAcme); len(r.Entries) != 1500 || r.Overlaps.Complete || r.Overlaps.Checked != 0 || *r.Overlaps.Outcome != "field_unavailable" {
+		t.Fatalf("%d %+v", len(r.Entries), r.Overlaps)
+	}
+	// Without access to update sets, the browser cannot name the current one either. That is not the same as having none.
+	b.on("provider.identity", result(instance(userA)))
+	c.refused("review.list", reviewAcme, "set_unknown")
+	deny(`"offset":0`)
+	if data := c.refused("review.list", reviewAcme, "field_unavailable"); data.Access == nil || *data.Access != "denied" {
+		t.Fatal(data)
+	}
+}
+
+// Hidden entries have names as well, and nobody looked for them.
+func TestReviewCountsHiddenNamesAsNotChecked(t *testing.T) {
+	s := &reviewed{set: reviewSet, hidden: 2}
+	_, _, c := reviewParties(t, "cli", s)
+	for shown := range 2 {
+		o := c.reviewList(reviewAcme).Overlaps
+		if o.Complete || int(o.Checked) != shown || o.NotChecked != 2 || o.Outcome != nil || len(o.Notes) != 1 || o.Notes[0] != "2 entries are hidden from you, so their names were not checked." {
+			t.Fatalf("%d shown: %+v", shown, o)
+		}
+		s.entries = []string{entry(1, include(1))}
+	}
+}
+
+// The instance ignores the case of a name. Such a row uses up a place in the answer, but it is neither a match nor hidden.
+func TestReviewOverlapsInOtherCase(t *testing.T) {
+	s := &reviewed{set: reviewSet, entries: []string{entry(1, include(1))}, otherCase: 1}
+	_, _, c := reviewParties(t, "cli", s)
+	if o := c.reviewList(reviewAcme).Overlaps; !o.Complete || len(o.Notes) != 0 || len(o.Found) != 0 {
+		t.Fatalf("%+v", o)
+	}
+	s.unseen = 200
+	if o := c.reviewList(reviewAcme).Overlaps; o.Complete || len(o.Notes) != 2 || !strings.HasPrefix(o.Notes[0], "199 more possible matches") || !strings.HasPrefix(o.Notes[1], "1 more candidate was not looked at") {
+		t.Fatalf("%+v", o)
+	}
+}
+
+func reviewSize(t *testing.T, r p.ReviewListResult) int {
+	t.Helper()
+	wire, err := json.Marshal(p.ReviewListReply{JSONRPC: "2.0", ID: []byte("9"), Result: r})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(wire)
+}
+
+// The matches are an extra. They give way when they and the list do not fit into one message.
+func TestReviewKeepsTheListWhenOverlapsDoNotFit(t *testing.T) {
+	s := &reviewed{set: reviewSet}
+	// All entries have one name, so there is one question, with as many matches as it can have.
+	fill := func(extra int) {
+		s.entries = nil
+		for i := range 3000 {
+			s.entries = append(s.entries, entry(i+1, include(1), "targetName", strings.Repeat("x", 2300)))
+		}
+		s.entries[0] = entry(1, include(1), "targetName", strings.Repeat("x", 2300+extra))
+	}
+	fill(0)
+	_, b, c := reviewParties(t, "cli", s)
+	b.on("provider.reviewPage", func(params string) string {
+		var q p.ProviderReviewPageParams
+		if json.Unmarshal([]byte(params), &q) != nil || q.Names == nil {
+			return s.answer(params)
+		}
+		var rows []string
+		for i := range 200 {
+			rows = append(rows, overlapping(10_000+i, include(1)))
+		}
+		return fmt.Sprintf(`"result":{"origin":"%s","userId":"%s","updateSetId":"%s","offset":0,"access":"present","count":200,"entries":[%s]}`, origin, userA, setA, strings.Join(rows, ","))
+	})
+	all := c.reviewList(reviewAcme)
+	if len(all.Overlaps.Found) != 200 || !all.Overlaps.Complete {
+		t.Fatal(len(all.Overlaps.Found), all.Overlaps.Notes)
+	}
+	room := p.MaxFrame - reviewSize(t, all)
+	fill(room)
+	if r := c.reviewList(reviewAcme); reviewSize(t, r) != p.MaxFrame || len(r.Overlaps.Found) != 200 || !r.Overlaps.Complete {
+		t.Fatal(reviewSize(t, r), len(r.Overlaps.Found), r.Overlaps.Notes)
+	}
+	fill(room + 1)
+	r := c.reviewList(reviewAcme)
+	o := r.Overlaps
+	if len(r.Entries) != 3000 || len(o.Found) != 199 || o.Found[198].ID != id32(10_198) || o.Complete || len(o.Notes) != 1 || !strings.HasPrefix(o.Notes[0], "1 possible overlap was left out") {
+		t.Fatal(len(r.Entries), len(o.Found), o.Notes)
+	}
+
+	// The list fits as long as there is room for the notes on the overlaps.
+	all.Overlaps = p.ReviewOverlaps{Found: []p.ReviewOverlap{}, Notes: []string{}}
+	room = p.MaxFrame - noteRoom - reviewSize(t, all)
+	fill(room)
+	r = c.reviewList(reviewAcme)
+	if o := r.Overlaps; len(r.Entries) != 3000 || len(o.Found) == 0 || len(o.Notes) != 1 || !strings.HasSuffix(o.Notes[0], "because the answer would be too large.") || !strings.HasPrefix(o.Notes[0], fmt.Sprintf("%d possible overlaps were left out", 200-len(o.Found))) {
+		t.Fatal(len(r.Entries), len(o.Found), o.Notes)
+	}
+	fill(room + 1)
+	c.refused("review.list", reviewAcme, "too_large")
+}
+
+// Every note at once has to fit into the room that is kept for them.
+func TestReviewNotesFitIntoTheirRoom(t *testing.T) {
+	s := &reviewed{set: reviewSet, hidden: 5000, unseen: 190, surplus: 4_000_000, fail: map[int]string{20: "instance_unavailable"}}
+	for i := range 2000 {
+		s.entries = append(s.entries, entry(2*i+1, include(i+1)), entry(2*i+2, "a view "+id32(i)))
+	}
+	_, _, c := reviewParties(t, "cli", s)
+	o := c.reviewList(reviewAcme).Overlaps
+	wire, err := json.Marshal(o)
+	if err != nil || len(o.Notes) != 6 || len(wire)+200 > noteRoom {
+		t.Fatal(err, len(wire), o.Notes)
+	}
+}
+
+// The browser that names the current set may not be the one that can read it.
+func TestReviewStaysWithTheSetThatItNamed(t *testing.T) {
+	const chosen = "55555555555555555555555555555555"
+	s := &reviewed{entries: []string{entry(1, include(9))}}
+	h, _, c := reviewParties(t, "cli", s)
+	old := connect(t, h, "browser", "provider.register", "provider.read", "provider.identity")
+	named := strings.ReplaceAll(strings.ReplaceAll(inSet(userA, setA), setA, chosen), "Greeting work", "Chosen work")
+	old.on("provider.identity", result(named))
+	old.on("provider.reviewPage", refuse("method_not_found"))
+	old.ask("provider.register", named)
+	r := c.reviewList(reviewAcme)
+	if r.UpdateSet.ID != chosen || *r.UpdateSet.Name != "Chosen work" || len(r.Entries) != 1 {
+		t.Fatalf("%+v", r.UpdateSet)
+	}
+	// Without an answer from the newest one, the other one names the set.
+	old.on("provider.identity", refuse("not_signed_in"))
+	if r := c.reviewList(reviewAcme); r.UpdateSet.ID != setA {
+		t.Fatalf("%+v", r.UpdateSet)
 	}
 }

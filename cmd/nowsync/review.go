@@ -17,7 +17,8 @@ var setID = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
 var reviewAdvice = func() map[p.Outcome]string {
 	advice := maps.Clone(reportAdvice)
-	advice["too_large"] = "the update set has too many entries for a review; open it in ServiceNow"
+	advice["too_large"] = "the update set is too large for a review: it has more than 10,000 entries or more than 8 MiB of text; open it in ServiceNow"
+	advice["set_unknown"] = "there is no current update set for you on this instance, or the instance does not show it; choose one in ServiceNow and check your roles: reading update sets usually needs an administrator role"
 	return advice
 }()
 
@@ -28,7 +29,7 @@ func (a app) review(ctx context.Context, c *client.Client) int {
 	if a.set != "" {
 		q.UpdateSetID = &a.set
 		advice = maps.Clone(advice)
-		advice["set_unknown"] = "the instance has no update set with this sys_id, or does not show it to you; check the sys_id"
+		advice["set_unknown"] = "the instance has no update set with this sys_id, or does not show it to you; check the sys_id and your roles: reading update sets usually needs an administrator role"
 	}
 	got, e := c.ReviewList(ctx, q)
 	if e == client.ErrUpgradeServer {
@@ -94,7 +95,7 @@ func reviewText(r p.ReviewListResult) string {
 	}
 	if len(r.Entries) == 0 {
 		if r.Hidden > 0 {
-			fmt.Fprintf(&b, "\nThe instance counts %s, but it shows none of them to you. Check your roles.", counted(int(r.Hidden), "entry", "entries"))
+			fmt.Fprintf(&b, "\nThe instance counts %s, but it shows none of them to you. Check your roles. Reading update sets usually needs an administrator role.", counted(int(r.Hidden), "entry", "entries"))
 		} else {
 			b.WriteString("\nThe instance reports no entries in this update set.")
 		}

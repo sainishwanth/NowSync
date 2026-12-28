@@ -277,6 +277,8 @@ func TestReviewPage(t *testing.T) {
 		"match in this set":     {found, `{"id":"` + other, `{"id":"` + set, names, domain.InvalidReply},
 		"match in a closed set": {found, "in progress", "complete", names, domain.InvalidReply},
 		"match without a state": {found, `,"state":"in progress"`, ``, names, domain.InvalidReply},
+		"other case in a list":  {list, `"count":1`, `"count":1,"otherCase":1`, nil, domain.InvalidReply},
+		"too many in all":       {found, `"count":1`, `"count":2,"otherCase":1`, names, domain.InvalidReply},
 		"match without a set":   {found, `,"updateSet":{"id":"` + other + `","state":"in progress"}`, ``, names, domain.InvalidReply},
 	} {
 		wire := strings.Replace(x.wire, x.old, x.new, 1)

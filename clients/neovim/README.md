@@ -159,7 +159,8 @@ set of the instance that this file is from. First come the things to look at, su
 as deletions, a Default set or hidden entries. These checks read the list, not the
 scripts, so they never show that a set is safe. Then come possible overlaps:
 entries with the same name in another update set in progress. Press Enter on an
-entry to open it as a file, if NowSync supports its table.
+entry to open it as a file, if NowSync supports its table. Reading update sets
+usually needs an administrator role on the instance.
 
 ### Conflict
 

@@ -20,7 +20,7 @@ test('identity: user, session scope, update set and production hint',async()=>{
     api+'sys_scope/'+ids.scope+'?sysparm_fields=sys_id,name'+raw,
     api+'sys_update_set/'+ids.set+'?sysparm_fields=sys_id,name,state,is_default,application'+raw,
     api+'sys_user?sysparm_query=sys_id=javascript:gs.getUserID()&sysparm_limit=2&sysparm_fields=sys_id,name,user_name'+raw,
-    api+`sys_user_preference?sysparm_query=user=${ids.user}^nameINsys_update_set,apps.current_app&sysparm_limit=10&sysparm_fields=name,value`+raw,
+    api+`sys_user_preference?sysparm_query=user=${ids.user}^nameINsys_update_set,apps.current_app&sysparm_limit=10&sysparm_fields=user,name,value`+raw,
   ]);
 });
 test('identity: a renamed default update set is still the default one',async()=>{
@@ -73,6 +73,25 @@ for (const [name,change] of [
 ]) test('identity: unknown context is left out: '+name,async()=>{
   change();
   assert.deepEqual(await identity(origin),{origin,user:{id:ids.user,name:'Dev Example'},production:false});
+});
+for (const [name,change] of [
+  ['only of another user',()=>{remote.tables.sys_user_preference=[{user:ids.other,name:'sys_update_set',value:ids.set},{user:ids.other,name:'apps.current_app',value:ids.scope}]}],
+  ['of this user and of another one',()=>{}],
+]) test('identity: when the instance ignores the user, preferences are not used: '+name,async()=>{
+  remote.ignored.add('user');
+  change();
+  assert.deepEqual(await identity(origin),{origin,user:{id:ids.user,name:'Dev Example'},production:false});
+});
+test('identity: when the instance ignores the names, preferences are not used',async()=>{
+  remote.ignored.add('name');
+  remote.tables.sys_user_preference.push({name:'rowcount',value:'20',user:ids.user});
+  const got=await identity(origin);
+  assert.deepEqual([got.updateSet,got.scope],[undefined,undefined]);
+});
+test('identity: preferences without a visible owner are not used',async()=>{
+  remote.hidden.add('sys_user_preference.user');
+  const got=await identity(origin);
+  assert.deepEqual([got.updateSet,got.scope],[undefined,undefined]);
 });
 test('identity: a user without a readable name keeps the login name, then the ID',async()=>{
   remote.hidden.add('sys_user.name');
@@ -235,6 +254,14 @@ test('update: a page change after the PATCH is not sent again',async()=>{
 });
 test('update: another update set is refused before anything is sent',async()=>{
   remote.tables.sys_user_preference.find(p=>p.name==='sys_update_set' && p.user===ids.user).value=ids.other;
+  await refused(update(change),'update_rejected');
+  assert.equal(remote.calls.some(c=>String(c).startsWith('PATCH')),false);
+});
+test('update: the current set of another user is no permission to send',async()=>{
+  remote.tables.sys_user_preference=[{user:ids.other,name:'sys_update_set',value:ids.set}];
+  remote.ignored.add('user');
+  await refused(update(change),'update_rejected');
+  remote.ignored.clear();remote.tables.sys_user_preference[0].user=ids.user;remote.hidden.add('sys_user_preference.user');
   await refused(update(change),'update_rejected');
   assert.equal(remote.calls.some(c=>String(c).startsWith('PATCH')),false);
 });

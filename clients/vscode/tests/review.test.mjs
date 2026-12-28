@@ -68,7 +68,7 @@ test('an empty set and a hidden one have their own text', async t => {
   const none = { entries: [], overlaps: { ...checked, checked: 0 } };
   assert.match(page(await shown(t, review(none))).text, /The instance reports no entries in this update set\./);
   const { text } = page(await shown(t, review({ ...none, hidden: 3 })));
-  assert.match(text, /counts 3 entries, but it shows none of them to you/);
+  assert.match(text, /counts 3 entries, but it shows none of them to you\. Check your roles\. Reading update sets usually needs an administrator role\./);
   assert.doesNotMatch(text, /no entries|None/);
 });
 
@@ -94,6 +94,43 @@ test('an entry opens in this window', async t => {
   // The status bar knows the file as after any other open.
   assert.match(w.bar.text, /acmedev/);
   assert.match(w.bar.text, /production/i);
+});
+
+// An open file keeps the text it had, until the editor reads the file again.
+for (const state of ['created', 'updated']) test('an entry whose file is open already shows its new text: ' + state, async t => {
+  const w = await shown(t, review(), { 'field.open': opened(greeting, { state }) });
+  w.files[greeting] = 'fresh';
+  await w.follow(w.links(page(w))[0]);
+  assert.equal(page(w).uri.path, greeting);
+  assert.equal(page(w).text, 'fresh');
+});
+
+test('unsaved text of an entry stays', async t => {
+  const w = await shown(t, review(), { 'field.open': opened(greeting, { state: 'updated' }) });
+  w.files[greeting] = 'fresh';
+  w.type(greeting, 'mine');
+  await w.follow(w.links(page(w))[0]);
+  assert.deepEqual([page(w).text, page(w).isDirty], ['mine', true]);
+});
+
+test('a large review does not copy or search the list again for each entry', async t => {
+  const size = 2000, id = n => n.toString(16).padStart(32, '0');
+  const names = Array.from({ length: size }, (_, n) => 'sys_script_include_' + id(n));
+  const entries = names.map((name, n) => entry({ id: id(n), recordId: id(n), name, targetName: 'Target ' + n }));
+  const found = names.slice(-200).map((name, n) => ({ id: id(size + n), name, updateSet: { id: 'f'.repeat(32), name: 'Other work', state: 'in progress' } }));
+  const w = await launch(t, { answers: { 'workspace.resolve': resolved, 'review.list': review({ entries, overlaps: { ...checked, checked: 200, found } }) } });
+  await w.open(greeting);
+  let steps = 0;
+  const { find, [Symbol.iterator]: iterate } = Array.prototype;
+  // What a spread or a search of an array of entries costs.
+  const isEntry = item => item?.targetName !== undefined && Array.isArray(item.fields);
+  Array.prototype.find = function (...args) { return find.call(this, (item, ...rest) => { if (isEntry(item)) steps++; return args[0](item, ...rest); }); };
+  Array.prototype[Symbol.iterator] = function () { if (isEntry(this[0])) steps += this.length; return iterate.call(this); };
+  try { await w.run('nowsync.review'); }
+  finally { Object.assign(Array.prototype, { find }); Array.prototype[Symbol.iterator] = iterate; }
+  assert.match(page(w).text, /\nScript Include \(2000\)\n/);
+  assert.match(page(w).text, /- Target 1999 \(sys_script_include_0+7cf\): in Other work/);
+  assert.ok(steps < 20 * size, steps + ' steps for ' + size + ' entries');
 });
 
 test('a record with several fields asks which one', async t => {
@@ -122,7 +159,8 @@ test('kept text and a refused open are explained', async t => {
 test('each reason for a missing review has its own text', async t => {
   const texts = new Set();
   const reasons = {
-    field_unavailable: /entries of update sets.*roles/, not_signed_in: /not signed in/, too_large: /too many entries for a review/, set_unknown: /no current update set/,
+    field_unavailable: /Your account may not read update sets on this instance\. This usually needs an administrator role/, not_signed_in: /not signed in/,
+    too_large: /more than 10,000 entries or more than 8 MiB of text/, set_unknown: /no current update set.*usually needs an administrator role/, list_changed: /added or removed while the update set was read.*again/,
     provider_unavailable: /No browser is connected/, provider_disconnected: /disconnected/, provider_outdated: /extension in the browser is too old/, account_ambiguous: /different accounts/,
   };
   for (const [outcome, text] of Object.entries(reasons)) {

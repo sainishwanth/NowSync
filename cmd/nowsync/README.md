@@ -177,6 +177,7 @@ Things to look at
 
 Possible overlaps: the same name in another update set in progress
   - Greeting (sys_script_include_11111111111111111111111111111111): in Other work, application Global, changed by other.example on 2026-01-03 03:04:05 UTC
+  - 1 entry is hidden from you, so its name was not checked.
 
 Script Include (2)
   DELETE Farewell (sys_script_include_22222222222222222222222222222222), changed by dev.example on 2026-01-02 03:04:05 UTC
@@ -187,12 +188,16 @@ Script Include (2)
 - The checks know only this list. They do not say that a set is safe.
 - A possible overlap is an entry with the same name in another update set in progress. It need not be a conflict. At most
   1000 names are checked, for at most a minute. The command says how many were not checked and why. That never hides the list.
+- Reading update sets usually needs an administrator role. Without it the command says so and gives 9.
+- If entries are added or removed while the list is read, the command reads it once more. If that happens again, it gives 9 and
+  shows no list. It notices a changed count, order or repeated entry, not every possible change.
 - `hidden from you` is the number of entries that the instance counts but does not show you. `[... not shown]` stands for a
   value that the instance does not show you, `[... empty]` for one that is empty.
 - Characters that could hide or reorder text are shown as codes such as `<U+001B>`, line breaks as well. `--json` keeps the
   text, and has the sys_id of each entry.
 - Exit codes are those of `report`: 0 when the list was read, whatever is in it, and 9 when it was refused. A set with more
-  than 10,000 entries is refused. A service from before this command gives 5.
+  than 10,000 entries or more than 8 MiB of text is refused. If only the possible overlaps do not fit, some of them are left
+  out and the command says how many. A lost connection to the service gives 1. A service from before this command gives 5.
 - An extension from before this command gives a message to update it. Everything else goes on working.
 
 ## Compare

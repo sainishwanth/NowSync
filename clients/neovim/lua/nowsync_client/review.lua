@@ -10,8 +10,9 @@ local M = {}
 -- Where the general messages speak of a field.
 local problems = {
   account_ambiguous = 'two browsers are signed in with different accounts. Disconnect the instance in one of them',
-  field_unavailable = 'the instance does not let you read the entries of update sets. Check your roles',
-  too_large = 'the update set has too many entries for a review. Open it in ServiceNow',
+  field_unavailable = 'your account may not read update sets on this instance. This usually needs an administrator role',
+  set_unknown = 'no current update set can be seen. Choose one in ServiceNow and check your roles. Reading update sets usually needs an administrator role',
+  too_large = 'the update set is too large for a review: it has more than 10,000 entries or more than 8 MiB of text. Open it in ServiceNow',
 }
 
 --- Text of the instance, or a note that it is not shown.
@@ -51,7 +52,7 @@ local function render(result)
   if #entries == 0 then
     add('')
     add(result.hidden > 0
-      and 'The instance counts ' .. count(result.hidden, 'entry', 'entries') .. ', but it shows none of them to you. Check your roles.'
+      and 'The instance counts ' .. count(result.hidden, 'entry', 'entries') .. ', but it shows none of them to you. Check your roles. Reading update sets usually needs an administrator role.'
       or 'The instance reports no entries in this update set.')
     return lines, at
   end

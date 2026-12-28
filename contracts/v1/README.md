@@ -65,7 +65,7 @@ The other way round, an extension that does not know an operation answers `metho
 | `field.compare` | cli | Path and exactly one of `historyId` and `origin` → `local` and `other` text with the origin and revision of both. `historyId` reads a saved version without a browser and returns its `history` entry. `origin` reads the same table, record and field there; it never looks for another record. Writes nothing, and does not count as the review for `conflict.resolve`. |
 | `scope.list` | cli | Origin and scope name → `fields` that can be opened, `skipped` tables that are not supported, and `problems`: supported tables whose records could not all be listed. Reads names only; writes nothing. It can take several reads, so allow minutes for a large scope. |
 | `report.updates` | editor, cli | Origin → `user`, `updateSet` and `records` of the current update set, read again now. `hidden` counts the entries that the instance does not show to this user; `unnamed` counts entries that name no single record by sys_id, such as dictionary entries. `set_unknown` when no current update set can be seen. Reads only; a page that fails fails the whole report. Allow minutes for a large set. |
-| `review.list` | editor, cli | Origin and optional `updateSetId` (default: the current set, read again now) → `user`, `updateSet`, `entries`, `hidden`, `attention` and `overlaps`. See [Review](#review). `set_unknown` when there is no current set, or the instance does not show the one with this ID. `too_large` above 10,000 entries. Reads only, and never the payload; a page of the list that fails fails the whole review. Allow minutes for a large set. |
+| `review.list` | editor, cli | Origin and optional `updateSetId` (default: the current set, read again now) → `user`, `updateSet`, `entries`, `hidden`, `attention` and `overlaps`. See [Review](#review). `set_unknown` when there is no current set, or the instance does not show the one with this ID. `field_unavailable` with `access: "denied"` when the user may not read update sets, also when that is why no current set is known. `too_large` above 10,000 entries, or when the entries do not fit into one message. `list_changed` when entries came or went during two readings. Reads only, and never the payload; a page of the list that fails fails the whole review. Allow minutes for a large set. |
 | `workspace.resolve` | editor, cli | Path → origin, table, record, field and whether the file differs from its base. After a push whose text did not become the base, a file with the old text is `modified` too, because the instance may have the pushed one. No network. |
 | `editor.register` | editor | Surface, actions, optional folder open in this editor → `sessionId`, `workspaceRoot`. Lasts as long as the connection. |
 | `service.inspect` | cli | → version, browsers with their instances, editors. |
@@ -88,7 +88,7 @@ When a user has several browsers on one instance, reads use the one that registe
 | `provider.scope` | browser | 20 s | Origin, scope name → `access`, and when present the scope and the number of records per table, unsupported tables included |
 | `provider.list` | browser | 20 s | Origin, table, scope ID, offset, limit (at most 1000) → `access` and one page of record IDs and names, ordered by ID |
 | `provider.updates` | browser | 20 s | Origin, update set ID, offset, limit (at most 1000) → `access`, the `count` of all entries in the set, and one page of entries, ordered by ID |
-| `provider.reviewPage` | browser | 20 s | Origin, update set ID, offset, limit (at most 1000) → `access`, `count`, one page of entries ordered by ID, and with offset 0 the set. With `names` (1 to 50) → the entries with exactly these names in other update sets in progress, each with its `updateSet` |
+| `provider.reviewPage` | browser | 20 s | Origin, update set ID, offset, limit (at most 1000) → `access`, `count`, one page of entries ordered by ID, and with offset 0 the set. With `names` (1 to 50) → the entries with exactly these names in other update sets in progress, each with its `updateSet`, and `otherCase` |
 | `editor.open` | editor | 5 s | File and record → `opened` |
 | `editor.state` | editor | 3 s | Path → `open`, `unsaved` |
 
@@ -129,9 +129,14 @@ See fixtures/messages.json for complete request and reply examples. session.desc
 - `provider.reviewPage` counts like `provider.updates`. `name`, `type`, `targetName`, `action`, `updatedBy` and the names of sets and scopes are the text of the
   instance, unchanged, so it can hold control characters. Leave out each member that the instance does not show; an empty text is not the same. Never request
   the payload. Leave out `updateSet` when the set cannot be read. Leave out an entry whose set is not shown; the count still holds it.
+- The count can be readable although the entries are not. When the entries of a page are refused, `provider.reviewPage` answers `access: "denied"`, whatever the
+  count says. When the page or the count is missing, answer `instance_unavailable`. A page that was read and has no rows is `present`: its entries are hidden.
 - An instance ignores a condition that it does not know, without an error, and answers with all rows. So `provider.reviewPage` requests every field that its
   condition uses and compares each row with the question: set, name and state. If one differs, answer `instance_unavailable`. An entry whose name differs only
-  in upper and lower case is no match; take it out of `count` too. An entry that does not show its name or the state of its set stays in `count` only.
+  in upper and lower case is no match. Leave it out, keep it in `count` and count it in `otherCase`, because it uses up a place of the page. An entry that does
+  not show its name or the state of its set stays in `count` only.
+- `updateSet` and `scope` of an instance come from the preferences of the signed-in user. Check that each row belongs to this user and has a name that was asked for.
+  Otherwise leave both out: the set of somebody else must never look like the current one.
 - `production` is a hint from the instance. Send `true` when in doubt.
 - When a read cannot be done, answer with an error whose `data.outcome` is one of `not_signed_in`, `tab_unavailable`, `instance_unavailable`,
   `identity_changed`, `timeout` or `too_large`. Any other outcome is treated as `instance_unavailable`. Never put response text, tokens or cookies into an error.
@@ -173,20 +178,24 @@ server text had changed since the base that the file had before this operation.
 
 ## Review
 
-`review.list` returns every entry. Two entries of one record stay two, unlike in `report.updates`. The order is type, target name, name.
+`review.list` returns every entry that the instance shows. Two entries of one record stay two, unlike in `report.updates`. The order is type, target name, name.
 
 - `table` and `recordId` are there when the name is `{table}_{sys_id}`. `fields` names what `field.open` accepts for this entry. It is empty for an
   unsupported table and for the action `DELETE`.
 - A member that is not there was not shown by the instance. Do not show it as empty.
+- The service names one set for the whole review. If another browser of the user has to read it, that browser is asked for the same set.
+- The list is read in pages. When the count changes, an entry comes twice or out of order, or there are more entries than counted, the service reads the list once
+  more. If that happens again, it answers `list_changed`. It cannot notice every change: one entry less and one more can leave the count and the order alone.
 - `hidden` counts the entries that the instance does not show to this user. With no entries and `hidden` above 0, do not say that the set is empty.
 - `attention` holds the things to look at, each with one sentence in `text`. The service computes them from the list alone. No text of the instance is in them.
-  An empty list does not mean that the set is safe. Kinds: `default_set`, `set_not_in_progress`, `set_unclear` (the default flag, state or application of the
+  An empty list does not mean that the set is safe. Kinds: `default_set` (the flag says so), `default_name` (only the name says so), `set_not_in_progress`, `set_unclear` (the default flag, state or application of the
   set is not shown), `deletes`, `other_scope`, `hidden`, `no_single_record`, `fields_not_shown`.
 - `overlaps.found` holds entries with the same `name` in other update sets in progress. The same name is only a candidate: call it a possible overlap, never a
   conflict. The service asks for at most 50 names and 4000 characters per request, 1000 names per review and 200 matches per request, and stops after 60 seconds.
   It only asks for names of the form `QueryName`.
 - `overlaps.complete` is true only when every name was checked and every match was shown. Otherwise `notes` says in sentences what is missing, `notChecked` counts
-  the names, and `outcome` is the reason when the check stopped early. This never fails the review.
+  the names, with one for each hidden entry, and `outcome` is the reason when the check stopped early. This never fails the review.
+- When entries and matches together do not fit into one message, the service leaves out matches, never entries. A note then says how many.
 
 Texts of the instance can hold control characters and line breaks. Show them by their code, each within its line.
 
@@ -221,6 +230,7 @@ Every error has `error.data.outcome`. `message` repeats it and is not meant for 
 | -32000 | `history_not_found` | The file has no saved version with this ID: list them again |
 | -32000 | `scope_not_found` | The instance has no scope with this name, or does not show it: check the name |
 | -32000 | `provider_outdated` | The browser extension does not know this operation: update it |
+| -32000 | `list_changed` | Entries were added or removed while the update set was read: try again when nobody changes it |
 | -32000 | `set_unknown` | No current update set can be seen for this user: choose one in ServiceNow |
 | -32000 | `job_active` | Only held, conflict, rejected and abandoned jobs can be discarded: cancel a job that was not sent, check an unknown one |
 | -32000 | `no_text` | The job no longer holds its text |

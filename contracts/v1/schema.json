@@ -138,7 +138,8 @@
         "provider_outdated",
         "default_set_unknown",
         "no_text",
-        "not_sent"
+        "not_sent",
+        "list_changed"
       ]
     },
     "State": {
@@ -266,7 +267,7 @@
       "required": ["id", "fields"],
       "additionalProperties": true
     },
-    "ReviewPointKind": {"type": "string", "enum": ["default_set", "set_not_in_progress", "set_unclear", "deletes", "other_scope", "hidden", "no_single_record", "fields_not_shown"]},
+    "ReviewPointKind": {"type": "string", "enum": ["default_set", "default_name", "set_not_in_progress", "set_unclear", "deletes", "other_scope", "hidden", "no_single_record", "fields_not_shown"]},
     "ReviewPoint": {
       "type": "object",
       "properties": {"kind": {"$ref": "#/$defs/ReviewPointKind"}, "text": {"$ref": "#/$defs/Text"}},
@@ -1862,6 +1863,7 @@
         "userId": {"$ref": "#/$defs/RecordID"},
         "access": {"$ref": "#/$defs/Access"},
         "count": {"$ref": "#/$defs/Count"},
+        "otherCase": {"$ref": "#/$defs/Count"},
         "updateSet": {"$ref": "#/$defs/ReviewSet"},
         "entries": {"type": "array", "items": {"$ref": "#/$defs/ReviewRow"}}
       },

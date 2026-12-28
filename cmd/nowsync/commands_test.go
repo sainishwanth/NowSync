@@ -308,7 +308,7 @@ func TestRefusedCommands(t *testing.T) {
 func TestAdvice(t *testing.T) {
 	for _, outcome := range []domain.Outcome{
 		domain.ProviderUnavailable, domain.ProviderDisconnected, domain.AccountAmbiguous, domain.IdentityChanged, domain.NotSignedIn, domain.TabUnavailable, domain.InstanceUnavailable,
-		domain.Timeout, domain.TooLarge, domain.InvalidReply, domain.Busy, domain.UnsupportedField, domain.NotInWorkspace, domain.FileUnavailable, domain.InvalidConfig, domain.ScopeNotFound, domain.ProviderOutdated, domain.SetUnknown,
+		domain.Timeout, domain.TooLarge, domain.InvalidReply, domain.Busy, domain.UnsupportedField, domain.NotInWorkspace, domain.FileUnavailable, domain.InvalidConfig, domain.ScopeNotFound, domain.ProviderOutdated, domain.SetUnknown, domain.ListChanged,
 		// The problems of a job.
 		"push_disabled", "production", "field_read_only", "provider_read_only", "scope_unknown", "wrong_scope", "set_changed", "set_closed", "default_set", "default_set_unknown",
 		"stale_base", "no_change", "approval_expired", "capture_unknown", "delivery_unknown", "unresolved_push", "overlap_possible", "update_rejected", "not_sent",

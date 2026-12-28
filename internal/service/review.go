@@ -3,6 +3,8 @@ package service
 import (
 	"cmp"
 	"context"
+	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -14,13 +16,15 @@ import (
 )
 
 const (
-	// maxReview keeps the answer within one message.
+	// maxReview bounds the work of one review. The answer also has to fit into one message.
 	maxReview = 10_000
 	// All names of one request travel in one address, so their length counts as well.
 	maxNames, maxNameBytes = 50, 4000
 	// maxChecked bounds the names that one review looks for in other update sets,
 	// and maxMatches the entries that each request for them returns.
 	maxChecked, maxMatches = 1000, 200
+	// noteRoom is kept free for the notes on the overlaps, so that they never displace the list.
+	noteRoom = 2048
 )
 
 var (
@@ -30,10 +34,13 @@ var (
 	queryName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,159}$`)
 )
 
+// noSet is the ID of no record. It is only for asking whether the user may read entries at all.
+const noSet = "00000000000000000000000000000000"
+
 // reviewList lists every entry of one update set, with what a person should look at
 // before handing it over. It only reads. A page that fails fails the review, but a
-// failed look into other update sets does not.
-func (h *hub) reviewList(ctx context.Context, m *member, q p.ReviewListParams) (any, error) {
+// failed look into other update sets does not. size tells how long the answer is.
+func (h *hub) reviewList(ctx context.Context, m *member, q p.ReviewListParams, size func(p.ReviewListResult) int) (any, error) {
 	browsers, err := h.providers(m, q.Origin, "")
 	if err != nil {
 		return nil, err
@@ -41,6 +48,7 @@ func (h *hub) reviewList(ctx context.Context, m *member, q p.ReviewListParams) (
 	// The user may have chosen another update set since the browser registered. The first
 	// page is part of the choice of a browser, because an older one cannot read it.
 	var now p.Instance
+	var chosen *p.UpdateSet
 	page, from, err := readFrom(browsers, func(b *browser.Provider) (p.ProviderReviewPageResult, error) {
 		asking, cancel := context.WithTimeout(ctx, h.wait.identity)
 		defer cancel()
@@ -51,49 +59,136 @@ func (h *hub) reviewList(ctx context.Context, m *member, q p.ReviewListParams) (
 		if q.UpdateSetID != nil {
 			return h.reviewPage(ctx, b, *q.UpdateSetID, 0)
 		}
-		if now.UpdateSet == nil {
-			return p.ProviderReviewPageResult{}, domain.SetUnknown
+		// Once a browser has named the current set, the review stays with it. The next
+		// browser may read another one from its session.
+		if chosen == nil {
+			chosen = now.UpdateSet
 		}
-		return h.reviewPage(ctx, b, now.UpdateSet.ID, 0)
+		if chosen == nil {
+			return p.ProviderReviewPageResult{}, h.whyNoSet(ctx, b)
+		}
+		return h.reviewPage(ctx, b, chosen.ID, 0)
 	})
 	if err != nil {
 		return nil, err
 	}
+	page, rows, err := h.reviewRows(ctx, from, page)
+	if err != nil {
+		return nil, err
+	}
 	r := p.ReviewListResult{Origin: now.Origin, User: now.User, Entries: []p.ReviewEntry{}}
-	switch current := now.UpdateSet; {
+	if chosen == nil {
+		chosen = now.UpdateSet
+	}
+	switch {
 	case page.UpdateSet != nil:
 		r.UpdateSet = *page.UpdateSet
-	case current != nil && current.ID == page.UpdateSetID:
-		r.UpdateSet = p.ReviewSet{ID: current.ID, Name: &current.Name, State: &current.State, IsDefault: current.IsDefault}
+	case chosen != nil && chosen.ID == page.UpdateSetID:
+		r.UpdateSet = p.ReviewSet{ID: chosen.ID, Name: &chosen.Name, State: &chosen.State, IsDefault: chosen.IsDefault}
 	default:
 		return nil, domain.SetUnknown
 	}
-	seen := map[string]bool{}
-	for offset := uint32(0); ; {
-		for _, e := range page.Entries {
-			// An entry moves to another page when an earlier one is deleted or added.
-			if !seen[e.ID] {
-				seen[e.ID] = true
-				r.Entries = append(r.Entries, reviewEntry(e))
-			}
-		}
-		if offset += pageSize; offset >= page.Count {
-			break
-		}
-		if page, err = h.reviewPage(ctx, from, r.UpdateSet.ID, offset); err != nil {
-			return nil, err
-		}
+	for _, row := range rows {
+		r.Entries = append(r.Entries, reviewEntry(row))
 	}
 	// The instance counts every entry but shows only those that the user may read.
-	if visible := uint32(len(seen)); visible < page.Count {
-		r.Hidden = page.Count - visible
-	}
+	r.Hidden = page.Count - uint32(len(rows))
 	slices.SortFunc(r.Entries, func(a, b p.ReviewEntry) int {
 		return cmp.Or(byText(a.Type, b.Type), byText(a.TargetName, b.TargetName), byText(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
 	})
 	r.Attention = attention(r)
+	r.Overlaps = p.ReviewOverlaps{Found: []p.ReviewOverlap{}, Notes: []string{}}
+	if size(r) > p.MaxFrame-noteRoom {
+		return nil, domain.TooLarge
+	}
 	r.Overlaps = h.overlaps(ctx, from, r)
+	fitOverlaps(&r, size)
 	return r, ctx.Err()
+}
+
+// whyNoSet tells a user who may not read update sets from one without a current set.
+// The browser cannot name the set to either of them.
+func (h *hub) whyNoSet(ctx context.Context, b *browser.Provider) error {
+	var denied *unavailable
+	if _, err := h.reviewPage(ctx, b, noSet, 0); errors.As(err, &denied) {
+		return err
+	}
+	return domain.SetUnknown
+}
+
+// reviewRows reads the pages after the first one. Entries can come and go meanwhile, so
+// that a page repeats or skips some. When that shows, the list is read once more from
+// the start. It returns the first page of the reading that the rows are from.
+func (h *hub) reviewRows(ctx context.Context, from *browser.Provider, first p.ProviderReviewPageResult) (p.ProviderReviewPageResult, []p.ReviewRow, error) {
+	for again := false; ; again = true {
+		if again {
+			var err error
+			if first, err = h.reviewPage(ctx, from, first.UpdateSetID, 0); err != nil {
+				return first, nil, err
+			}
+		}
+		rows, err := h.reviewScan(ctx, from, first)
+		if err != domain.ListChanged || again {
+			return first, rows, err
+		}
+	}
+}
+
+// reviewScan fails with ListChanged when the pages do not fit together. It cannot see
+// every change: one entry less and one more can leave the count and the order alone.
+func (h *hub) reviewScan(ctx context.Context, from *browser.Provider, page p.ProviderReviewPageResult) ([]p.ReviewRow, error) {
+	var rows []p.ReviewRow
+	seen := map[string]bool{}
+	count, set, last := page.Count, page.UpdateSetID, ""
+	for offset := uint32(0); ; {
+		if page.Count != count || len(page.Entries) > int(count-offset) {
+			return nil, domain.ListChanged
+		}
+		end := last
+		for _, row := range page.Entries {
+			// The pages are in order of the ID.
+			if seen[row.ID] || row.ID <= last {
+				return nil, domain.ListChanged
+			}
+			seen[row.ID] = true
+			end = max(end, row.ID)
+			rows = append(rows, row)
+		}
+		last = end
+		if offset += pageSize; offset >= count {
+			return rows, nil
+		}
+		var err error
+		if page, err = h.reviewPage(ctx, from, set, offset); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// fitOverlaps leaves out matches until the answer fits into one message. The list stays whole.
+func fitOverlaps(r *p.ReviewListResult, size func(p.ReviewListResult) int) {
+	if size(*r) <= p.MaxFrame {
+		return
+	}
+	o := &r.Overlaps
+	all, notes := o.Found, o.Notes
+	leave := func(n int) {
+		text := "1 possible overlap was left out, because the answer would be too large."
+		if n > 1 {
+			text = fmt.Sprintf("%d possible overlaps were left out, because the answer would be too large.", n)
+		}
+		o.Found, o.Notes, o.Complete = all[:len(all)-n], append(slices.Clone(notes), text), false
+	}
+	leave(len(all))
+	room := p.MaxFrame - size(*r)
+	kept := 0
+	for ; kept < len(all); kept++ {
+		wire, err := json.Marshal(all[kept])
+		if room -= len(wire) + 1; err != nil || room < 0 {
+			break
+		}
+	}
+	leave(len(all) - kept)
 }
 
 func (h *hub) reviewPage(ctx context.Context, from *browser.Provider, set string, offset uint32) (p.ProviderReviewPageResult, error) {
@@ -154,11 +249,17 @@ func attention(r p.ReviewListResult) []p.ReviewPoint {
 		points = append(points, p.ReviewPoint{Kind: kind, Text: text})
 	}
 	set := r.UpdateSet
-	isDefault := strings.EqualFold(strings.TrimSpace(shown(set.Name)), "Default") || set.IsDefault != nil && *set.IsDefault
+	// Only the flag tells that a set is a Default set. Somebody can give this name to any set.
+	named := strings.EqualFold(strings.TrimSpace(shown(set.Name)), "Default")
 	var unclear []string
-	if isDefault {
+	switch {
+	case set.IsDefault != nil && *set.IsDefault:
 		add("default_set", "This is a Default update set. It collects changes that were made while no other set was chosen.")
-	} else if set.IsDefault == nil {
+	case named && set.IsDefault != nil:
+		add("default_name", "The update set is named Default, but the instance says that it is not a Default set. Check that it is the right one.")
+	case named:
+		add("default_name", "The update set is named Default, and the instance does not show whether it is a Default set. Check it in ServiceNow.")
+	case set.IsDefault == nil:
 		unclear = append(unclear, "whether it is a Default set")
 	}
 	if shown(set.State) == "" {
@@ -180,10 +281,11 @@ func attention(r p.ReviewListResult) []p.ReviewPoint {
 		if e.Scope != nil && set.Scope != nil && e.Scope.ID != set.Scope.ID {
 			foreign++
 		}
-		if shown(e.Name) != "" && e.Table == nil {
+		// An empty name is shown and names no record. One that is not shown may name one.
+		if e.Name != nil && e.Table == nil {
 			unnamed++
 		}
-		if shown(e.Name) == "" || shown(e.Action) == "" || e.Scope == nil {
+		if e.Name == nil || shown(e.Action) == "" || e.Scope == nil {
 			unshown++
 		}
 	}
@@ -213,6 +315,7 @@ func (h *hub) overlaps(ctx context.Context, from *browser.Provider, r p.ReviewLi
 			o.Notes = append(o.Notes, fmt.Sprintf("%d %s", n, many))
 		}
 	}
+	note(int(r.Hidden), "entry is hidden from you, so its name was not checked.", "entries are hidden from you, so their names were not checked.")
 	var names []string
 	known := map[string]bool{}
 	odd := 0
@@ -256,8 +359,13 @@ func (h *hub) overlaps(ctx context.Context, from *browser.Provider, r p.ReviewLi
 		}
 		names = names[len(batch):]
 		o.Checked += uint32(len(batch))
-		returned := min(int(page.Count), maxMatches)
-		unseen += max(0, returned-len(page.Entries))
+		// The instance ignores the case of a name. A row with another case is no match, but it took a place in the answer.
+		// Nobody looked at the names of the rows that are not shown, so those are only possible matches.
+		returned, otherCase := min(int(page.Count), maxMatches), 0
+		if page.OtherCase != nil {
+			otherCase = int(*page.OtherCase)
+		}
+		unseen += max(0, returned-otherCase-len(page.Entries))
 		surplus += int(page.Count) - returned
 		for _, e := range page.Entries {
 			if !seen[e.ID] {
@@ -266,10 +374,10 @@ func (h *hub) overlaps(ctx context.Context, from *browser.Provider, r p.ReviewLi
 			}
 		}
 	}
-	note(unseen, "more match exists that the instance does not show to you.", "more matches exist that the instance does not show to you.")
-	note(surplus, "match was left out, because there are too many.", "matches were left out, because there are too many.")
+	note(unseen, "more possible match exists that the instance does not show to you.", "more possible matches exist that the instance does not show to you.")
+	note(surplus, "more candidate was not looked at, because there are too many.", "more candidates were not looked at, because there are too many.")
 	slices.SortFunc(o.Found, func(a, b p.ReviewOverlap) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID)) })
-	o.NotChecked = uint32(odd + total - int(o.Checked))
+	o.NotChecked = r.Hidden + uint32(odd+total-int(o.Checked))
 	o.Complete = len(o.Notes) == 0
 	return o
 }

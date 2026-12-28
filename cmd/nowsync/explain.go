@@ -52,6 +52,7 @@ var advice = map[p.Outcome][2]string{
 	"scope_not_found":       {"the instance has no scope with this name, or does not show it to you", "check the name, such as x_acme_app or global"},
 	"provider_outdated":     {"the NowSync extension in the browser is too old for this", "update the extension"},
 	"set_unknown":           {"there is no current update set for you on this instance, or the instance does not show it", "choose one in ServiceNow and try again"},
+	"list_changed":          {"entries were added or removed while the update set was read, so no review is shown", "wait until nobody changes it and run the command again"},
 	"unsupported":           {"the running service does not support this", "run nowsync stop and try again"},
 	"internal_error":        {"the service failed", "run nowsync doctor"},
 }

@@ -1,14 +1,16 @@
 // The review of the current update set. It only reads. An entry can be opened as a file.
 import * as vscode from 'vscode';
 import type { EntryTarget, ReviewEntry, ReviewScope, Resolved, SetReview } from './contract';
+import { reloadPath, sameFile } from './decisions';
 import { explain, inLine, outcomeOf } from './messages';
 import { activeFile, busy, say, wait, type Session } from './session';
 import type { Link } from './versions';
 
 // Where the general words speak of a field.
 const words: Record<string, string> = {
-  field_unavailable: 'The instance does not let you read the entries of update sets. Check your roles.',
-  too_large: 'The update set has too many entries for a review. Open it in ServiceNow.',
+  field_unavailable: 'Your account may not read update sets on this instance. This usually needs an administrator role.',
+  set_unknown: 'There is no current update set, or the instance does not show it. Choose one in ServiceNow and check your roles. Reading update sets usually needs an administrator role.',
+  too_large: 'The update set is too large for a review: it has more than 10,000 entries or more than 8 MiB of text. Open it in ServiceNow.',
   account_ambiguous: 'Two browsers are signed in to this instance with different accounts. Disconnect the instance in one of them.',
 };
 
@@ -37,6 +39,9 @@ export async function openEntry(session: Session, target: EntryTarget) {
     'field.open', { origin, table, recordId, field, preferredEditor: 'none' }, wait.read);
   const { path, revision, production, state } = result;
   await session.open({ path, origin, table, recordId, field, name, revision, production, localChanges: state === 'local_changes' });
+  // A file that was open already keeps its old text, until the editor reads it again. The user may be elsewhere by now.
+  const doc = vscode.window.activeTextEditor?.document;
+  if (doc?.uri.scheme === 'file' && sameFile(doc.uri.fsPath, path) && reloadPath(path, doc.isDirty, state)) await session.reload(doc);
   await session.settle(path);
   if (state === 'local_changes') void say({ level: 'warning', text: 'NowSync kept your text in this file. Run "NowSync: Compare with instance" to see the difference.' });
 }
@@ -60,25 +65,26 @@ function page({ origin, user, updateSet, entries, hidden, attention, overlaps }:
   for (const point of attention) item(inLine(point.text));
   if (!entries.length) {
     if (attention.length) lines.push('');
-    lines.push(hidden ? `The instance counts ${count(hidden, 'entry', 'entries')}, but it shows none of them to you. Check your roles.`
+    lines.push(hidden ? `The instance counts ${count(hidden, 'entry', 'entries')}, but it shows none of them to you. Check your roles. Reading update sets usually needs an administrator role.`
       : 'The instance reports no entries in this update set.', '');
     return { text: lines.join('\n'), links };
   }
   if (!attention.length) item('None of the checks found something. They read this list, not the records, so this does not show that the set is safe.');
 
   lines.push('', 'Possible overlaps: the same name in another update set in progress');
+  // A review can have thousands of entries, so they are gone through once.
+  const groups = new Map<string, ReviewEntry[]>(), targets = new Map<string, string>();
+  for (const entry of entries) {
+    const type = or(entry.type, 'type'), group = groups.get(type);
+    if (group) group.push(entry); else groups.set(type, [entry]);
+    if (entry.name && entry.targetName && !targets.has(entry.name)) targets.set(entry.name, entry.targetName);
+  }
   for (const found of overlaps.found) {
-    const target = entries.find(entry => entry.name === found.name && entry.targetName)?.targetName;
-    item(`${or(target, 'target')} (${inLine(found.name)}): in ${or(found.updateSet.name, 'name')}, ${application(found.updateSet.scope)}${changed(found)}`);
+    item(`${or(targets.get(found.name), 'target')} (${inLine(found.name)}): in ${or(found.updateSet.name, 'name')}, ${application(found.updateSet.scope)}${changed(found)}`);
   }
   if (!overlaps.found.length && overlaps.checked) item(`None found for the ${count(overlaps.checked, 'name', 'names')} checked, as far as the instance shows you.`);
   for (const note of overlaps.notes) item(inLine(note));
 
-  const groups = new Map<string, ReviewEntry[]>();
-  for (const entry of entries) {
-    const type = or(entry.type, 'type');
-    groups.set(type, [...groups.get(type) ?? [], entry]);
-  }
   for (const [type, group] of groups) {
     lines.push('', `${type} (${group.length})`);
     for (const entry of group) {

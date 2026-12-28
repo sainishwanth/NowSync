@@ -709,6 +709,7 @@ type ProviderReviewPageResult struct {
 	Entries     []ReviewRow `json:"entries"`
 	Offset      Count       `json:"offset"`
 	Origin      Origin      `json:"origin"`
+	OtherCase   *Count      `json:"otherCase,omitempty"`
 	UpdateSet   *ReviewSet  `json:"updateSet,omitempty"`
 	UpdateSetID RecordID    `json:"updateSetId"`
 	UserID      RecordID    `json:"userId"`

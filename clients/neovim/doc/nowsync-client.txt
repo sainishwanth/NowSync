@@ -154,6 +154,7 @@ The review only reads. It has three parts.
                         several fields asks which one.
 Hidden from you counts the entries that the instance does not show to your
 account. Hidden characters in names are shown as codes such as <U+001B>.
+Reading update sets usually needs an administrator role on the instance.
 
 CONFLICT                                             *nowsync-client-conflict*
 

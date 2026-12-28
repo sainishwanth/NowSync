@@ -41,6 +41,7 @@ const words: Record<string, string> = {
   set_changed: 'The current update set changed.',
   set_closed: 'The current update set is not in progress.',
   default_set_unknown: 'Cannot tell whether this is the default update set. Check the browser extension version and read access.',
+  list_changed: 'Entries were added or removed while the update set was read, so no review is shown. Wait until nobody changes it and run the review again.',
   no_text: 'This job no longer holds its text.',
   not_sent: 'The update did not leave this computer.',
   default_set: 'The current update set is the Default set.',

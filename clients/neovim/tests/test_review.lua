@@ -84,7 +84,7 @@ end)
 
 test('review of a set whose entries are all hidden', function(t)
   local text = shown(t, review({ entries = {}, hidden = 3 }))
-  t.match('counts 3 entries, but it shows none of them to you', text)
+  t.match('counts 3 entries, but it shows none of them to you%. Check your roles%. Reading update sets usually needs an administrator role%.', text)
   assert(not text:find('no entries', 1, true) and not text:find('None', 1, true), text)
 end)
 
@@ -95,6 +95,16 @@ end)
 test('review shows hidden characters and keeps a name in its line', function(t)
   local text = shown(t, review({ entries = { entry({ targetName = 'a\n  DELETE fake\226\128\174', name = 'x\27[2K\r', type = 'T\226\128\168é字' }) } }))
   assert(text:find('\nT<U+2028>é字 (1)\n  INSERT_OR_UPDATE a<U+000A>  DELETE fake<U+202E> (x<U+001B>[2K<U+000D>), changed', 1, true), text)
+end)
+
+-- Vim functions take text with a NUL for a Blob and fail.
+test('review shows a NUL, and Enter works on its line', function(t)
+  local text, _, s = shown(t, review({ entries = { entry({ targetName = 'ab\0cd', name = '\0' }) },
+    attention = { { kind = 'hidden', text = '\0' } } }))
+  assert(text:find('  INSERT_OR_UPDATE ab<U+0000>cd (<U+0000>), changed', 1, true), text)
+  t.match('ab<U%+0000>cd', vim.api.nvim_get_current_line())
+  ui.enter()
+  t.eq('script', s:next('field.open').field)
 end)
 
 test('Enter opens a supported entry', function(t)
@@ -130,8 +140,10 @@ test('Enter asks for one of several fields', function(t)
   t.note('not signed in')
 end)
 
-for outcome, text in pairs({ field_unavailable = 'entries of update sets.*roles', not_signed_in = 'not signed in', too_large = 'too many entries for a review',
-  set_unknown = 'no current update set', provider_unavailable = 'no browser is connected', provider_disconnected = 'the browser disconnected',
+-- In a fixed order, because the runner starts each test by its number.
+for outcome, text in vim.spairs({ field_unavailable = 'your account may not read update sets on this instance%. This usually needs an administrator role',
+  not_signed_in = 'not signed in', too_large = 'more than 10,000 entries or more than 8 MiB of text',
+  list_changed = 'added or removed while the update set was read.*again', set_unknown = 'no current update set.*usually needs an administrator role', provider_unavailable = 'no browser is connected', provider_disconnected = 'the browser disconnected',
   provider_outdated = 'extension does not know this operation', account_ambiguous = 'Disconnect the instance in one' }) do
   test('review explains ' .. outcome, function(t)
     opened(t, function() return nil, outcome, outcome == 'field_unavailable' and { access = 'denied' } or nil end)

@@ -19,7 +19,7 @@ type notReported struct {
 func (e *notReported) Unwrap() error { return e.error }
 
 var reportAdvice = map[p.Outcome]string{
-	"field_unavailable": "the instance does not let you read the entries of update sets; check your roles",
+	"field_unavailable": "your account may not read update sets on this instance; this usually needs an administrator role",
 	"too_large":         "the update set has too many entries for a report; open it in ServiceNow",
 	"identity_changed":  "the signed-in user changed; try again",
 	"account_ambiguous": "two browsers are signed in to this instance with different accounts; disconnect the instance in one of them",

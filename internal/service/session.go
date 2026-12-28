@@ -183,14 +183,16 @@ var (
 	errNoJob       = errors.New("job not found")
 )
 
+type success struct {
+	JSONRPC string `json:"jsonrpc"`
+	ID      p.ID   `json:"id"`
+	Result  any    `json:"result"`
+}
+
 // answer replies with a result or with an error that names only its outcome.
 func (m *member) answer(id p.ID, result any, err error) error {
 	if err == nil {
-		return m.send(id, struct {
-			JSONRPC string `json:"jsonrpc"`
-			ID      p.ID   `json:"id"`
-			Result  any    `json:"result"`
-		}{"2.0", id, result})
+		return m.send(id, success{"2.0", id, result})
 	}
 	var outcome domain.Outcome
 	var field *unavailable
@@ -258,7 +260,13 @@ func (m *member) dispatch(ctx context.Context, id p.ID, method string, req any) 
 	case *p.ReportUpdatesRequest:
 		return m.slow(id, func(ctx context.Context) (any, error) { return h.reportUpdates(ctx, m, q.Params.Origin) })
 	case *p.ReviewListRequest:
-		return m.slow(id, func(ctx context.Context) (any, error) { return h.reviewList(ctx, m, q.Params) })
+		return m.slow(id, func(ctx context.Context) (any, error) {
+			return h.reviewList(ctx, m, q.Params, func(r p.ReviewListResult) int {
+				// A failure here fails the answer as well, with its own outcome.
+				wire, _ := json.Marshal(success{"2.0", id, r})
+				return len(wire)
+			})
+		})
 	case *p.PushStatusRequest:
 		return quick(h.pushStatus(q.Params.Origin))
 	case *p.EditCommitRequest:

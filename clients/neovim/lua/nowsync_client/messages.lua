@@ -11,6 +11,7 @@ local outcomes = {
   delivery_unknown = 'the instance did not confirm the update',
   field_read_only = 'NowSync cannot push this field',
   history_not_found = 'this saved version no longer exists. List them again',
+  list_changed = 'entries were added or removed while the update set was read, so no review is shown. Wait until nobody changes it and run the review again',
   job_not_found = 'this job no longer exists. Run :NowSyncLocal queue again',
   no_change = 'the instance already has this text',
   no_conflict = 'the instance has not changed since the last read',
@@ -88,7 +89,8 @@ local hidden = { { 0, 0x1f }, { 0x7f, 0x9f }, { 0xad, 0xad }, { 0x600, 0x605 }, 
 function M.line(text)
   if not text:find('[%c\128-\255]') then return text end
   local parts = {}
-  for _, code in ipairs(vim.fn.str2list(text)) do
+  -- Vim takes text with a NUL for a Blob.
+  for _, code in ipairs(vim.fn.str2list((text:gsub('%z', '<U+0000>')))) do
     local part = vim.fn.nr2char(code)
     for _, range in ipairs(hidden) do
       if code >= range[1] and code <= range[2] then part = ('<U+%04X>'):format(code) end

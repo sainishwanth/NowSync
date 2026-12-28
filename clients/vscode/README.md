@@ -37,7 +37,7 @@ The status bar shows the connection, the instance, when the file differs from wh
 
 ## Review
 
-**NowSync: Review update set** only reads. It names entries that delete something, a Default or closed set, entries of another application, hidden entries and entries without a single record. These checks read the list, not the scripts, so they never show that a set is safe. A possible overlap is an entry with the same name in another update set in progress. It need not be a conflict.
+**NowSync: Review update set** only reads. It names entries that delete something, a Default or closed set, entries of another application, hidden entries and entries without a single record. These checks read the list, not the scripts, so they never show that a set is safe. A possible overlap is an entry with the same name in another update set in progress. It need not be a conflict. Reading update sets usually needs an administrator role on the instance.
 
 The name of an entry that NowSync supports is a link. Ctrl+click it (Cmd+click on macOS), or put the cursor on it and run **Open Link**. The file opens in this window. A record with several fields asks which one.
 

@@ -207,7 +207,8 @@ func (b *Provider) Updates(ctx context.Context, setID string, offset, limit uint
 
 // ReviewPage reads one page of the entries in an update set with what a review shows.
 // With names it reads the entries of other update sets in progress that have exactly
-// these names. As in Updates, Count includes entries that the user may not see.
+// these names. As in Updates, Count includes entries that the user may not see. It also
+// includes OtherCase, the entries of this page whose name differs in case only.
 func (b *Provider) ReviewPage(ctx context.Context, setID string, offset, limit uint32, names []string) (p.ProviderReviewPageResult, error) {
 	instance := b.Instance()
 	q := p.ProviderReviewPageParams{Origin: instance.Origin, UpdateSetID: setID, Offset: offset, Limit: limit}
@@ -220,7 +221,7 @@ func (b *Provider) ReviewPage(ctx context.Context, setID string, offset, limit u
 	}
 	got := reply.(*p.ProviderReviewPageReply).Result
 	if got.Origin != instance.Origin || got.UpdateSetID != setID || got.Offset != offset || len(got.Entries) > int(limit) || got.Access != "present" && len(got.Entries) != 0 ||
-		got.UpdateSet != nil && got.UpdateSet.ID != setID {
+		got.UpdateSet != nil && got.UpdateSet.ID != setID || got.OtherCase != nil && (names == nil || uint64(*got.OtherCase)+uint64(len(got.Entries)) > uint64(limit)) {
 		return p.ProviderReviewPageResult{}, domain.InvalidReply
 	}
 	for _, e := range got.Entries {

@@ -323,21 +323,21 @@ func (a app) fail(e error, code int) int {
 	return code
 }
 
-// failed picks the exit code for an error from the client.
+// failed picks the exit code for an error from the client, which may be wrapped with other advice.
 func (a app) failed(e error) int {
 	var refusal *p.Refusal
 	switch {
 	case errors.As(e, &refusal):
 		return a.fail(e, 9)
-	case e == client.ErrMissing:
+	case errors.Is(e, client.ErrMissing):
 		return a.fail(e, 8)
-	case e == client.ErrQueue:
+	case errors.Is(e, client.ErrQueue):
 		return a.fail(e, 7)
-	case e == client.ErrPermission:
+	case errors.Is(e, client.ErrPermission):
 		return a.fail(e, 4)
-	case e == client.ErrUpgradeClient, e == client.ErrUpgradeServer:
+	case errors.Is(e, client.ErrUpgradeClient), errors.Is(e, client.ErrUpgradeServer):
 		return a.fail(e, 5)
-	case e == client.ErrRPC, e == client.ErrEndpoint:
+	case errors.Is(e, client.ErrRPC), errors.Is(e, client.ErrEndpoint):
 		return a.fail(e, 1)
 	}
 	return a.fail(e, 6)

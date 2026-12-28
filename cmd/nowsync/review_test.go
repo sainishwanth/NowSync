@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/sainishwanth/NowSync/internal/client"
+	"github.com/sainishwanth/NowSync/internal/ipc"
+	"github.com/sainishwanth/NowSync/internal/paths"
 	p "github.com/sainishwanth/NowSync/internal/protocol"
 )
 
@@ -101,6 +103,7 @@ Things to look at
 
 Possible overlaps: the same name in another update set in progress
   - Greeting (` + greeting + `): in Other work, application Global, changed by other.example on 2026-01-03 03:04:05 UTC
+  - 1 entry is hidden from you, so its name was not checked.
   - 1 name was not checked, because it is not shown or has a form that NowSync does not put into a query.
 
 Dictionary (1)
@@ -170,8 +173,13 @@ func TestReviewWithoutEntries(t *testing.T) {
 		t.Fatal(out)
 	}
 	s.set(func() { s.count = 3 })
-	if out := tool(t, bin, 0, "review", origin); !strings.HasSuffix(out, "\n\nThe instance counts 3 entries, but it shows none of them to you. Check your roles.\n") {
+	if out := tool(t, bin, 0, "review", origin); !strings.HasSuffix(out, "\n\nThe instance counts 3 entries, but it shows none of them to you. Check your roles. Reading update sets usually needs an administrator role.\n") {
 		t.Fatal(out)
+	}
+	// A program must not take this for a finished check.
+	var r p.ReviewListResult
+	if e := json.Unmarshal([]byte(tool(t, bin, 0, "review", origin, "--json")), &r); e != nil || r.Hidden != 3 || r.Overlaps.Complete || r.Overlaps.NotChecked != 3 || len(r.Overlaps.Notes) != 1 {
+		t.Fatalf("%+v %v", r, e)
 	}
 	// Without a finding, the review still does not call the set safe.
 	s.set(func() {
@@ -231,18 +239,63 @@ func TestReviewWithoutAnAnswer(t *testing.T) {
 	s := &changed{noSet: true}
 	reviewBrowser(t, bin, s)
 	refused("no current update set")
+	refused("usually needs an administrator role")
 	refused("no update set with this sys_id", "--set", recordID(9))
+	refused("usually needs an administrator role", "--set", recordID(9))
+	// Most developers without an administrator role may not read update sets at all, so the current one has no name either.
+	s.set(func() { s.refuse = "denied" })
+	refused("your account may not read update sets on this instance; this usually needs an administrator role")
 	s.set(func() { s.noSet = false })
 	for outcome, part := range map[string]string{
 		"method_not_found": "extension in the browser is too old",
 		"not_signed_in":    "not signed in",
-		"denied":           "does not let you read the entries of update sets",
+		"denied":           "your account may not read update sets on this instance; this usually needs an administrator role",
 		"identity_changed": "the signed-in user changed",
-		"too_large":        "too many entries for a review",
+		"too_large":        "more than 10,000 entries or more than 8 MiB of text",
 	} {
 		s.set(func() { s.refuse = outcome })
 		refused(part)
 	}
-	s.set(func() { s.refuse, s.count = "", 4_000_000_000 })
-	refused("too many entries for a review")
+	s.set(func() {
+		s.refuse, s.count, s.entries = "", 1, []string{`{"id":"` + recordID(101) + `"}`, `{"id":"` + recordID(102) + `"}`}
+	})
+	refused("entries were added or removed while the update set was read, so no review is shown; wait until nobody changes it and run the command again")
+	s.set(func() { s.count, s.entries = 4_000_000_000, nil })
+	refused("more than 10,000 entries or more than 8 MiB of text")
+}
+
+// A connection that ends during the work is a failed request (1), not a service that cannot start (6).
+func TestReviewWithALostConnection(t *testing.T) {
+	private(t)
+	l, e := paths.Resolve()
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = os.MkdirAll(l.Dir, 0o700); e != nil {
+		t.Fatal(e)
+	}
+	service, e := ipc.Listen(l.Dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer service.Close()
+	go func() {
+		for {
+			c, e := service.Accept()
+			if e != nil {
+				return
+			}
+			if _, e = p.ReadFrame(c); e == nil {
+				p.WriteFrame(c, []byte(`{"jsonrpc":"2.0","id":1,"result":{"major":1,"minor":1,"enabled":[{"name":"review.list","version":1},{"name":"report.updates","version":1}],"disabled":[]}}`))
+				p.ReadFrame(c)
+			}
+			c.Close()
+		}
+	}()
+	for _, name := range []string{"review", "report"} {
+		var out, problems strings.Builder
+		if code := run([]string{name, origin}, &out, &problems); code != 1 || out.Len() != 0 || !strings.Contains(problems.String(), client.ErrRPC.Error()) {
+			t.Error(name, code, out.String(), problems.String())
+		}
+	}
 }

@@ -180,11 +180,16 @@ function isProduction(origin:string, properties:Row[]|undefined) {
   return !name || !development.test(name);
 }
 
+// own returns the preferences only when each one is of this user and has a name that was asked for. An instance that ignores
+// a condition answers with rows of other users, and their update set must not count as the one of this user.
+const own = (rows:Row[], user:User, names:string[]) => rows.every(row => row?.user === user.id && names.includes(row.name as string)) ? rows : undefined;
+
 export async function identity(origin:string): Promise<Instance> {
   return inTab(origin, identityTime, async fetch => {
     const user = await signedIn(fetch);
     const [preferences,properties] = await Promise.all([
-      optional(list(fetch, 'sys_user_preference', `user=${user.id}^nameINsys_update_set,apps.current_app`, 'name,value', 10)),
+      optional(list(fetch, 'sys_user_preference', `user=${user.id}^nameINsys_update_set,apps.current_app`, 'user,name,value', 10)
+        .then(rows => own(rows, user, ['sys_update_set','apps.current_app']))),
       optional(list(fetch, 'sys_properties', 'name=glide.installation.production', 'value'))]);
     const preference = (name:string) => {
       const values = new Set(preferences?.filter(p => p.name === name).map(p => p.value));
@@ -340,10 +345,12 @@ export async function reviewPage({origin,updateSetId,offset,limit,names}:Provide
       query + '^ORDERBYsys_id', limit) + `&sysparm_offset=${offset}`);
     if ((await signedIn(fetch)).id !== user.id) throw new Refusal('identity_changed');
     const about = set && 'row' in set ? {updateSet:reviewSet(updateSetId, set.row)} : {};
-    if ('access' in total) return {...reply, ...about, access:total.access, count:0, entries:[]};
-    let count = Number(counted((total.value as any)?.stats?.count) ?? NaN);
+    // The count can be there although the entries are refused. That is neither an empty set nor a set of hidden entries.
+    if ('access' in got && got.access === 'denied') return {...reply, ...about, access:'denied', count:0, entries:[]};
+    if ('access' in total || 'access' in got) throw new Refusal('instance_unavailable');
+    const count = Number(counted((total.value as any)?.stats?.count) ?? NaN);
     if (!(count <= 0xffffffff)) throw new Refusal('instance_unavailable');
-    if ('access' in got) return {...reply, ...about, access:'present', count, entries:[]};
+    let otherCase = 0;
     if (!Array.isArray(got.value) || got.value.length > limit) throw new Refusal('instance_unavailable');
     const alike = new Set(names?.map(name => name.toLowerCase()));
     const entries = (got.value as Row[]).flatMap((row):ReviewRow[] => {
@@ -352,12 +359,12 @@ export async function reviewPage({origin,updateSetId,offset,limit,names}:Provide
         || of === updateSetId || !!state && state !== 'in progress' : of !== undefined && of !== updateSetId;
       if (row === null || wrong || id !== undefined && !isRecordId(id)) throw new Refusal('instance_unavailable');
       // The instance ignores upper and lower case, so such an entry is no match and not a hidden one either.
-      if (names && typeof name === 'string' && !names.includes(name)) { count = Math.max(0, count - 1); return []; }
+      if (names && typeof name === 'string' && !names.includes(name)) { otherCase++; return []; }
       // What the row does not show cannot be checked. The service sees from the count that something is missing.
       if (!isRecordId(id) || !isRecordId(of) || names && (name === undefined || !state)) return [];
       return [{...reviewRow(id, row), ...(names && {updateSet:reviewSet(of, row, 'update_set.')})}];
     });
-    return {...reply, ...about, access:'present', count, entries};
+    return {...reply, ...about, access:'present', count, ...(otherCase && {otherCase}), entries};
   });
 }
 
@@ -378,8 +385,8 @@ export async function update(p:ProviderUpdateParams, connected = ()=>true): Prom
     // The same rule as in the service, applied again right before the request.
     if (!set || set.isDefault !== false || namedDefault(set.name)) throw new Refusal('update_rejected');
     const got = await record(fetch, p.table, p.recordId, 'sys_id,sys_mod_count,sys_scope');
-    const prefs = await result(fetch, table('sys_user_preference', 'name,value', `user=${user.id}^name=sys_update_set`, 10));
-    const values = !('access' in prefs) && Array.isArray(prefs.value) ? prefs.value.filter(row => row?.name === 'sys_update_set').map(row => row.value) : undefined;
+    const prefs = await result(fetch, table('sys_user_preference', 'user,name,value', `user=${user.id}^name=sys_update_set`, 10));
+    const values = !('access' in prefs) && Array.isArray(prefs.value) ? own(prefs.value, user, ['sys_update_set'])?.map(row => row.value) : undefined;
     const current = values && new Set(values).size === 1 ? values[0] : undefined;
     if (user.id !== p.userId || !('row' in got) || got.row.sys_mod_count !== p.revision || got.row.sys_scope !== p.scopeId || current !== p.updateSetId) throw new Refusal('update_rejected');
     let body:string;

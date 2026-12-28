@@ -308,6 +308,13 @@ try {
  assert.ok(calls.length>0 && calls.every(([method])=>method==='GET'),'the review only reads');
  assert.ok(!remote.calls.some(c=>/payload/.test(c)),'the review asks for no payload');
  console.log('PASS review of the update set through the command line');
+ // A developer without an administrator role usually gets this answer.
+ remote.denied.add('sys_update_set');remote.denied.add('sys_update_xml');
+ const refused=await promisify(execFile)(bin,['review',origin],{env,timeout:20000}).then(()=>assert.fail('a denied review succeeded'),e=>e);
+ assert.equal(refused.code,9);
+ assert.match(refused.stderr,/your account may not read update sets on this instance; this usually needs an administrator role/);
+ remote.denied.clear();
+ console.log('PASS review without access to update sets');
  remote.signedIn=false;
  await open(/Sign in/);
  remote.signedIn=true;

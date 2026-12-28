@@ -635,7 +635,7 @@ export type Label = string;
 export type LocalState = "synced" | "modified" | "missing";
 export type Null = null;
 export type Origin = string;
-export type Outcome = "stale_base" | "wrong_scope" | "unsupported_guard" | "identity_changed" | "approval_expired" | "capture_unknown" | "delivery_unknown" | "set_changed" | "field_unavailable" | "invalid_update" | "no_change" | "incompatible_major" | "parse_error" | "invalid_request" | "method_not_found" | "invalid_params" | "unsupported" | "job_not_found" | "internal_error" | "provider_unavailable" | "provider_disconnected" | "account_ambiguous" | "not_signed_in" | "tab_unavailable" | "instance_unavailable" | "timeout" | "too_large" | "invalid_reply" | "busy" | "unsupported_field" | "not_in_workspace" | "file_unavailable" | "invalid_config" | "job_active" | "push_disabled" | "production" | "field_read_only" | "scope_unknown" | "set_unknown" | "set_closed" | "default_set" | "unresolved_push" | "overlap_possible" | "update_rejected" | "provider_read_only" | "wrong_state" | "operation_reused" | "queue_full" | "no_conflict" | "unsaved_edits" | "history_not_found" | "scope_not_found" | "provider_outdated" | "default_set_unknown" | "no_text" | "not_sent";
+export type Outcome = "stale_base" | "wrong_scope" | "unsupported_guard" | "identity_changed" | "approval_expired" | "capture_unknown" | "delivery_unknown" | "set_changed" | "field_unavailable" | "invalid_update" | "no_change" | "incompatible_major" | "parse_error" | "invalid_request" | "method_not_found" | "invalid_params" | "unsupported" | "job_not_found" | "internal_error" | "provider_unavailable" | "provider_disconnected" | "account_ambiguous" | "not_signed_in" | "tab_unavailable" | "instance_unavailable" | "timeout" | "too_large" | "invalid_reply" | "busy" | "unsupported_field" | "not_in_workspace" | "file_unavailable" | "invalid_config" | "job_active" | "push_disabled" | "production" | "field_read_only" | "scope_unknown" | "set_unknown" | "set_closed" | "default_set" | "unresolved_push" | "overlap_possible" | "update_rejected" | "provider_read_only" | "wrong_state" | "operation_reused" | "queue_full" | "no_conflict" | "unsaved_edits" | "history_not_found" | "scope_not_found" | "provider_outdated" | "default_set_unknown" | "no_text" | "not_sent" | "list_changed";
 export type Path = string;
 export type ProviderCaptureMethod = "provider.capture";
 export type ProviderCaptureParams = {
@@ -792,6 +792,7 @@ export type ProviderReviewPageResult = {
   entries: ReviewRow[];
   offset: Count;
   origin: Origin;
+  otherCase?: Count;
   updateSet?: ReviewSet;
   updateSetId: RecordID;
   userId: RecordID;
@@ -1006,7 +1007,7 @@ export type ReviewPoint = {
   kind: ReviewPointKind;
   text: Text;
 };
-export type ReviewPointKind = "default_set" | "set_not_in_progress" | "set_unclear" | "deletes" | "other_scope" | "hidden" | "no_single_record" | "fields_not_shown";
+export type ReviewPointKind = "default_set" | "default_name" | "set_not_in_progress" | "set_unclear" | "deletes" | "other_scope" | "hidden" | "no_single_record" | "fields_not_shown";
 export type ReviewRow = {
   action?: Text;
   id: RecordID;
