@@ -606,145 +606,181 @@ try {
  sessionId=await attach(await until(findPopup));
  await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Connect' && !document.querySelector('#connection').hidden"));
  await evaluate("document.querySelector('#connect').click()");
-   await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Disconnect'"));
-   assert.equal(await evaluate("document.querySelector('#palette-btn')?.hidden"), false, 'command palette button while connected');
-     await closePopup();
-     console.log('PASS extension reload and site access removed while panel open');
+ await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Disconnect'"));
+ console.log('PASS extension reload and site access removed while panel open');
 
-   // Command palette: keyboard only, on the classic form inside iframe#gsft_main and on a page without a form.
+ // The command palette. Each click and each shortcut is sent once, because the first one has to work.
+ const palettes=()=>tab.locator('[data-nowsync-palette]').count();
+ const opens=()=>until(async()=>await palettes()===1);
+ const closes=()=>until(async()=>await palettes()===0);
+ async function clickPalette() {
+   // The element is missing while the popup loads. Only false means that the user can see the button.
+   await until(()=>evaluate("document.querySelector('#palette-btn')?.hidden===false"));
+   await evaluate("document.querySelector('#palette-btn').click()");
+   await opens();
+   await until(async()=>!(await findPopup()));
+ }
+ async function openPalette() {
    await tab.bringToFront();
-   await tab.setViewportSize({width:1100,height:800});
-   await tab.goto(origin+'/classic-form');
-     const paletteFrame=await until(async()=>tab.frames().find(f=>f.url().includes('/incident.do')));
-   const pageCdp=await ctx.newCDPSession(tab);
-   await pageCdp.send('Emulation.setFocusEmulationEnabled',{enabled:true});
-   async function paletteRoot() {
-     const {root}=await pageCdp.send('DOM.getDocument',{depth:-1,pierce:true});
-     const find=node=>{
-       const attrs=node.attributes??[];
-       for (let i=0;i<attrs.length;i+=2) if (attrs[i]==='data-nowsync-palette') return node.shadowRoots?.[0];
-       return (node.children??[]).map(find).find(Boolean);
-     };
-     return find(root);
-   }
-   async function inPalette(fn,...args) {
-     const node=await paletteRoot();
-     if (!node) return;
-     const {object}=await pageCdp.send('DOM.resolveNode',{backendNodeId:node.backendNodeId});
-     const {result,exceptionDetails}=await pageCdp.send('Runtime.callFunctionOn',{objectId:object.objectId,returnByValue:true,
-       functionDeclaration:fn.toString(),arguments:args.map(value=>({value}))});
-     assert.ok(!exceptionDetails,exceptionDetails?.exception?.description);
-     return result.value;
-   }
-   async function openPalette() {
-       await closePopup();
-       await tab.bringToFront();
-       const worker=ctx.serviceWorkers().find(w=>w.url().includes(id));
-       for (let i=0;i<40;i++) {
-         const ready=await worker.evaluate(async origin=>{
-           const [current]=await chrome.tabs.query({active:true,url:origin+'/*'});
-           if (!current?.id) return false;
-           try {
-             const [found]=await chrome.scripting.executeScript({target:{tabId:current.id,frameIds:[0]},world:'ISOLATED',func:()=>!!window.__nowsyncCommandPalette});
-             return !!found?.result;
-           } catch { return false; }
-         },origin);
-         if (ready) break;
-         await new Promise(resolve=>setTimeout(resolve,75));
-       }
-       for (let attempt=0; attempt<3; attempt++) {
-         await cdp.send('Extensions.triggerAction',{id,targetId});
-         sessionId=await attach(await until(findPopup));
-         await until(()=>evaluate("!document.querySelector('#palette-btn')?.hidden"));
-         await send('Runtime.evaluate',{expression:`new Promise(resolve=>{
-           const btn=document.querySelector('#palette-btn');
-           const previous=btn.onclick;
-           btn.onclick=async event=>{ try { await previous.call(btn,event); } finally { resolve(true); } };
-           btn.click();
-         })`,awaitPromise:true,returnByValue:true,userGesture:true});
-         let seen=false;
-         for (let i=0;i<20;i++) {
-           if (await tab.locator('[data-nowsync-palette]').count()===1) { seen=true; break; }
-           await new Promise(resolve=>setTimeout(resolve,75));
-         }
-         if (seen) break;
-         await closePopup();
-       }
-       await until(async()=>await tab.locator('[data-nowsync-palette]').count()===1);
-       await closePopup();
-       await inPalette(function(){this.querySelector('[role=combobox]').focus(); return true});
-     }
-   async function shot(name) {
-     const dir=process.env.PALETTE_SHOTS;
-     if (!dir) return;
-     const image=await pageCdp.send('Page.captureScreenshot',{format:'png'});
-     writeFileSync(resolve(dir,name+'.png'),Buffer.from(image.data,'base64'));
-   }
-   await tab.evaluate(()=>{
-     document.documentElement.style.background='#f4f7fb';
-     const box=document.createElement('input');
-     box.id='before-palette';
-     document.body.append(box);
-     box.focus();
-   });
-   await openPalette();
-     assert.equal(await paletteFrame.locator('[data-nowsync-palette]').count(),0,'palette stays in the top page');
-     assert.equal(await inPalette(function(){return this.querySelector('[role=dialog]')?.getAttribute('aria-label')}),'Command palette');
-     assert.equal(await inPalette(function(){return this.querySelector('[role=option]')?.textContent}),'Copy sys_id');
-     const beforeCopy=calls.length;
-     await shot('light-form');
-     await tab.keyboard.press('Enter');
-   await until(()=>inPalette(function(){return /Copied/.test(this.textContent)}));
-   await until(async()=>await tab.locator('[data-nowsync-palette]').count()===0);
-   await tab.locator('#before-palette').focus();
-     await tab.keyboard.press('Control+a');
-     await tab.keyboard.press('Control+v');
-     assert.equal(await tab.locator('#before-palette').inputValue(),sys_id,'copied sys_id');
-     assert.equal(await tab.evaluate(()=>document.activeElement?.id),'before-palette');
-  assert.equal(calls.length,beforeCopy,'copy sends no request');
+   await cdp.send('Extensions.triggerAction',{id,targetId});
+   sessionId=await attach(await until(findPopup));
+   await clickPalette();
+ }
+ // The debugger cannot press a browser shortcut, so the worker gets its event.
+ const shortcut=()=>activeWorker().evaluate(async origin=>{
+   const [current]=await chrome.tabs.query({active:true,url:origin+'/*'});
+   chrome.commands.onCommand.dispatch('command-palette',current);
+ },origin);
+ const pageCdp=await ctx.newCDPSession(tab);
+ await pageCdp.send('Emulation.setFocusEmulationEnabled',{enabled:true});
+ async function inPalette(fn) {
+   const {root}=await pageCdp.send('DOM.getDocument',{depth:-1,pierce:true});
+   const find=node=>node.attributes?.includes('data-nowsync-palette') ? node.shadowRoots[0] : (node.children ?? []).map(find).find(Boolean);
+   const node=find(root);
+   if(!node) return;
+   const {object}=await pageCdp.send('DOM.resolveNode',{backendNodeId:node.backendNodeId});
+   const {result,exceptionDetails}=await pageCdp.send('Runtime.callFunctionOn',{objectId:object.objectId,returnByValue:true,functionDeclaration:fn.toString()});
+   assert.ok(!exceptionDetails,exceptionDetails?.exception?.description);
+   return result.value;
+ }
+ const paletteRows=async()=>await inPalette(function(){return [...this.querySelectorAll('[role=option]')].map(row=>row.textContent)}) ?? [];
+ const paletteStatus=()=>inPalette(function(){return this.querySelector('[role=status]').textContent});
+ // A tab in the background can start to load before Playwright serves it, so this asks the browser for its URL.
+ async function opensTab(keys,path,active) {
+   const opened=ctx.waitForEvent('page',{timeout:8000});
+   await tab.keyboard.press(keys);
+   const page=await opened;
+   const found=await until(()=>activeWorker().evaluate(async url=>(await chrome.tabs.query({})).find(t=>(t.pendingUrl || t.url)===url),origin+path));
+   assert.equal(found.active,active,path);
+   await closes();
+   await page.close();
+ }
+ async function shot(name) {
+   if(!process.env.PALETTE_SHOTS) return;
+   const image=await pageCdp.send('Page.captureScreenshot',{format:'png'});
+   writeFileSync(resolve(process.env.PALETTE_SHOTS,name+'.png'),Buffer.from(image.data,'base64'));
+ }
 
-   await tab.goto(origin+'/sys_script_include_list.do');
-     await tab.evaluate(()=>{document.documentElement.style.background='#10141c';document.body.style.background='#10141c'});
-   await openPalette();
-   assert.equal(await inPalette(function(){return [...this.querySelectorAll('[role=option]')].some(row=>row.textContent==='Copy sys_id')}),false,'a page without a form has no record commands');
-   const beforePage=calls.length;
-   await tab.keyboard.type('system log');
-   await until(()=>inPalette(function(){return this.querySelector('[role=option]')?.textContent==='System log'}));
-   assert.equal(calls.length,beforePage,'typing sends nothing');
-   await shot('dark-commands');
-   const openedPage=ctx.waitForEvent('page',{timeout:8000});
-   await tab.keyboard.press('Enter');
-   const logPage=await openedPage;
-   await logPage.waitForURL(origin+'/syslog_list.do');
-   await logPage.close();
-   assert.equal(calls.length,beforePage,'opening a list sends no API request');
+ // Right after Connect, in the page that was already open.
+ await clickPalette();
+ await shortcut();
+ await closes();
+ // A page that still loads, with the popup and with the shortcut.
+ let finish;
+ await ctx.route('**/slow.js',async route=>{await new Promise(resolve=>{finish=resolve});await route.fulfill({contentType:'text/javascript',body:''})});
+ await ctx.route('**/slow.do',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><body><p>Loading</p><script src="/slow.js"></script></body>'}));
+ for(const open of [openPalette,shortcut]) {
+   await tab.goto(origin+'/slow.do',{waitUntil:'commit'});
+   await tab.locator('p').waitFor();
+   await open();
+   await opens();
+   assert.equal(await tab.evaluate(()=>document.readyState),'loading');
+   finish();
+   await tab.waitForLoadState();
+   await tab.keyboard.press('Escape');
+   await closes();
+ }
+ // Right after an extension update, in a page that was already open and had the palette on screen.
+ await tab.goto(origin+'/classic-form');
+ await shortcut();
+ await opens();
+ await activeWorker().evaluate(()=>{globalThis.beforeReload=true});
+ await cdp.send('Extensions.loadUnpacked',{path:extension});
+ await until(()=>activeWorker()?.evaluate(()=>!globalThis.beforeReload && !!chrome.runtime.id).catch(()=>false));
+ await closes();
+ await shortcut();
+ await opens();
+ await tab.keyboard.press('Escape');
+ await closes();
+ console.log('PASS command palette: the first click or shortcut after Connect, during loading and after an extension update');
 
-   await tab.bringToFront();
-     await openPalette();
-     const beforeSearch=calls.length;
-     await tab.keyboard.type('Greeting');
-     await until(()=>inPalette(function(){return /Search scripts for "Greeting"/.test(this.textContent)}));
-     assert.equal(calls.length,beforeSearch,'the search row sends nothing');
-     await tab.keyboard.press('Enter');
-     await until(()=>inPalette(function(){return /script/.test(this.querySelector('[role=status]')?.textContent||'') && this.querySelectorAll('[role=option]').length>0}));
-     assert.ok(calls.length>beforeSearch,'choosing the search reads the instance');
-   assert.equal(await inPalette(function(){return /<b>/.test(this.textContent) && !this.querySelector('b')}),true,'a name stays text');
-   await shot('results');
-   await tab.setViewportSize({width:400,height:700});
-   await until(()=>inPalette(function(){
-     const box=this.querySelector('[role=dialog]').getBoundingClientRect();
-     return box.width<=400 && box.left>=0 && box.right<=innerWidth+1 && box.bottom<=innerHeight+1;
-   }));
-   await shot('narrow');
-   await tab.setViewportSize({width:1100,height:800});
-   const openedRecord=ctx.waitForEvent('page',{timeout:8000});
-   await tab.keyboard.press('Enter');
-   const foundPage=await openedRecord;
-     await foundPage.waitForURL(/\/sys_script(?:_include)?\.do\?sys_id=[a-f0-9]{32}$/);
-     await foundPage.close();
-   console.log('PASS command palette: copy, list page and script search, on a framed form and a page without a form');
+ // Keyboard only, over the classic form inside the shell.
+ await tab.setViewportSize({width:1100,height:800});
+ await tab.goto(origin+'/classic-form');
+ await tab.evaluate(()=>{document.documentElement.style.background='#f4f7fb'});
+ const paletteFrame=await until(async()=>tab.frames().find(f=>f.url().includes('/incident.do')));
+ const inForm=paletteFrame.locator('[id="incident.short_description"]');
+ await inForm.fill('');
+ await openPalette();
+ await until(async()=>(await paletteRows())[0]==='Copy sys_id');
+ assert.equal(await paletteFrame.locator('[data-nowsync-palette]').count(),0,'only in the top page');
+ const paletteNodes=(await pageCdp.send('Accessibility.getFullAXTree')).nodes.filter(n=>!n.ignored);
+ for(const [role,name] of [['dialog','Command palette'],['combobox','Command'],['listbox','Commands'],['group','This record'],['option','Copy sys_id']])
+   assert.ok(paletteNodes.some(n=>n.role?.value===role && n.name?.value===name),role+' '+name);
+ await shot('light-form');
+ calls.length=0;
+ await tab.keyboard.press('Enter');
+ await until(async()=>await paletteStatus()==='Copied');
+ await closes();
+ await tab.keyboard.press('Control+v');
+ assert.equal(await inForm.inputValue(),sys_id,'the copied sys_id, pasted where the focus was');
+ await openPalette();
+ // The keys come faster than the answers. Enter still means the text on screen.
+ await tab.keyboard.type('show fields');
+ await tab.keyboard.press('Enter');
+ await until(async()=>await paletteFrame.locator('[data-nowsync-panel]').count()===1);
+ await closes();
+ assert.ok(await paletteFrame.evaluate(()=>document.activeElement.hasAttribute('data-nowsync-panel')),'the keyboard goes on in the panel');
+ await tab.keyboard.press('Escape');
+ await until(async()=>await paletteFrame.locator('[data-nowsync-panel]').count()===0);
+ assert.equal(await paletteFrame.evaluate(()=>document.activeElement.id),'incident.short_description','the panel gives the focus back');
 
-   await tab.close();
+ // A script form with the parts that identify a classic form.
+ await ctx.route('**'+form.replace('?','\\?'),route=>route.fulfill({contentType:'text/html',body:`<!doctype html><body><script>window.g_ck="${token}";
+   window.g_form={getTableName:()=>"sys_script_include",getUniqueValue:()=>"${sys_id}",isNewRecord:()=>false}</script>
+   <input type="hidden" id="sys_uniqueValue" value="${sys_id}"><div id="label.sys_script_include.script"><label>Script</label></div></body>`}));
+ await tab.goto(origin+form);
+ await openPalette();
+ await tab.keyboard.type('open in editor');
+ await tab.keyboard.press('Enter');
+ await until(async()=>/^File only\. .*Greeting/.test(await paletteStatus()));
+ await tab.keyboard.press('Escape');
+ await closes();
+
+ // A page without a form.
+ await tab.goto(origin+'/sys_script_include_list.do');
+ await tab.evaluate(()=>{
+   document.documentElement.style.background=document.body.style.background='#10141c';
+   document.body.insertAdjacentHTML('beforeend','<button id="below" style="position:fixed;left:20px;top:300px" onclick="window.pressed=true">Delete</button>');
+   window.heard=[];
+   for(const type of ['keydown','keypress','keyup']) document.addEventListener(type,e=>heard.push(e.key),true);
+ });
+ calls.length=0;
+ await openPalette();
+ await until(async()=>(await paletteRows()).length>0);
+ assert.ok(!(await paletteRows()).includes('Copy sys_id'),'no record commands');
+ const footer=await inPalette(function(){const box=this.querySelector('footer').getBoundingClientRect();return [box.x+20,box.y+box.height/2]});
+ await tab.mouse.click(...footer);
+ await tab.keyboard.type('system log');
+ await until(async()=>(await paletteRows())[0]==='System log');
+ assert.deepEqual(await tab.evaluate(()=>heard),[],'the page has no shortcut for these keys');
+ await shot('dark-commands');
+ await tab.mouse.click(40,310);
+ await closes();
+ assert.equal(await tab.evaluate(()=>window.pressed),undefined,'the click that closes does nothing else');
+ await openPalette();
+ await tab.keyboard.type('system log');
+ await opensTab('Enter','/syslog_list.do',true);
+
+ await openPalette();
+ await tab.keyboard.type('Greeting');
+ await until(async()=>(await paletteRows()).at(-1)==='Search scripts for "Greeting"');
+ assert.equal(calls.filter(call=>supported.some(s=>call[1].endsWith('/'+s.table))).length,0,'nothing is searched before Enter');
+ await tab.keyboard.press('Enter');
+ await until(async()=>await paletteStatus()==='2 scripts.');
+ assert.deepEqual(await paletteRows(),['Greeting Script Include · x_acme_app','Greeting <b>rule</b> Business rule · global']);
+ await shot('results');
+ await tab.setViewportSize({width:400,height:400});
+ assert.ok(await inPalette(function(){
+   const box=this.querySelector('[role=dialog]').getBoundingClientRect(), list=this.querySelector('[role=listbox]');
+   return box.left>=0 && box.right<=innerWidth && box.bottom<=innerHeight && list.scrollHeight<=list.clientHeight && list.scrollWidth<=list.clientWidth;
+ }),'fits 800 by 800 at 200 % zoom');
+ await shot('narrow');
+ await tab.setViewportSize({width:1100,height:800});
+ await tab.keyboard.press('ArrowDown');
+ await opensTab('Control+Enter','/sys_script.do?sys_id='+ids.other,false);
+ console.log('PASS command palette: keyboard, focus, copy, fields, editor, list page, script search and outside click');
+ await tab.close();
  const closed=cli('open',origin,sys_id,'--json');
  assert.ok(closed.status!==0 && (closed.stdout+closed.stderr).includes('tab_unavailable'),'closed tab');
  console.log('PASS native host, connection, file bytes, sign-out, denied, hidden, reconnect and closed tab');

@@ -14,8 +14,8 @@ const labels:Record<string,string> = {sys_script_include:'Script Include', sys_s
 export const kinds:Record<string,string> = Object.fromEntries(supported.map(s => [s.table, labels[s.table] ?? s.table]));
 const shown = 50, parallel = 4;
 
-// The same rule as the popup: 2 to 80 letters, digits, spaces, _ . or -.
-export const canFind = (typed: string) => /^[\p{L}\p{M}\p{Nd} _.-]{2,80}$/u.test(typed.trim());
+// Anything else could add a condition or be evaluated by the instance.
+export const canFind = (typed:string) => /^[\p{L}\p{M}\p{Nd} _.-]{2,80}$/u.test(typed.trim());
 
 // Access may change with the account, so an answer counts only if the same user is signed in before and after.
 async function asOneUser<T>(fetch:Fetch, work:() => Promise<T>): Promise<T> {

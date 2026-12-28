@@ -2,7 +2,7 @@ import test, {describe} from 'node:test';
 import assert from 'node:assert/strict';
 import {Instance,ids,origin} from './instance.mjs';
 import {Chrome} from './chrome.mjs';
-import {Service,opened} from './service.mjs';
+import {Service} from './service.mjs';
 import {start} from '../dist/background.js';
 import {supported} from '../dist/contract.js';
 
@@ -63,7 +63,44 @@ test('the shortcut and the popup open the palette only while this tab is connect
   assert.equal(chrome.sent.at(-1).message.do,'toggle-palette');
   assert.equal((await ask({do:'command-palette',origin:'https://evil.example',tabId:tab.id})).problem,'not_connected');
   const moved=chrome.tab('https://evil.example/incident.do',{active:true});
-  assert.equal((await ask({do:'command-palette',origin,tabId:moved.id})).problem,'not_connected');
+  assert.equal((await ask({do:'command-palette',origin,tabId:moved.id})).problem,'tab_unavailable');
+});
+
+test('the first shortcut or click opens the palette in a page that still loads',async()=>{
+  setup();
+  new Service(chrome);
+  start();
+  await connect();
+  for (const open of [tab=>Promise.all(chrome.commands.onCommand.emit('command-palette',tab)),tab=>ask({do:'command-palette',origin,tabId:tab.id})]) {
+    // The registered script waits until this page is idle.
+    const tab=chrome.tab('/incident.do?sys_id='+ids.record,{active:true,loading:true});
+    chrome.sent.length=0;
+    await open(tab);
+    assert.equal(tab.palette,true);
+    assert.deepEqual(chrome.sent.map(item=>item.message.do),['toggle-palette'],'one click, one message');
+    assert.equal(chrome.badge,'');
+  }
+});
+
+test('a palette that cannot open says so in the popup and on the button',async()=>{
+  const {tab}=setup();
+  new Service(chrome);
+  start();
+  const shortcut=tab=>Promise.all(chrome.commands.onCommand.emit('command-palette',tab));
+  await shortcut(tab);
+  assert.equal(chrome.badge,'!');
+  assert.match(chrome.title,/Connect this instance first/);
+  await ask({do:'state',tabId:tab.id,url:tab.url});
+  assert.deepEqual([chrome.badge,chrome.title],['','NowSync'],'opening the popup clears it');
+  await connect();
+  // The fields script still listens in this page, but no palette does.
+  const refused=chrome.tab('/incident.do?sys_id='+ids.record,{active:true,injectionFailed:true});
+  assert.deepEqual(await ask({do:'command-palette',origin,tabId:refused.id}),{problem:'tab_unavailable'});
+  await shortcut(refused);
+  assert.equal(chrome.badge,'!');
+  assert.match(chrome.title,/Reload the page and try again/);
+  await shortcut(tab);
+  assert.deepEqual([chrome.badge,chrome.title],['','NowSync']);
 });
 
 test('a query describes the inspected record, sends nothing, and ignores a forged table',async()=>{
@@ -135,7 +172,7 @@ test('opening a page uses a worker URL, and a content script cannot ask for anyt
   assert.equal(chrome.created.at(-1).url,origin+'/incident_list.do?sysparm_query='+encodeURIComponent('number=INC0010001'));
   await ask({do:'palette-open',kind:'goto',key:'syslog'},sender);
   assert.equal(chrome.created.at(-1).url,origin+'/syslog_list.do');
-  const before=chrome.created.length;
+  const before=chrome.created.length, requests=instance.calls.length;
   for (const message of [
     {do:'palette-open',url:'javascript:alert(1)'},
     {do:'palette-open',kind:'goto',key:'cache.do'},
@@ -147,8 +184,10 @@ test('opening a page uses a worker URL, and a content script cannot ask for anyt
     {do:'connect',origin},
     {do:'switch-set',origin,target:{id:ids.set}},
     {do:'open',origin,tabId:tab.id,table:'incident',recordId:ids.record},
-  ]) assert.equal(chrome.created.length,before,message.do);
-  assert.equal(instance.calls.filter(call=>String(call).includes('PATCH') || String(call).includes('PUT')).length,0);
+    {do:'command-palette',origin,tabId:tab.id},
+  ]) assert.deepEqual(await ask(message,sender),{problem:'not_allowed'},JSON.stringify(message));
+  assert.equal(chrome.created.length,before);
+  assert.equal(instance.calls.length,requests);
   assert.equal(chrome.scripts.size,2,'still connected');
 });
 
@@ -242,9 +281,11 @@ test('show fields asks the form document, and a lost permission removes the pale
   await connect();
   chrome.sent.length=0;
   const reply=await ask({do:'palette-fields'},chrome.sender(tab));
-  assert.match(reply.status,/Showing fields/);
-  assert.equal(chrome.sent.at(-1).message.do,'toggle-fields');
+  assert.deepEqual(reply,{});
+  assert.deepEqual(chrome.sent.at(-1).message,{do:'toggle-fields',via:'palette'});
   assert.equal(chrome.sent.at(-1).documentId,tab.document);
+  const list=chrome.tab('/incident_list.do',{active:true});
+  assert.match((await ask({do:'palette-fields'},chrome.sender(list))).status,/Could not identify a classic form/);
   chrome.granted.delete(origin+'/*');
   await Promise.all(chrome.permissions.onRemoved.emit({origins:[origin+'/*']}));
   await tick();
@@ -263,5 +304,3 @@ test('startup restores the palette script for a connected origin',async()=>{
   assert.equal(chrome.scripts.get('nowsync-form-fields')?.allFrames,true);
 });
 });
-
-void opened;

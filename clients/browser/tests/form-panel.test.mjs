@@ -394,3 +394,15 @@ test('a label shows and filters by its own text, without the parts for screen re
     assert.equal(root().all('LI').length,count,text);
   }
 });
+test('Show fields in the palette never closes the panel, and puts the focus in its filter',async()=>{
+  const {chrome,dbl,root,body}=await panel();
+  await dbl();
+  const before=root();
+  for (let i=0;i<2;i++) {
+    chrome.runtime.onMessage.emit({do:'toggle-fields',via:'palette'});
+    await tick();
+    assert.ok(root());
+  }
+  assert.notEqual(root(),before,'read again');
+  assert.equal(body.children.length,1);
+});

@@ -559,7 +559,9 @@
 
   const onMessage = (m:any) => {
     if (m?.do === 'toggle-fields') {
-      toggle(m.via === 'keyboard' ? 'keyboard' : 'popup');
+      // "Show fields" in the palette always shows them. The keyboard goes on in the panel.
+      if (m.via === 'palette') closePanel(true);
+      toggle(m.via === 'popup' ? 'popup' : 'keyboard');
     } else if (m?.do === 'fields-disconnect') {
       teardown();
     }

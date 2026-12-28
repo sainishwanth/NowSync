@@ -19,6 +19,7 @@ export class Chrome {
   granted=new Set();
   ports=[];
   badge='';
+  title='';
   serial=0;
   scripts=new Map(); // registered content scripts by id
   injected=[]; // {tabId, files, allFrames, world}
@@ -32,13 +33,17 @@ export class Chrome {
     this.storage={local:area(c=>onChanged.emit(c,'local')),session:area(c=>onChanged.emit(c,'session')),onChanged};
     this.alarms={list:new Map(),onAlarm:event(),create:async(name,info)=>void this.alarms.list.set(name,info),clear:async name=>this.alarms.list.delete(name)};
     this.commands={onCommand:event()};
-    this.action={setBadgeText:async({text})=>{this.badge=text},setTitle:async()=>{}};
+    this.action={setBadgeText:async({text})=>{this.badge=text},setTitle:async({title})=>{this.title=title}};
     this.permissions={onAdded:event(),onRemoved:event(),
       contains:async({origins})=>origins.every(o=>this.granted.has(o)),
       remove:async({origins})=>{origins.forEach(o=>this.granted.delete(o));this.permissions.onRemoved.emit({origins});return true}};
     this.tabs={onUpdated:event(),
       query:async q=>this.open.filter(t=>q.url?this.granted.has(q.url) && t.url.startsWith(q.url.slice(0,-1)):!q.active || t.active).map(({page,...t})=>t),
-      sendMessage:async(tabId,message,options)=>{ this.sent.push({tabId,message,...options}); return {}; },
+      // The fields script hears every message but answers none. Only a palette script answers this one.
+      sendMessage:async(tabId,message,options)=>{
+        this.sent.push({tabId,message,...options});
+        return message.do==='toggle-palette' && this.open.find(t=>t.id===tabId)?.palette ? {palette:true} : undefined;
+      },
       reload:async tabId=>{ this.reloaded.push(tabId); }};
     this.scripting={
       executeScript:i=>this.execute(i),
@@ -84,6 +89,8 @@ export class Chrome {
       this.injected.push({tabId:target.tabId,files:[...files],allFrames:Boolean(target.allFrames),world});
       if (tab.hung) return new Promise(()=>{});
       if (tab.injectionFailed) throw Error('Tab closed');
+      if (tab.loading && !injectImmediately) return new Promise(()=>{});
+      if (files.includes('command-palette.js')) tab.palette=true;
       return [{documentId:tab.document,result:undefined}];
     }
     const frames=[tab,...tab.children].filter(f=>target.allFrames || (target.documentIds

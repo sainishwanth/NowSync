@@ -1,22 +1,21 @@
 import type {Instance,SessionHelloParams,SessionHelloResult,FieldOpenParams,FieldOpenResult} from '../../../contracts/v1/types.js';
 import {descriptor,fieldsOf,isOrigin,isRecordId,outcomeOf,Refusal,supports,within} from './contract.js';
 import {formDocument,inspect} from './inspect.js';
-import {canFind,find,kinds,values} from './lookup.js';
-import {commandsFor,editorText,findProblem,pagePath,searchNotice,type Open} from './palette.js';
+import {find,kinds,values} from './lookup.js';
+import {commandsFor,pagePath} from './palette.js';
 import type {Look} from './page.js';
 import {forgetUnverified,lastUnverified,lastWrite,pendingWrite,readMarker} from './marker.js';
 import {capture,identity,inPage,names,read,scope,update,updates} from './provider.js';
 import {Session} from './session.js';
 import {forgetUndo,history,lastSwitch} from './set-history.js';
 import {recoverSwitch,switchUpdateSet,type SwitchResult} from './updatesets.js';
+import {explain,paletteProblem,searchNotice,searchProblem} from './wording.js';
 
 // Without a needed operation the service is too old. Without an optional one only that operation is off.
 const needed = ['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','provider.updates','field.open'];
 const optional:string[] = [];
 const editors = ['neovim','vscode','emacs'], targets = [...editors,'none'];
 const permission = (origin:string) => ({origins:[origin+'/*']});
-const fieldsScriptId = 'nowsync-form-fields';
-const paletteScriptId = 'nowsync-command-palette';
 
 // The editor only takes the records of supported tables. Any other record is none at all here.
 async function editable(tabId:number, origin:string):Promise<Look> {
@@ -54,18 +53,17 @@ export function start(offers = {needed,optional}) {
     const matches = [...origins].map(origin => origin+'/*');
     const world = 'ISOLATED' as const, runAt = 'document_idle' as const;
     return [
-      {id:fieldsScriptId, js:['form-fields.js'], matches, allFrames:true, world, runAt},
-      {id:paletteScriptId, js:['command-palette.js'], matches, allFrames:false, world, runAt},
+      {id:'nowsync-form-fields', js:['form-fields.js'], matches, allFrames:true, world, runAt},
+      {id:'nowsync-command-palette', js:['command-palette.js'], matches, allFrames:false, world, runAt},
     ];
   }
   async function syncContentScripts() {
     if (!chrome.scripting?.registerContentScripts) return;
-    const ids = [fieldsScriptId, paletteScriptId];
+    const defs = contentScripts(), ids = defs.map(script=>script.id);
     if (!origins.size) {
       await chrome.scripting.unregisterContentScripts({ids}).catch(()=>{});
       return;
     }
-    const defs = contentScripts();
     const existing = await chrome.scripting.getRegisteredContentScripts({ids}).catch(()=>[]);
     const have = new Set(existing.map(script => script.id));
     const update = defs.filter(script => have.has(script.id));
@@ -231,117 +229,84 @@ export function start(offers = {needed,optional}) {
     const {doubleClickFields} = await chrome.storage.local.get('doubleClickFields');
     return doubleClickFields !== false;
   }
-  const finding = new Map<number,number>();
-  let findSerial = 0;
-  async function topPage(tabId:number, origin:string) {
+
+  // The page that asked for something from the palette, as the browser names it.
+  type Page = {tabId:number; origin:string; documentId:string; href:string};
+  async function topPage(tabId:number, origin:string):Promise<Page|undefined> {
     try {
-      const [found] = await within(1500, chrome.scripting.executeScript({
-        target:{tabId, frameIds:[0]}, injectImmediately:true, func:() => location.href,
-      }), () => []);
-      if (found?.frameId !== 0 || !found.documentId || typeof found.result !== 'string') return;
-      if (new URL(found.result).origin !== origin) return;
-      return {documentId:found.documentId, href:found.result};
+      const [found] = await within(1500,chrome.scripting.executeScript({target:{tabId},injectImmediately:true,func:()=>location.href}),()=>[]);
+      if (found?.documentId && found.result && new URL(found.result).origin === origin) return {tabId,origin,documentId:found.documentId,href:found.result};
     } catch { return; }
   }
-  async function contentGate(sender:chrome.runtime.MessageSender) {
-    const tabId = sender.tab?.id;
-    if (tabId == null || sender.frameId !== 0 || !sender.documentId || !sender.url) return;
-    let pageOrigin:string, tabOrigin:string;
-    try {
-      pageOrigin = new URL(sender.url).origin;
-      tabOrigin = new URL(sender.tab?.url ?? '').origin;
-    } catch { return; }
-    if (!isOrigin(pageOrigin) || pageOrigin !== tabOrigin || !origins.has(pageOrigin)) return;
-    const page = await topPage(tabId, pageOrigin);
-    if (!page || page.documentId !== sender.documentId) return;
-    return {tabId, origin:pageOrigin, documentId:page.documentId, href:page.href};
+  async function samePage({tabId,origin,documentId,href}:Page) {
+    const now = await topPage(tabId,origin);
+    return origins.has(origin) && now?.documentId === documentId && now.href === href;
   }
-  async function samePage(gate:{tabId:number; origin:string; documentId:string; href:string}) {
-    const after = await topPage(gate.tabId, gate.origin);
-    return !!after && origins.has(gate.origin) && after.documentId === gate.documentId && after.href === gate.href;
+  async function askingPage({tab,frameId,documentId,url}:chrome.runtime.MessageSender) {
+    if (tab?.id == null || frameId !== 0 || !url) return;
+    const {origin} = new URL(url);
+    if (!origins.has(origin)) return;
+    const page = await topPage(tab.id,origin);
+    if (page?.documentId === documentId) return page;
   }
-  async function paletteQuery(gate:{tabId:number; origin:string; documentId:string; href:string}, text:unknown) {
-    const typed = typeof text === 'string' ? text.slice(0, 200) : '';
-    const form = await formDocument(gate.tabId, gate.origin);
-    if (!await samePage(gate)) return {dropped:true};
-    const record = form?.record;
-    const editor = !!record && fieldsOf(record.table).length > 0;
-    return {rows:commandsFor(record ? {table:record.table, id:record.id, origin:gate.origin, editor} : undefined, typed)};
-  }
-  async function paletteFind(gate:{tabId:number; origin:string; documentId:string; href:string}, text:unknown) {
-    if (typeof text !== 'string' || !canFind(text)) return {notice:findProblem('invalid_params')};
-    const serial = ++findSerial;
-    finding.set(gate.tabId, serial);
-    const same = unchanged(gate.origin);
-    try {
-      const found = await inPage(gate.tabId, gate.origin, fetch => find(fetch, text));
-      if (finding.get(gate.tabId) !== serial || !same() || !await samePage(gate)) return {dropped:true};
-      const matches = found.matches.filter(match => kinds[match.table] && isRecordId(match.id)).map(match => ({
-        ...(typeof match.name === 'string' && {name:match.name}),
-        ...(typeof match.scope === 'string' && {scope:match.scope}),
-        kind:kinds[match.table],
-        open:{kind:'record' as const, table:match.table, id:match.id},
-      }));
-      return {matches, notice:searchNotice(found, kinds)};
-    } catch (error) {
-      if (finding.get(gate.tabId) !== serial || !same() || !origins.has(gate.origin)) return {dropped:true};
-      return {notice:findProblem(outcomeOf(error))};
+  // The message only chooses among the actions here. Its table, id and text are checked before use, and it has no URL.
+  async function palette(m:any, sender:chrome.runtime.MessageSender) {
+    const page = await askingPage(sender);
+    if (!page) return {problem:'not_connected'};
+    const {tabId,origin} = page;
+    if (m.do === 'palette-query') {
+      const record = (await formDocument(tabId,origin))?.record;
+      if (!await samePage(page)) return {dropped:true};
+      return {rows:commandsFor(record && {...record,origin,editor:fieldsOf(record.table).length > 0},String(m.text).slice(0,200))};
     }
-  }
-  function askedOpen(message:any): Open|undefined {
-    if (message?.kind === 'goto' && typeof message.key === 'string') return {kind:'goto', key:message.key};
-    if (typeof message?.table !== 'string') return;
-    if (message.kind === 'list' || message.kind === 'new') return {kind:message.kind, table:message.table};
-    if (message.kind === 'record' && typeof message.id === 'string') return {kind:'record', table:message.table, id:message.id};
-    if (message.kind === 'number' && typeof message.value === 'string') return {kind:'number', table:message.table, value:message.value};
-  }
-  async function paletteOpen(gate:{tabId:number; origin:string; documentId:string; href:string}, message:any) {
-    const wanted = askedOpen(message);
-    const path = wanted && pagePath(wanted);
-    if (!path) return {problem:'not_allowed'};
-    if (!await samePage(gate)) return {dropped:true};
-    await chrome.tabs.create({url:gate.origin + path, active:message.background !== true});
-    return {};
-  }
-  async function paletteFields(gate:{tabId:number; origin:string}) {
-    const result = await toggleFields(gate.tabId, gate.origin, 'popup');
-    return {status:result.problem ? 'Could not identify a classic form in this tab.' : 'Showing fields.'};
-  }
-  async function paletteEditor(gate:{tabId:number; origin:string; documentId:string; href:string}) {
-    const page = await editable(gate.tabId, gate.origin);
-    if (!page.record) return {status:editorText({problem:'no_record'})};
-    if (!await samePage(gate)) return {dropped:true};
-    const last = await open({origin:gate.origin, tabId:gate.tabId, table:page.record.table, recordId:page.record.id, editor:await chosenEditor()});
-    if (!origins.has(gate.origin)) return {dropped:true};
-    return {status:editorText(last)};
-  }
-  async function paletteContent(message:any, sender:chrome.runtime.MessageSender) {
-    const gate = await contentGate(sender);
-    if (!gate) return {problem:'not_connected'};
-    if (message.do === 'palette-close') { finding.set(gate.tabId, ++findSerial); return {}; }
-    if (message.do === 'palette-query') return paletteQuery(gate, message.text);
-    if (message.do === 'palette-find') return paletteFind(gate, message.text);
-    if (message.do === 'palette-open') return paletteOpen(gate, message);
-    if (message.do === 'palette-fields') return paletteFields(gate);
-    if (message.do === 'palette-editor') return paletteEditor(gate);
+    if (m.do === 'palette-find') {
+      const same = unchanged(origin);
+      let answer;
+      try {
+        const found = await inPage(tabId,origin,fetch=>find(fetch,String(m.text)));
+        answer = {notice:searchNotice(found),matches:found.matches.map(({table,id,name,scope})=>
+          ({name,scope,kind:kinds[table],open:{kind:'record',table,id}}))};
+      } catch (e) { answer = {notice:searchProblem(outcomeOf(e))}; }
+      return same() && await samePage(page) ? answer : {dropped:true};
+    }
+    if (m.do === 'palette-open') {
+      const path = pagePath({kind:m.kind,table:m.table,id:m.id,value:m.value,key:m.key});
+      if (!path) return {problem:'not_allowed'};
+      if (!await samePage(page)) return {dropped:true};
+      await chrome.tabs.create({url:origin+path,active:m.background !== true});
+      return {};
+    }
+    if (m.do === 'palette-fields') {
+      const {problem} = await toggleFields(tabId,origin,'palette');
+      return problem ? {status:'Could not identify a classic form in this tab.'} : {};
+    }
+    if (m.do === 'palette-editor') {
+      const {record} = await editable(tabId,origin);
+      if (!await samePage(page)) return {dropped:true};
+      const last = record ? await open({origin,tabId,table:record.table,recordId:record.id,editor:await chosenEditor()}) : {problem:'no_record'};
+      const choose = ['choose','not_found','not_configured'].includes(last.result?.route ?? '');
+      return {status:explain(last)+(choose ? ' The NowSync popup has the list of editors.' : '')};
+    }
     return {problem:'not_allowed'};
   }
   async function openPalette(tabId:number, origin:string) {
-    if (!origins.has(origin) || !Number.isInteger(tabId)) return {problem:'not_connected'};
-    const tabs = await chrome.tabs.query({});
-    const tab = tabs.find(item => item.id === tabId);
-    if (!tab?.url) return {problem:'not_connected'};
-    try { if (new URL(tab.url).origin !== origin) return {problem:'not_connected'}; }
-    catch { return {problem:'not_connected'}; }
-    const page = await topPage(tabId, origin);
-    if (!page) return {problem:'not_connected'};
+    if (!origins.has(origin)) return {problem:'not_connected'};
+    const page = await topPage(tabId,origin);
+    if (!page) return {problem:'tab_unavailable'};
+    const {documentId} = page;
     try {
-      await chrome.tabs.sendMessage(tabId, {do:'toggle-palette'}, {documentId:page.documentId});
-    } catch { return {problem:'not_connected'}; }
-    return {};
+      // The registered script waits until the page is idle, which can take long. A second copy ends itself.
+      await within(1500,chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},files:['command-palette.js'],world:'ISOLATED',
+        injectImmediately:true}),()=>{ throw new Refusal('tab_unavailable'); });
+      if (!origins.has(origin)) return {problem:'not_connected'};
+      // The fields script hears this message too, so only an answer means that a palette did.
+      const reply = await chrome.tabs.sendMessage(tabId,{do:'toggle-palette'},{documentId});
+      if (reply?.palette) return {};
+    } catch {}
+    return {problem:'tab_unavailable'};
   }
   async function handleContentMessage(m:any, sender:chrome.runtime.MessageSender) {
-    if (typeof m?.do === 'string' && m.do.startsWith('palette-')) return paletteContent(m, sender);
+    if (typeof m?.do === 'string' && m.do.startsWith('palette-')) return palette(m,sender);
     if (m?.do !== 'form-fields') return {problem:'not_allowed'};
     const tabId = sender.tab?.id;
     if (tabId == null || !sender.url) return {problem:'not_connected'};
@@ -365,7 +330,7 @@ export function start(offers = {needed,optional}) {
     if (!origins.has(origin) || after?.record?.table !== record.table || after.record.id !== record.id) return {problem:'no_record'};
     return {record,fields,readAt:Date.now()};
   }
-  async function toggleFields(tabId:number,origin:string,via:'keyboard'|'popup') {
+  async function toggleFields(tabId:number,origin:string,via:'keyboard'|'popup'|'palette') {
     const form = await formDocument(tabId,origin);
     if (!form) return {problem:'no_record'};
     await chrome.tabs.sendMessage(tabId,{do:'toggle-fields',via},{documentId:form.documentId}).catch(()=>{});
@@ -428,6 +393,7 @@ export function start(offers = {needed,optional}) {
       const connected = origins.has(origin);
       if (!connected && !page.servicenow && !origin.endsWith('.service-now.com')) return {};
       await chrome.action.setBadgeText({tabId:m.tabId,text:''});
+      await chrome.action.setTitle({tabId:m.tabId,title:'NowSync'});
       const saved = (await chrome.storage.session.get(origin))[origin] as {tabId:number,id?:string,last:unknown}|undefined;
       const last = saved?.tabId === m.tabId && saved?.id === page.record?.id ? saved?.last : undefined;
       const state = {origin,connected,look:page,last,editor:await chosenEditor(),doubleClick:await doubleClickEnabled(),
@@ -454,10 +420,7 @@ export function start(offers = {needed,optional}) {
       if (!origins.has(origin) || typeof m.tabId !== 'number') return {problem:'not_connected'};
       return toggleFields(m.tabId,origin,m.via === 'keyboard' ? 'keyboard' : 'popup');
     }
-    if (m.do === 'command-palette') {
-      if (typeof m.tabId !== 'number') return {problem:'not_connected'};
-      return openPalette(m.tabId, origin);
-    }
+    if (m.do === 'command-palette') return openPalette(m.tabId,origin);
     if (m.do === 'pin-set') return sets.pin(origin,m.item);
     if (m.do === 'prune-sets' && Array.isArray(m.closed)) return sets.prune(origin,m.closed);
     if (m.do === 'recover-sets') {
@@ -571,8 +534,10 @@ export function start(offers = {needed,optional}) {
       return;
     }
     if (command === 'command-palette') {
-      if (!origins.has(origin)) return;
-      await openPalette(tabId, origin);
+      const {problem} = await openPalette(tabId,origin);
+      // There is no page to tell it in. So the button gets a mark, and its tooltip has the reason.
+      await chrome.action.setBadgeText({tabId,text:problem ? '!' : ''});
+      await chrome.action.setTitle({tabId,title:problem ? 'NowSync: '+paletteProblem(problem) : 'NowSync'});
       return;
     }
     if (command !== 'open-in-editor') return;

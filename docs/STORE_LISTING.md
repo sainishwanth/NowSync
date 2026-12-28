@@ -28,7 +28,7 @@ What you can do:
 
 - Connect an instance from the toolbar. The site permission is that origin only, and only after you click Connect.
 - Show saved fields on one connected classic form, filter them and copy names or values. A new record shows field names only. The panel hides known password fields. It closes when site access ends.
-- Open a command palette with Alt+Shift+K. It runs the record actions, opens plain lists and forms, and searches scripts. The search is sent only when you choose it.
+- Open a command palette on a connected instance with Alt+Shift+K. It runs the record actions, opens plain lists and forms, and searches scripts. The search is sent only when you choose it.
 - Search update sets and switch scope and set on a connected instance. Undo checks that your selection has not changed. This picker is separate from record pushes.
 - Open a supported field in Neovim, VS Code or Emacs, or save the file without starting an editor. Each widget field has its own file.
 - Refresh the file. Local edits are kept.
@@ -52,7 +52,7 @@ Open a saved ServiceNow script in an editor on your computer, using the browser 
 
 From `clients/browser/public/manifest.json`. Each line is what that permission is used for in this version.
 
-activeTab. When you click the toolbar icon or press Alt+Shift+O, the extension looks at that tab: its URL, whether it is a ServiceNow form, and the table and sys_id. The Script Include preview and the copy commands use this. It is not a standing grant to every site. After you connect, later reads can use other open tabs on that origin. That uses the site permission below, not this permission.
+activeTab. When you click the toolbar icon or press Alt+Shift+O or Alt+Shift+K, the extension looks at that tab: its URL, whether it is a ServiceNow form, and the table and sys_id. The Script Include preview and the copy commands use this. It is not a standing grant to every site. After you connect, later reads can use other open tabs on that origin. That uses the site permission below, not this permission.
 
 alarms. After you connect an instance, the extension sets one alarm named `reconnect`, once a minute. If that origin is not registered with the local program, the alarm reads who is signed in on a tab that is already open, and then tries the local program again. That read is the user, update-set and scope preferences, the property `glide.installation.production`, and then the update set (including `is_default`) and scope. Browser startup, a dropped native host, and a finished load of a tab on that origin do that same read, and only when the origin is not registered. Registration is kept in memory, so a new start of the extension reads again. The alarm does not open a tab. It is removed when no instance is connected.
 

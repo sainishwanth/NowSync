@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {ids,origin} from './instance.mjs';
 import {kinds} from '../dist/lookup.js';
-import {commandsFor,editorText,filterCommands,pagePath,parseTyped,places,searchNotice} from '../dist/palette.js';
+import {commandsFor,filterCommands,pagePath,parseTyped,places} from '../dist/palette.js';
+import {explain,searchNotice,searchProblem} from '../dist/wording.js';
 
 const manifest=JSON.parse(readFileSync('dist/manifest.json','utf8'));
 const record={table:'incident',id:ids.record,origin,editor:false};
@@ -100,6 +101,18 @@ test('pages are plain lists or forms, with no action and no script URL',()=>{
   assert.equal(pagePath({kind:'goto',key:'no-such'}),undefined);
 });
 
+test('a name that the platform uses for a page with an effect opens as a list only',()=>{
+  // For example /cache.do flushes the cache and /logout.do ends the session, whatever follows.
+  for (const table of ['cache','logout','oauth_revoke']) {
+    assert.deepEqual(titles(parseTyped(table)),['Open list '+table]);
+    assert.deepEqual(parseTyped(table+' '+ids.record),[]);
+    assert.equal(pagePath({kind:'new',table}),undefined);
+    assert.equal(pagePath({kind:'record',table,id:ids.record}),undefined);
+    assert.equal(pagePath({kind:'list',table}),`/${table}_list.do`);
+  }
+  assert.equal(parseTyped('oauth_entity').length,2,'a table with a similar name');
+});
+
 test('commands for a saved record, a typed table and a search stay in that order',()=>{
   const rows=commandsFor(record,'');
   assert.deepEqual(titles(rows.filter(row=>row.group==='This record')),
@@ -130,22 +143,19 @@ test('commands for a saved record, a typed table and a search stay in that order
 });
 
 test('search notices use the popup wording and do not say a script is missing from the instance',()=>{
-  const labels=kinds;
-  assert.equal(searchNotice({matches:[{table:'sys_script'}],denied:[],missing:[],more:[]},labels),'1 script.');
-  assert.equal(searchNotice({matches:[],denied:[],missing:[],more:[]},labels),'None that your account can see.');
-  assert.match(searchNotice({matches:[],denied:['sys_script'],missing:['sp_header_footer'],more:['sys_script']},labels),
-    /None that your account can see\. Only the first 50 are shown and more exist: Business rule\. Not on this instance: Header or footer\. Could not be read: Business rule\./);
-  assert.equal(searchNotice({matches:[],denied:Object.keys(labels),missing:[],more:[]},labels),
-    'Access denied. No script table could be read.');
-  assert.equal(searchNotice({matches:[],denied:[],missing:[],more:[]},labels).includes('does not exist'),false);
+  assert.equal(searchNotice({matches:[{table:'sys_script'}],denied:[],missing:[],more:[]}),'1 script.');
+  assert.equal(searchNotice({matches:[],denied:[],missing:[],more:[]}),'None that your account can see.');
+  assert.equal(searchNotice({matches:[],denied:['sys_script'],missing:['sp_header_footer'],more:['sys_script']}),
+    'None that your account can see. Only the first 50 are shown and more exist: Business rule. Not on this instance: Header or footer. Could not be read: Business rule.');
+  assert.equal(searchNotice({matches:[],denied:Object.keys(kinds),missing:[],more:[]}),'Access denied. No script table could be read.');
+  assert.match(searchProblem('not_signed_in'),/Sign in .* try again from a classic form\.$/);
+  assert.equal(searchProblem('internal_error'),'The search failed. Try again.');
 });
 
-test('editor text names the outcome and never repeats a record value',()=>{
-  const text=editorText({result:{route:'delivered',editor:'neovim',path:'/w/Greeting.script.js',choices:[],state:'created'}});
-  assert.match(text,/Opened in Neovim/);
-  assert.match(text,/\/w\/Greeting\.script\.js/);
-  assert.match(editorText({problem:'no_record'}),/saved script or widget/);
-  assert.match(editorText({problem:'field_unavailable',access:'denied'}),/Access denied/);
-  assert.match(editorText({host:'missing'}),/Native host unavailable/);
-  assert.doesNotMatch(editorText({problem:'invalid_reply'}),/secret/);
+test('the editor result names the outcome',()=>{
+  assert.equal(explain({result:{route:'delivered',editor:'neovim',path:'/w/Greeting.script.js',choices:[],state:'created'}}),
+    'Opened in Neovim. /w/Greeting.script.js');
+  assert.match(explain({problem:'no_record'}),/saved script or widget/);
+  assert.match(explain({problem:'field_unavailable',access:'denied'}),/Access denied/);
+  assert.match(explain({problem:'provider_disconnected',host:'missing'}),/Native host unavailable/);
 });

@@ -1,319 +1,252 @@
-// Top document only. Classic script: it cannot import, so the worker owns commands and URLs.
-// shown() matches form-fields.ts. A shared module would not load in this classic script.
+// The command palette, in the top document only. The worker decides which commands a page has and builds every URL.
+// Classic script: no imports, so shown() and el() repeat those of form-fields.ts.
 (() => {
-  try { if (window !== window.top) return; } catch { return; }
+  if (window !== window.top) return;
   const guardKey = '__nowsyncCommandPalette';
   if ((window as any)[guardKey]) return;
   (window as any)[guardKey] = true;
 
-  type Row = {group?:string; title?:string; copy?:string; open?:{kind?:string; table?:string; id?:string; value?:string; key?:string}; run?:string; find?:string};
-  type Match = {name?:string; scope?:string; kind?:string; open?:Row['open']};
+  // A command has a title and one of copy, open, run and find. A script found has open, and a name and scope if they may be read.
+  type Row = {group:string; title?:string; copy?:string; open?:object; run?:'fields'|'editor'; find?:string; name?:string; kind?:string; scope?:string};
 
-  let open = false;
-  let mode:'commands'|'results' = 'commands';
-  let seq = 0;
-  let active = 0;
+  const failed = 'NowSync did not answer. Reload the page and try again.';
+  const mac = /Mac/.test(navigator.platform);
+  let host:HTMLElement|undefined; // set while the palette is open
+  let input:HTMLInputElement, list:HTMLElement, status:HTMLElement;
+  let rows:Row[] = [], options:HTMLElement[] = [], active = 0;
+  let results = false; // the rows are scripts found, not commands
+  let turn = 0;
+  let loading:{enter?:'here'|'background'}|undefined; // set until the rows are those of the typed text, with an early Enter
   let openedHref = '';
-  let previous:HTMLElement|null = null;
-  let host:HTMLElement|null = null;
-  let input:HTMLInputElement|null = null;
-  let list:HTMLElement|null = null;
-  let status:HTMLElement|null = null;
-  let commandRows:Row[] = [];
-  let resultRows:Match[] = [];
-  let optionEls:HTMLElement[] = [];
+  let previous:HTMLElement|undefined;
   let bye:ReturnType<typeof setTimeout>|undefined;
-  const mac = /Mac|iPhone|iPad/.test(navigator.platform || '');
 
-  function el(tag:string, className?:string, ...children:(string|Node)[]) {
+  function el(tag:string, className = '', ...children:(string|Node)[]) {
     const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (children.length) node.append(...children);
+    node.className = className;
+    node.append(...children);
     return node;
   }
-  // Control and bidi characters are shown as <U+XXXX>. Copied text is unchanged.
+  // Make control and bidi characters visible as <U+XXXX>.
   function shown(text:string): (string|Node)[] {
     return text.replaceAll('\r\n', '\n').split(/([^\P{C}\n\t]|[\p{Zl}\p{Zp}])/u).map((part, i) =>
       i % 2 ? el('i', 'ctrl', `<U+${part.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`) : part
     );
   }
-  const rows = () => mode === 'results' ? resultRows : commandRows;
+  const say = (text:string) => status.replaceChildren(...shown(text));
 
-  function paint() {
-    if (!input) return;
-    if (active >= optionEls.length) active = 0;
-    optionEls.forEach((item, index) => {
-      item.className = index === active ? 'on' : '';
-      item.setAttribute('aria-selected', String(index === active));
-    });
-    if (optionEls[active]) input.setAttribute('aria-activedescendant', optionEls[active].id);
+  function select(index:number) {
+    options[active]?.setAttribute('aria-selected', 'false');
+    active = index;
+    const option = options[active];
+    option?.setAttribute('aria-selected', 'true');
+    option?.scrollIntoView({block:'nearest'});
+    if (option) input.setAttribute('aria-activedescendant', option.id);
     else input.removeAttribute('aria-activedescendant');
-    optionEls[active]?.scrollIntoView({block:'nearest'});
   }
 
-  function option(index:number, label:(string|Node)[], row:Row|Match) {
-    const item = el('div', index === active ? 'on' : '', ...label);
-    item.id = 'o'+index;
-    item.setAttribute('role', 'option');
-    item.setAttribute('aria-selected', String(index === active));
-    item.addEventListener('pointerdown', event => { if (event.isTrusted && event.button === 0) event.preventDefault(); });
-    item.addEventListener('click', event => {
-      if (!event.isTrusted || event.button !== 0) return;
-      event.stopPropagation();
-      active = index;
-      void run(row, false);
-    });
-    return item;
-  }
-
-  function grouped(entries:{group:string; node:HTMLElement}[]) {
-    if (!list) return;
-    list.replaceChildren();
-    let group:HTMLElement|undefined, name = '';
-    for (const entry of entries) {
-      if (!group || name !== entry.group) {
-        name = entry.group;
-        group = el('div', 'group');
+  function draw(next:Row[]) {
+    rows = next;
+    const groups:HTMLElement[] = [];
+    options = rows.map((row, i) => {
+      const option = el('div', '', ...(row.title !== undefined ? shown(row.title) : [
+        ...shown(row.name ?? 'Name not shown to you'), ' ',
+        el('span', 'kind', `${row.kind} · `, ...shown(row.scope ?? 'Scope not shown to you'))]));
+      option.id = 'option'+i;
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', 'false');
+      option.addEventListener('click', event => { if (event.isTrusted) void run(row, false); });
+      if (!i || row.group !== rows[i-1].group) {
+        const group = el('div');
         group.setAttribute('role', 'group');
-        group.setAttribute('aria-label', entry.group);
-        list.append(group);
+        group.setAttribute('aria-label', row.group);
+        groups.push(group);
       }
-      group.append(entry.node);
-    }
-    paint();
+      groups.at(-1)!.append(option);
+      return option;
+    });
+    list.replaceChildren(...groups);
+    list.setAttribute('aria-label', results ? 'Scripts' : 'Commands');
+    select(0);
   }
 
-  function renderCommands() {
-    mode = 'commands';
-    if (list) list.setAttribute('aria-label', 'Commands');
-    optionEls = commandRows.map((row, index) => option(index, [row.title || ''], row));
-    grouped(optionEls.map((node, index) => ({group:commandRows[index].group || 'Commands', node})));
-    if (status) status.textContent = commandRows.length ? '' : 'No matching commands';
+  // ask drops an answer that is not to the last question, or that comes after closing or a page change.
+  async function ask(message:object): Promise<any> {
+    const mine = ++turn;
+    // The extension may have been reloaded.
+    const reply:any = await (async () => chrome.runtime.sendMessage(message))().catch(() => undefined);
+    if (host && mine === turn && location.href === openedHref && !reply?.dropped) return reply ?? {problem:'internal_error'};
   }
 
-  function renderResults() {
-    mode = 'results';
-    if (list) list.setAttribute('aria-label', 'Scripts found');
-    optionEls = resultRows.map((row, index) => option(index, [
-      el('span', 'name', ...(typeof row.name === 'string' ? shown(row.name) : ['Name not shown to you'])),
-      ' ',
-      el('span', 'kind', (row.kind || 'Script')+' · ', ...(typeof row.scope === 'string' ? shown(row.scope) : ['Scope not shown to you'])),
-    ], row));
-    if (!list) return;
-    list.replaceChildren();
-    const group = el('div', 'group');
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', 'Results');
-    group.append(...optionEls);
-    list.append(group);
-    paint();
+  async function query() {
+    results = false;
+    const mine:typeof loading = loading = {};
+    say('');
+    const reply = await ask({do:'palette-query', text:input.value});
+    if (!reply) return;
+    loading = undefined;
+    draw(reply.rows ?? []);
+    say(!reply.rows ? failed : rows.length ? '' : 'No matching commands');
+    if (mine.enter && rows.length) void run(rows[0], mine.enter === 'background');
   }
 
-  async function query(text:string) {
-    const mine = ++seq, href = location.href;
-    try {
-      const reply:any = await chrome.runtime.sendMessage({do:'palette-query', text});
-      if (!open || mode !== 'commands' || mine !== seq || location.href !== href || reply?.dropped) return;
-      commandRows = Array.isArray(reply?.rows) ? reply.rows : [];
-      if (active >= commandRows.length) active = 0;
-      if (status && status.textContent === 'Searching…') status.textContent = '';
-      renderCommands();
-    } catch { if (open && mine === seq && status) status.textContent = 'The command list could not be loaded.'; }
-  }
-
-  async function search(text:string) {
-    const mine = ++seq, href = location.href;
-    if (status) status.textContent = 'Searching…';
-    try {
-      const reply:any = await chrome.runtime.sendMessage({do:'palette-find', text});
-      if (!open || mine !== seq || location.href !== href || !reply || reply.dropped) return;
-      resultRows = Array.isArray(reply.matches) ? reply.matches : [];
-      active = 0;
-      if (status) status.textContent = typeof reply.notice === 'string' ? reply.notice : '';
-      renderResults();
-    } catch { if (open && mine === seq && status) status.textContent = 'The search failed. Try again.'; }
-  }
-
-  function back() {
-    mode = 'commands';
-    resultRows = [];
-    active = 0;
-    if (status) status.textContent = '';
-    void query(input?.value ?? '');
-  }
-
-  async function run(row:Row|Match, background:boolean) {
-    if (!open) return;
-    if (typeof (row as Row).copy === 'string') {
-      const text = (row as Row).copy!;
-      if (/\p{Surrogate}/u.test(text)) { if (status) status.textContent = 'Text is not valid Unicode and cannot be copied.'; return; }
-      try {
-        await navigator.clipboard.writeText(text);
-        if (status) status.textContent = 'Copied';
-        clearTimeout(bye);
-        bye = setTimeout(() => { if (open) close(true); }, 700);
-      } catch { if (status) status.textContent = 'Could not copy to clipboard.'; }
-      return;
-    }
-    if (typeof (row as Row).find === 'string') { await search((row as Row).find!); return; }
-    const wanted = row.open;
-    if (wanted && typeof wanted.kind === 'string') {
-      const message:any = {do:'palette-open', kind:wanted.kind, background};
-      if (typeof wanted.table === 'string') message.table = wanted.table;
-      if (typeof wanted.id === 'string') message.id = wanted.id;
-      if (typeof wanted.value === 'string') message.value = wanted.value;
-      if (typeof wanted.key === 'string') message.key = wanted.key;
-      const reply:any = await chrome.runtime.sendMessage(message);
-      if (!open || reply?.dropped) return;
-      if (reply?.problem) { if (status) status.textContent = 'Could not open that page.'; return; }
-      close(true);
-      return;
-    }
-    if ((row as Row).run === 'fields' || (row as Row).run === 'editor') {
-      const reply:any = await chrome.runtime.sendMessage({do:(row as Row).run === 'fields' ? 'palette-fields' : 'palette-editor'});
-      if (!open) return;
-      if (status) status.textContent = typeof reply?.status === 'string' ? reply.status : 'Could not do that.';
+  async function run(row:Row, background:boolean) {
+    if (location.href !== openedHref) return close(false);
+    const mine = ++turn;
+    loading = undefined;
+    if (row.copy !== undefined) {
+      const copied = await navigator.clipboard.writeText(row.copy).then(() => true, () => false);
+      if (mine !== turn) return;
+      say(copied ? 'Copied' : 'The browser could not copy this. Try again.');
+      if (copied) bye = setTimeout(() => close(true), 700);
+    } else if (row.find !== undefined) {
+      say('Searching…');
+      const reply = await ask({do:'palette-find', text:row.find});
+      if (!reply) return;
+      if (reply.matches) {
+        results = true;
+        draw(reply.matches.map((match:object) => ({...match, group:'Scripts'})));
+      }
+      say(reply.notice ?? failed);
+    } else if (row.open) {
+      const reply = await ask({do:'palette-open', ...row.open, background});
+      if (reply?.problem) say(failed);
+      else if (reply) close(true);
+    } else if (row.run === 'fields') {
+      // The panel takes the focus, and gives it back later to where it is now.
+      previous?.focus();
+      const reply = await ask({do:'palette-fields'});
+      if (!reply) return;
+      if (!reply.status && !reply.problem) return close(false);
+      input.focus();
+      say(reply.status ?? failed);
+    } else {
+      say('Opening…');
+      const reply = await ask({do:'palette-editor'});
+      if (reply) say(reply.status ?? failed);
     }
   }
 
   function onKey(event:KeyboardEvent) {
-    const key = event.key;
-    if (key === 'Tab') { event.preventDefault(); input?.focus(); return; }
-    if (key === 'Escape') { event.preventDefault(); if (mode === 'results') back(); else close(true); return; }
-    const count = rows().length;
-    if (key === 'ArrowDown' || key === 'ArrowUp' || key === 'Home' || key === 'End') {
-      event.preventDefault();
-      if (!count) return;
-      if (key === 'Home') active = 0;
-      else if (key === 'End') active = count - 1;
-      else if (key === 'ArrowDown') active = (active + 1) % count;
-      else active = (active - 1 + count) % count;
-      paint();
-      return;
+    const {key} = event, last = rows.length - 1;
+    const next = {ArrowDown:active < last ? active + 1 : 0, ArrowUp:active > 0 ? active - 1 : last, Home:0, End:last}[key];
+    if (next !== undefined) select(next);
+    else if (key === 'Escape' && !results) close(true);
+    else if (key === 'Escape' || key === 'Backspace' && results && !input.value) void query();
+    else if (key === 'Enter') {
+      const background = mac ? event.metaKey : event.ctrlKey;
+      if (loading) loading.enter = background ? 'background' : 'here';
+      else if (rows[active]) void run(rows[active], background);
     }
-    if (key === 'Backspace' && mode === 'results' && !input?.value) { event.preventDefault(); back(); return; }
-    if (key === 'Enter' && count) {
-      event.preventDefault();
-      void run(rows()[active], (mac ? event.metaKey : event.ctrlKey) && !event.altKey && !event.shiftKey);
-    }
+    // Tab has nowhere to go: the box is the only control.
+    else if (key !== 'Tab') return;
+    event.preventDefault();
   }
 
   function close(restore:boolean) {
-    seq++;
-    open = false;
-    mode = 'commands';
+    turn++;
     clearTimeout(bye);
     host?.remove();
-    host = input = list = status = null;
-    commandRows = [];
-    resultRows = [];
-    optionEls = [];
+    host = undefined;
+    rows = options = [];
     if (restore && previous?.isConnected) previous.focus();
-    previous = null;
+    previous = undefined;
+  }
+
+  const css = `
+    :host{all:initial}
+    .back{position:fixed;inset:0;z-index:2147483647;font:13px/1.45 system-ui,sans-serif;color:#edf4fb}
+    .back *{box-sizing:border-box}
+    .box{position:absolute;top:min(10vh,80px);left:50%;transform:translateX(-50%);width:min(520px,calc(100vw - 16px));max-height:80vh;display:flex;flex-direction:column;background:#0c1521;border:1px solid #8eb4d4;border-radius:10px;box-shadow:0 16px 48px rgba(0,0,0,.55);overflow:hidden}
+    input{flex:none;width:100%;border:0;border-bottom:2px solid #58dcff;background:#121f30;color:inherit;font:15px/1.4 system-ui,sans-serif;padding:12px 14px;outline:none}
+    input::placeholder{color:#a8bbce;opacity:1}
+    [role=listbox]{overflow:auto;flex:1;min-height:0}
+    [role=group]{padding:4px 0}
+    [role=group]::before{content:attr(aria-label);display:block;padding:4px 14px;color:#56e2bd;font-size:11px;font-weight:700}
+    [role=option]{padding:6px 14px;cursor:pointer;overflow-wrap:anywhere}
+    [role=option]:hover{background:#1b3046}
+    [role=option][aria-selected=true]{background:#294662;box-shadow:inset 3px 0 #58dcff}
+    .kind{color:#a8bbce}
+    .ctrl,[role=status]{color:#ffd08a}
+    [role=status]{flex:none;max-height:30vh;overflow:auto;padding:6px 14px;font-size:12px;overflow-wrap:anywhere}
+    [role=status]:empty{padding:0}
+    footer{flex:none;padding:6px 14px;color:#a8bbce;font-size:11px;border-top:1px solid #27374a}
+  `;
+
+  // The shell keeps its frame in open shadow roots, and the browser forgets the focus inside a frame that loses it.
+  function focused() {
+    let at = document.activeElement as HTMLElement|null, next = at;
+    while (next && next.tagName !== 'BODY') {
+      at = next;
+      next = (at.shadowRoot ?? (at as HTMLIFrameElement).contentDocument)?.activeElement as HTMLElement|null|undefined ?? null;
+    }
+    return at ?? undefined;
   }
 
   function openPalette() {
-    close(false);
-    // close() above cleared open. This is a fresh open, so put the flag back.
-    open = true;
-    seq++;
-    previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    previous = focused();
     openedHref = location.href;
-    active = 0;
-    mode = 'commands';
-    host = document.createElement('div');
-    host.setAttribute('data-nowsync-palette', '1');
-    const shadow = host.attachShadow({mode:'closed'});
-    const style = document.createElement('style');
-    style.textContent = `
-      :host{all:initial}
-      .back{position:fixed;inset:0;z-index:2147483646}
-      .box{position:fixed;z-index:2147483647;top:10vh;left:50%;transform:translateX(-50%);width:min(520px,calc(100vw - 16px));max-height:min(70vh,calc(100vh - 16px));display:flex;flex-direction:column;box-sizing:border-box;background:#0c1521;color:#edf4fb;border:1px solid #8eb4d4;border-radius:10px;box-shadow:0 16px 48px rgba(0,0,0,.55);font:13px/1.45 system-ui,sans-serif;overflow:hidden}
-      .box *{box-sizing:border-box}
-      input{width:100%;border:0;border-bottom:1px solid #39516c;background:#121f30;color:#edf4fb;font:15px/1.4 system-ui,sans-serif;padding:12px 14px;outline:none}
-      input:focus{box-shadow:inset 0 -2px 0 #58dcff}
-      [role=listbox]{overflow:auto;flex:1;min-height:0;padding:4px 0}
-      [role=group]{padding:2px 0}
-      [role=option]{padding:7px 14px;cursor:pointer;overflow-wrap:anywhere}
-      [role=option].on{background:#294662}
-      .kind,.ctrl{color:#a8bbce}
-      .name{color:#edf4fb}
-      .status{min-height:1.2em;padding:4px 14px;color:#ffd08a;font-size:12px}
-      footer{padding:6px 14px 8px;color:#a8bbce;font-size:11px;border-top:1px solid #27374a}
-      @media (prefers-reduced-motion:reduce){:host,.box,[role=option]{transition:none;animation:none;scroll-behavior:auto}}
-    `;
-    const box = el('div', 'box');
-    box.setAttribute('role', 'dialog');
-    box.setAttribute('aria-modal', 'true');
-    box.setAttribute('aria-label', 'Command palette');
-    input = document.createElement('input');
-    input.type = 'text';
-    input.setAttribute('role', 'combobox');
-    input.setAttribute('aria-autocomplete', 'list');
-    input.setAttribute('aria-expanded', 'true');
-    input.setAttribute('aria-controls', 'commands');
-    input.setAttribute('aria-label', 'Command');
-    input.setAttribute('autocomplete', 'off');
-    input.setAttribute('spellcheck', 'false');
-    list = el('div', 'list');
-    list.id = 'commands';
-    list.setAttribute('role', 'listbox');
-    list.setAttribute('aria-label', 'Commands');
-    status = el('div', 'status');
-    status.setAttribute('role', 'status');
-    status.setAttribute('aria-live', 'polite');
-    const foot = el('footer', '', mac ? 'Enter run · Cmd+Enter background tab · Esc close' : 'Enter run · Ctrl+Enter background tab · Esc close');
-    box.append(input, list, status, foot);
+
+    input = el('input') as HTMLInputElement;
+    list = el('div');
+    list.id = 'list';
+    status = el('div');
+    const attributes:[HTMLElement,Record<string,string>][] = [
+      [input, {role:'combobox', 'aria-label':'Command', 'aria-autocomplete':'list', 'aria-expanded':'true', 'aria-controls':'list',
+        autocomplete:'off', spellcheck:'false', placeholder:'Type a command, a table or part of a script name'}],
+      [list, {role:'listbox'}],
+      [status, {role:'status', 'aria-live':'polite'}],
+    ];
+    const box = el('div', 'box', input, list, status,
+      el('footer', '', `↑ ↓ choose · Enter run · ${mac ? 'Cmd' : 'Ctrl'}+Enter background tab · Esc close or go back`));
+    attributes.push([box, {role:'dialog', 'aria-modal':'true', 'aria-label':'Command palette'}]);
+    for (const [node, values] of attributes) for (const [name, value] of Object.entries(values)) node.setAttribute(name, value);
+    input.addEventListener('input', event => { if (event.isTrusted) void query(); });
+
     const back = el('div', 'back', box);
-    back.addEventListener('pointerdown', event => {
-      if (!event.isTrusted || event.button !== 0 || event.target !== back) return;
-      event.stopPropagation();
-      close(true);
+    // Close on the whole click. After only the press, the rest of the click would reach the page below.
+    let pressed = false;
+    back.addEventListener('mousedown', event => {
+      pressed = event.isTrusted && event.target === back;
+      if (event.target !== input) event.preventDefault(); // the focus stays in the box
     });
-    shadow.append(style, back);
+    back.addEventListener('click', event => { if (event.isTrusted && pressed && event.target === back) close(true); });
+
+    host = el('div');
+    host.setAttribute('data-nowsync-palette', '1');
+    host.attachShadow({mode:'closed'}).append(el('style', '', css), back);
     (document.body ?? document.documentElement).append(host);
-    input.addEventListener('keydown', event => { if (!open || !event.isTrusted) return; event.stopPropagation(); onKey(event); });
-    input.addEventListener('keyup', event => { if (open && event.isTrusted) event.stopPropagation(); });
-    input.addEventListener('input', () => { if (open && mode === 'commands') void query(input?.value ?? ''); });
     input.focus();
-    void query('');
+    void query();
   }
 
-  function toggle() { if (open) close(true); else openPalette(); }
-
-  const onWindowKey = (event:KeyboardEvent) => {
-    if (!open || !event.isTrusted || !host) return;
-    const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
-    if (event.target !== host && !path.includes(host)) return;
-    const nav = ['Escape','ArrowUp','ArrowDown','Home','End','Enter','Tab'].includes(event.key)
-      || event.key === 'Backspace' && mode === 'results' && !input?.value;
-    if (!nav) return;
-    event.stopPropagation();
-    onKey(event);
+  // On the window, so that the page's own shortcuts do not see these keys.
+  const onKeys = (event:KeyboardEvent) => {
+    if (!host || !event.isTrusted || event.target !== host && event.key !== 'Escape') return;
+    event.stopImmediatePropagation();
+    if (event.type === 'keydown' && !event.isComposing) onKey(event);
   };
-  const onPointer = (event:PointerEvent) => {
-    if (!open || !event.isTrusted || event.button !== 0 || !host || event.target === host) return;
-    close(true);
-  };
-  const onLeave = () => { if (open) close(false); };
+  // The fields panel can lie above the palette.
+  const onPointer = (event:PointerEvent) => { if (host && event.isTrusted && event.target !== host) close(true); };
+  const onLeave = () => close(false);
   const onStorage = (changes:Record<string,chrome.storage.StorageChange>, area:string) => {
-    if (area === 'local' && changes.origins) {
-      const next = changes.origins.newValue;
-      if (!Array.isArray(next) || !next.includes(location.origin)) teardown();
-    }
+    if (area !== 'local' || !changes.origins) return;
+    const origins = changes.origins.newValue;
+    if (!Array.isArray(origins) || !origins.includes(location.origin)) teardown();
   };
-  const onMessage = (message:any) => {
-    if (message?.do === 'toggle-palette') toggle();
-    else if (message?.do === 'palette-disconnect') teardown();
+  const onMessage = (message:any, _sender:unknown, reply:(answer:object) => void) => {
+    if (message?.do === 'palette-disconnect') teardown();
+    if (message?.do !== 'toggle-palette') return;
+    if (host) close(true); else openPalette();
+    // The fields script hears this message too. The answer tells the worker that a palette did.
+    reply({palette:true});
   };
+  const keys = ['keydown', 'keypress', 'keyup'] as const, leaving = ['pagehide', 'beforeunload', 'hashchange', 'popstate'];
   function teardown() {
     close(false);
-    window.removeEventListener('keydown', onWindowKey, true);
+    for (const name of keys) window.removeEventListener(name, onKeys, true);
+    for (const name of leaving) window.removeEventListener(name, onLeave);
     document.removeEventListener('pointerdown', onPointer, true);
-    window.removeEventListener('pagehide', onLeave);
-    window.removeEventListener('beforeunload', onLeave);
-    window.removeEventListener('hashchange', onLeave);
-    window.removeEventListener('popstate', onLeave);
     clearInterval(watch);
     if (chrome.runtime?.id) {
       chrome.runtime.onMessage.removeListener(onMessage);
@@ -321,16 +254,15 @@
     }
     delete (window as any)[guardKey];
   }
+
+  // Chrome leaves this script running after an extension reload. A workspace changes its URL without an event.
   const watch = setInterval(() => {
     if (!chrome.runtime?.id) teardown();
-    else if (open && location.href !== openedHref) close(false);
+    else if (host && location.href !== openedHref) close(false);
   }, 500);
-  window.addEventListener('keydown', onWindowKey, true);
+  for (const name of keys) window.addEventListener(name, onKeys, true);
+  for (const name of leaving) window.addEventListener(name, onLeave);
   document.addEventListener('pointerdown', onPointer, true);
-  window.addEventListener('pagehide', onLeave);
-  window.addEventListener('beforeunload', onLeave);
-  window.addEventListener('hashchange', onLeave);
-  window.addEventListener('popstate', onLeave);
   chrome.runtime.onMessage.addListener(onMessage);
   chrome.storage.onChanged.addListener(onStorage);
 })();
