@@ -49,7 +49,7 @@ The other way round, an extension that does not know an operation answers `metho
 | `cli` | `field.open`, `field.refresh`, `field.diff`, `field.compare`, `scope.list`, `workspace.resolve`, `service.inspect`, `service.stop`, `job.export`, `job.discard`, `job.abandon` |
 
 `session.hello`, `job.inspect` and `events.resume` are available to every kind. Every kind but `browser` can also use `report.updates`, `push.status`, `edit.stage`,
-`edit.review`, `edit.commit`, `edit.cancel`, `job.list`, `job.reconcile`, `history.list`, `history.read` and `conflict.resolve`, and the capability `push.not-production`. Editors can receive `job.changed`. An operation that belongs to another kind is answered with
+`edit.review`, `edit.commit`, `edit.cancel`, `job.list`, `job.reconcile`, `history.list`, `history.read` and `conflict.resolve`, and the capability `push.not-production`. Editors can receive `job.changed`. Editors may also ask for `editor.context` and `context.changed` (both optional). An operation that belongs to another kind is answered with
 `unsupported`. In particular a browser cannot read local files: `field.diff` and `workspace.resolve` are refused.
 
 ### push.not-production
@@ -85,6 +85,7 @@ this instance as production. You marked it as not production on <date>." The use
 | `scope.list` | cli | Origin and scope name → `fields` that can be opened, `skipped` tables that are not supported, and `problems`: supported tables whose records could not all be listed. Reads names only; writes nothing. It can take several reads, so allow minutes for a large scope. |
 | `report.updates` | editor, cli | Origin → `user`, `updateSet` and `records` of the current update set, read again now. `hidden` counts the entries that the instance does not show to this user; `unnamed` counts entries that name no single record by sys_id, such as dictionary entries. `set_unknown` when no current update set can be seen. Reads only; a page that fails fails the whole report. Allow minutes for a large set. |
 | `workspace.resolve` | editor, cli | Path → origin, table, record, field and whether the file differs from its base. After a push whose text did not become the base, a file with the old text is `modified` too, because the instance may have the pushed one. No network. |
+| `editor.context` | editor | Origin → last known browser context and local settings. No network. See below. |
 | `editor.register` | editor | Surface, actions, optional folder open in this editor → `sessionId`, `workspaceRoot`. Lasts as long as the connection. |
 | `service.inspect` | cli | → version, browsers with their instances, editors. |
 | `service.stop` | cli | → `stopping`. The service answers, then exits. |
@@ -107,6 +108,7 @@ When a user has several browsers on one instance, reads use the one that registe
 | `provider.list` | browser | 20 s | Origin, table, scope ID, offset, limit (at most 1000) → `access` and one page of record IDs and names, ordered by ID |
 | `provider.updates` | browser | 20 s | Origin, update set ID, offset, limit (at most 1000) → `access`, the `count` of all entries in the set, and one page of entries, ordered by ID |
 | `editor.open` | editor | 5 s | File and record → `opened` |
+| `context.changed` | editor | No wait | Origin → `{}`. Read `editor.context` again for this origin. |
 | `editor.state` | editor | 3 s | Path → `open`, `unsaved` |
 
 ### Defined for the next release, not used yet
@@ -148,6 +150,22 @@ See fixtures/messages.json for complete request and reply examples. session.desc
   `identity_changed`, `timeout` or `too_large`. Any other outcome is treated as `instance_unavailable`. Never put response text, tokens or cookies into an error.
 
 ## Rules for editors
+
+### Last known context
+
+`editor.context` takes only `origin`. It never asks the browser or the instance for a fresh answer.
+`connected` means a browser is registered for that origin, not that its session still works.
+When connected, `ageSeconds` counts from the oldest contributing registration or successful identity reply.
+Keep counting in the editor. Show the age, or say the browser is not connected.
+
+- If the browsers agree, show `user` and, when known, `scope` and `updateSet` (including `state` and optional `isDefault`). Missing does not mean false.
+- When accounts or answers differ, `ambiguous` is true. No user, scope or set is chosen. Those fields and the age are absent when disconnected.
+- `production` is true if any registered browser says so. No browser means unknown, not clearance. `pushEnabled` and optional `notProductionSince` come from local settings. A mark does not change the reported production flag.
+- The first query for an origin also subscribes that connection if it negotiated `context.changed`. The service checks its cache and local settings once a second. Changes may be combined. The event has an ID but the service does not wait for the reply. Query again on reconnect. Old clients get no event. With an older service, keep file status and omit context.
+
+This is a display only. Push still checks the instance and settings itself.
+
+### Opening files
 
 - `actions` must contain `open` and `state`; unknown actions are ignored. `surface` must equal the kind from `hello`.
 - `workspace` is the absolute folder open in this window. With several windows of one editor, the service prefers the one whose folder contains the file.

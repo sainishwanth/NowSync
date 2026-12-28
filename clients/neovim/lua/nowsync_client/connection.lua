@@ -29,6 +29,7 @@ local calls = {
   ['edit.review'] = 60000,
   ['edit.stage'] = 40000,
   ['editor.register'] = 10000,
+  ['editor.context'] = 10000,
   ['field.diff'] = 40000,
   ['field.refresh'] = 40000,
   ['history.list'] = 10000,
@@ -136,8 +137,11 @@ local function register(link, done)
 end
 
 local function greet(link)
-  local wanted, needed = {}, vim.tbl_keys(M.handlers)
-  for _, name in ipairs(vim.list_extend(vim.tbl_keys(calls), needed)) do
+  local wanted, needed = {}, {}
+  for name, handler in pairs(M.handlers) do
+    if not handler.optional then table.insert(needed, name) end
+  end
+  for _, name in ipairs(vim.list_extend(vim.tbl_keys(calls), vim.tbl_keys(M.handlers))) do
     wanted[#wanted + 1] = { name = name, version = 1 }
   end
   -- Not a request: every review here shows when the user marked an instance as not

@@ -9,6 +9,7 @@ import (
 	"math"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/sainishwanth/NowSync/internal/domain"
 	p "github.com/sainishwanth/NowSync/internal/protocol"
@@ -24,10 +25,11 @@ type Provider struct {
 	connection string
 	mu         sync.Mutex
 	instance   p.Instance
+	observed   time.Time
 }
 
 func New(peer Caller, connection string, i p.Instance) *Provider {
-	return &Provider{peer: peer, connection: connection, instance: i}
+	return &Provider{peer: peer, connection: connection, instance: i, observed: time.Now()}
 }
 
 // Instance is what the browser last said about its session.
@@ -35,6 +37,13 @@ func (b *Provider) Instance() p.Instance {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.instance
+}
+
+// Observation returns one consistent snapshot without asking the browser.
+func (b *Provider) Observation() (p.Instance, time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.instance, b.observed
 }
 
 // Connection is the name that this session has in the service.
@@ -49,6 +58,7 @@ func (b *Provider) Choose(i p.Instance) bool {
 		return false
 	}
 	b.instance = i
+	b.observed = time.Now()
 	return true
 }
 
@@ -78,6 +88,7 @@ func (b *Provider) Describe(ctx context.Context) (domain.Identity, error) {
 	}
 	b.mu.Lock()
 	b.instance = now
+	b.observed = time.Now()
 	b.mu.Unlock()
 	return b.identity(now), nil
 }

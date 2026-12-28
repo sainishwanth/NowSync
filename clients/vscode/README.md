@@ -16,6 +16,8 @@ A name without a folder, such as the default `nowsync`, is looked up in the abso
 
 ## Commands
 
+NowSync looks up the active file even if you opened it from disk. Use **NowSync: Open in browser**, **NowSync: Copy link** or **NowSync: Copy sys_id**. The system default browser opens. It may use another profile.
+
 All commands work on the active file and need a connection, except Reconnect.
 
 | Command | What it does |
@@ -32,7 +34,9 @@ All commands work on the active file and need a connection, except Reconnect.
 
 Compared texts, saved versions and the list are read-only. They are kept in memory while their tab is open, and closing them never asks to save.
 
-The status bar shows the connection, the instance, when the file differs from what was opened, and a production warning.
+The status bar shows the active file's instance, scope and update set: `acmedev · Global · Greeting work · 2m ago`. It marks local differences and warns in colour for Default, a closed set or production. Hover for the user, set state, push setting and any not-production mark. Click to compare, push, open the record or copy its link or ID.
+
+The age is for the last browser report, not a live check. `?` means unknown. If browsers differ, check the accounts and sets. If the browser is not connected, connect it for this instance. An older service still shows file status. Push checks again.
 
 ## Push
 

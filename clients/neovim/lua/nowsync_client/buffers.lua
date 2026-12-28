@@ -1,6 +1,7 @@
 local api = vim.api
 local messages = require('nowsync_client.messages')
 local scratch = require('nowsync_client.scratch')
+local context = require('nowsync_client.context')
 local M = {}
 
 local function key(path)
@@ -31,11 +32,14 @@ function M.statusline()
   local record = records[buf]
   if not record then return '' end
   local state = vim.bo[buf].modified and 'unsaved' or record.state
-  return 'NowSync ' .. state .. (connection.status.state == 'connected' and '' or ' (offline)')
+  local text = 'NowSync ' .. state
+  if connection.status.state ~= 'connected' then return text .. ' (offline)' end
+  return record.origin and text .. ' · ' .. context.status(record.origin) or text
 end
 
 local function track(buf, record)
   records[buf] = record
+  context.track(record.origin)
   vim.cmd.redrawstatus()
   if record.state == 'modified' then
     messages.warn(record.name .. ' has local changes. Run :NowSyncLocal diff')
@@ -94,7 +98,7 @@ end
 function M.check(buf)
   local record = records[buf]
   if not record then return end
-  local pending = { state = 'saved locally', path = record.path }
+  local pending = { state = 'saved locally', path = record.path, origin = record.origin }
   records[buf] = pending
   connection.request('workspace.resolve', { path = record.path }, function(err, result)
     if records[buf] ~= pending then return end
@@ -244,6 +248,24 @@ function M.diff(_, result)
   scratch.compare({ { 'base', result.base }, { 'local', result['local'] }, { 'remote', result.remote } })
 end
 
+function M.record_action(action)
+  M.request('workspace.resolve', function(_, record)
+    local host = record.origin:match('^https://([a-z0-9][a-z0-9%-]*)%.service%-now%.com$')
+    local id, name = record.recordId, record.table
+    if not host or #host > 63 or not name:match('^[a-z][a-z0-9_]*$') or #name > 80
+        or #id ~= 32 or not id:match('^[a-f0-9]+$') then
+      return messages.warn('Invalid record address')
+    end
+    local url = record.origin .. '/' .. vim.uri_encode(name, 'rfc3986') .. '.do?sys_id=' .. vim.uri_encode(id, 'rfc3986')
+    if action == 'browser' then
+      if not vim.ui.open(url) then messages.warn('Could not open the browser') end
+    else
+      local text = action == 'link' and url or id
+      if vim.fn.setreg('+', text, 'v') ~= 0 then messages.warn('Could not copy to the clipboard') end
+    end
+  end)
+end
+
 function M.info()
   M.request('workspace.resolve', function(buf, record)
     if not formats[buf] then remember(buf) end
@@ -324,6 +346,7 @@ local function open(p, reply)
 end
 
 M.handlers = {
+  ['context.changed'] = context.changed,
   ['editor.state'] = {
     params = { path = 'string' },
     run = function(p, reply)

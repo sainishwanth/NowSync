@@ -32,7 +32,8 @@ var offers = map[p.Kind][]string{
 func available(kind p.Kind) []p.Capability {
 	list := []p.Capability{{Name: "session.hello", Version: 1}, {Name: "job.inspect", Version: 1}, {Name: "events.resume", Version: 1}}
 	if kind != "browser" && kind != "cli" {
-		list = append(list, p.Capability{Name: "job.changed", Version: 1})
+		list = append(list, p.Capability{Name: "job.changed", Version: 1},
+			p.Capability{Name: "editor.context", Version: 1}, p.Capability{Name: "context.changed", Version: 1})
 	}
 	if kind != "browser" {
 		for _, name := range []string{"job.reconcile", "edit.cancel", "job.list", "history.list", "history.read", "conflict.resolve", "edit.stage", "edit.review", "edit.commit", "push.status", p.NotProduction, "report.updates"} {
@@ -57,6 +58,7 @@ type member struct {
 	ctx      context.Context // ends with the connection or the service
 	work     sync.WaitGroup
 	slots    chan struct{}
+	watches  chan observation
 }
 
 // maxWork bounds the slow requests one client may have open.
@@ -232,6 +234,8 @@ func (m *member) dispatch(ctx context.Context, id p.ID, method string, req any) 
 		return quick(h.exportJob(q.Params.JobID))
 	case *p.JobDiscardRequest:
 		return quick(h.discardJob(q.Params.JobID))
+	case *p.EditorContextRequest:
+		return quick(m.editorContext(q.Params.Origin))
 	case *p.WorkspaceResolveRequest:
 		return quick(h.resolve(q.Params.Path))
 	case *p.ProviderRegisterRequest:

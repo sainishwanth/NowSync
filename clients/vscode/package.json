@@ -56,6 +56,26 @@
     },
     "commands": [
       {
+        "command": "nowsync.actions",
+        "title": "NowSync: Record actions…",
+        "enablement": "nowsync.connected"
+      },
+      {
+        "command": "nowsync.openBrowser",
+        "title": "NowSync: Open in browser",
+        "enablement": "nowsync.connected"
+      },
+      {
+        "command": "nowsync.copyLink",
+        "title": "NowSync: Copy link",
+        "enablement": "nowsync.connected"
+      },
+      {
+        "command": "nowsync.copySysId",
+        "title": "NowSync: Copy sys_id",
+        "enablement": "nowsync.connected"
+      },
+      {
         "command": "nowsync.refresh",
         "title": "NowSync: Refresh from instance",
         "enablement": "nowsync.connected"
@@ -152,6 +172,10 @@
     ],
     "menus": {
       "commandPalette": [
+        {
+          "command": "nowsync.actions",
+          "when": "false"
+        },
         {
           "command": "nowsync.reconcile",
           "when": "false"

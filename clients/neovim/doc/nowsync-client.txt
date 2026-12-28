@@ -35,6 +35,12 @@ COMMANDS                                                        *:NowSyncLocal*
 :NowSyncLocal pull [origin scope]
                         Read a scope or reopen the last report. See
                         |nowsync-client-pull|.
+:NowSyncLocal context   Show the last browser report, user, set state,
+                        production flag, not-production mark and push setting.
+:NowSyncLocal browser   Open the record in the system default browser.
+                        It may use another profile.
+:NowSyncLocal link      Copy the record link to the + clipboard.
+:NowSyncLocal sys_id    Copy the record ID to the + clipboard.
 :NowSyncLocal info      Look up origin, record name, ID, table, field,
                         revision and disk state without a browser read.
 :NowSyncLocal refresh   Read again via the connected browser. An updated
@@ -154,12 +160,20 @@ require('nowsync_client').statusline() returns an empty string for unrelated
 buffers. For projected files it reports unsaved edits or the last known
 disk state. Synced means equal to the stored base at the last check.
 Modified means different from that base. Saved locally means comparison
-is pending or unavailable. Offline indicates a disconnected client. >
+is pending or unavailable. Offline indicates a disconnected client.
+
+The instance, scope, set and age come from the last browser report. A ?
+means unknown. Look for Default, closed or production before pushing.
+If browsers differ, check accounts and sets. If no browser is connected,
+connect one for this instance. With an old service context is unavailable.
+The display never asks the instance. Push checks again. Example: >
     vim.opt.statusline:append(" %{v:lua.require'nowsync_client'.statusline()}")
 <
 Only these normal-mode targets are defined. Bind any of them yourself.
 
     <Plug>(NowSyncLocal-start)          <Plug>(NowSyncLocal-stop)
+    <Plug>(NowSyncLocal-context)        <Plug>(NowSyncLocal-browser)
+    <Plug>(NowSyncLocal-link)           <Plug>(NowSyncLocal-sys_id)
     <Plug>(NowSyncLocal-status)         <Plug>(NowSyncLocal-info)
     <Plug>(NowSyncLocal-refresh)        <Plug>(NowSyncLocal-diff)
     <Plug>(NowSyncLocal-push)           <Plug>(NowSyncLocal-conflict)

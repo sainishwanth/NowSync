@@ -50,6 +50,26 @@ export type ConflictResolveResult = {
   revision: Revision;
   state: LocalState;
 };
+export type ContextChangedMethod = "context.changed";
+export type ContextChangedParams = {
+  origin: Origin;
+};
+export type ContextChangedReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: ContextChangedResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type ContextChangedRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: ContextChangedMethod;
+  params: ContextChangedParams;
+};
+export type ContextChangedResult = {
+};
 export type Count = number;
 export type Date = string;
 export type Disabled = {
@@ -151,6 +171,36 @@ export type EditStageRequest = {
 };
 export type Editor = "neovim" | "vscode" | "emacs";
 export type EditorChoice = "neovim" | "vscode" | "emacs" | "ask" | "none";
+export type EditorContextMethod = "editor.context";
+export type EditorContextParams = {
+  origin: Origin;
+};
+export type EditorContextReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: EditorContextResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type EditorContextRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: EditorContextMethod;
+  params: EditorContextParams;
+};
+export type EditorContextResult = {
+  ageSeconds?: Count;
+  ambiguous: Boolean;
+  connected: Boolean;
+  notProductionSince?: Date;
+  origin: Origin;
+  production: Boolean;
+  pushEnabled: Boolean;
+  scope?: Scope;
+  updateSet?: UpdateSet;
+  user?: User;
+};
 export type EditorInfo = {
   actions: Key[];
   sessionId: Key;
@@ -1118,4 +1168,4 @@ export type WorkspaceResolveResult = {
   state: LocalState;
   table: Table;
 };
-export type Message = Failure | SessionHelloRequest | SessionHelloReply | SessionDescribeRequest | SessionDescribeReply | EditorRegisterRequest | EditorRegisterReply | FieldOpenRequest | FieldOpenReply | EditStageRequest | EditStageReply | EditReviewRequest | EditReviewReply | EditCommitRequest | EditCommitReply | JobInspectRequest | JobInspectReply | JobReconcileRequest | JobReconcileReply | EventsResumeRequest | EventsResumeReply | ProviderRegisterRequest | ProviderRegisterReply | ProviderIdentityRequest | ProviderIdentityReply | ProviderReadRequest | ProviderReadReply | ProviderUpdateRequest | ProviderUpdateReply | ProviderCaptureRequest | ProviderCaptureReply | ProviderScopeRequest | ProviderScopeReply | ProviderListRequest | ProviderListReply | ScopeListRequest | ScopeListReply | ProviderUpdatesRequest | ProviderUpdatesReply | ReportUpdatesRequest | ReportUpdatesReply | EditorOpenRequest | EditorOpenReply | EditorStateRequest | EditorStateReply | FieldRefreshRequest | FieldRefreshReply | FieldDiffRequest | FieldDiffReply | FieldCompareRequest | FieldCompareReply | WorkspaceResolveRequest | WorkspaceResolveReply | ServiceInspectRequest | ServiceInspectReply | ServiceStopRequest | ServiceStopReply | JobExportRequest | JobExportReply | JobDiscardRequest | JobDiscardReply | JobAbandonRequest | JobAbandonReply | EditCancelRequest | EditCancelReply | JobListRequest | JobListReply | JobChangedRequest | JobChangedReply | PushStatusRequest | PushStatusReply | ConflictResolveRequest | ConflictResolveReply | HistoryListRequest | HistoryListReply | HistoryReadRequest | HistoryReadReply;
+export type Message = Failure | SessionHelloRequest | SessionHelloReply | SessionDescribeRequest | SessionDescribeReply | EditorRegisterRequest | EditorRegisterReply | FieldOpenRequest | FieldOpenReply | EditStageRequest | EditStageReply | EditReviewRequest | EditReviewReply | EditCommitRequest | EditCommitReply | JobInspectRequest | JobInspectReply | JobReconcileRequest | JobReconcileReply | EventsResumeRequest | EventsResumeReply | ProviderRegisterRequest | ProviderRegisterReply | ProviderIdentityRequest | ProviderIdentityReply | ProviderReadRequest | ProviderReadReply | ProviderUpdateRequest | ProviderUpdateReply | ProviderCaptureRequest | ProviderCaptureReply | ProviderScopeRequest | ProviderScopeReply | ProviderListRequest | ProviderListReply | ScopeListRequest | ScopeListReply | ProviderUpdatesRequest | ProviderUpdatesReply | ReportUpdatesRequest | ReportUpdatesReply | EditorOpenRequest | EditorOpenReply | EditorStateRequest | EditorStateReply | FieldRefreshRequest | FieldRefreshReply | FieldDiffRequest | FieldDiffReply | FieldCompareRequest | FieldCompareReply | WorkspaceResolveRequest | WorkspaceResolveReply | ServiceInspectRequest | ServiceInspectReply | ServiceStopRequest | ServiceStopReply | JobExportRequest | JobExportReply | JobDiscardRequest | JobDiscardReply | JobAbandonRequest | JobAbandonReply | EditCancelRequest | EditCancelReply | JobListRequest | JobListReply | JobChangedRequest | JobChangedReply | EditorContextRequest | EditorContextReply | ContextChangedRequest | ContextChangedReply | PushStatusRequest | PushStatusReply | ConflictResolveRequest | ConflictResolveReply | HistoryListRequest | HistoryListReply | HistoryReadRequest | HistoryReadReply;

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- VS Code and Neovim show the last reported scope and update set, their age and warnings for Default, closed sets and production. Older services still work without these details. Push checks are unchanged.
+- Open a record or copy its link or sys_id in VS Code and Neovim. VS Code also recognises files opened from disk. The system default browser opens. It may use another profile.
 - Fix scripts (`sys_script_fix.script`) can be pushed after a review, like the other writable fields. A push saves the text and does not run the script. Update the program and the browser extension together. The live check on a developer instance is still open.
 - An older browser extension that cannot push a field yet now gives "not sent, update the extension" instead of an unknown result.
 - `nowsync open` names Emacs too when no default editor is set.

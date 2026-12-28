@@ -23,7 +23,7 @@ test('Save As leaves the copy untracked and resolves Push only against the copy'
   w.save(other);
   assert.equal(w.bar.text, 'NowSync: connected');
   await w.run('nowsync.push');
-  assert.deepEqual(w.service.calls('workspace.resolve'), [{ path: other }]);
+  assert.deepEqual(w.service.calls('workspace.resolve'), [{ path: greeting }, { path: other }, { path: other }]);
   assert.equal(w.service.calls('edit.stage').length, 0);
   assert.match(w.said('error')[0], /does not belong/);
   await w.open(greeting);
@@ -238,4 +238,21 @@ test('a read-only revision with the same path cannot hide a dirty file from the 
   document.isDirty = true;
   const reply = await w.service.ask('editor.state', { path: greeting });
   assert.deepEqual(reply.result, { open: true, unsaved: true });
+});
+const resolvedFile = (path, more = {}) => {
+  const { openId, localChanges, production, ...record } = openRequest(path);
+  return { ...record, state: 'modified', ...more };
+};
+
+test('record links and status follow a file opened from disk', async t => {
+  const w = await launch(t, { answers: { 'workspace.resolve': ({ path }) => resolvedFile(path) } });
+  await w.open(other);
+  await until(() => w.bar.text.includes('differs'));
+  const url = `${origin}/sys_script_include.do?sys_id=${openRequest().recordId}`;
+  await w.run('nowsync.copyLink');
+  assert.equal(w.clipboard, url);
+  await w.run('nowsync.copySysId');
+  assert.equal(w.clipboard, openRequest().recordId);
+  await w.run('nowsync.openBrowser');
+  assert.equal(w.external, url);
 });

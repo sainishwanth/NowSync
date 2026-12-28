@@ -109,6 +109,9 @@ test('real binary with a fake browser', function(t)
     field = 'script', preferredEditor = 'neovim',
   })
   t.eq('delivered', file.route)
+  t.wait('cached context', function()
+    return require('nowsync_client').statusline():find('acmedev.*global.*Greeting work.*ago')
+  end)
   assert(t.read(file.path) == content and vim.fn.getline(1) == '字')
   revision, content = '8', 'next\r\ntwo'
   vim.cmd('NowSyncLocal refresh')
