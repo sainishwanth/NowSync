@@ -371,6 +371,117 @@ try {
  await tab.keyboard.press('Escape');
  await until(async()=>(await formFrame.locator('[data-nowsync-panel]').count())===0 && (await formFrame.locator('[data-nowsync-badge]').count())===0);
 
+ // The panel on a large record: 350 fields, six of them scripts of 100 KB.
+ const script100=i=>('// script '+i+' example\r\nreturn "<b>λ</b>";\r\n').repeat(3000).slice(0,102400)+'needle';
+ const small=remote.tables.incident[0], large={...small};
+ for(let i=0;i<6;i++) large['u_script_'+i]=script100(i);
+ for(let i=0;Object.keys(large).length<350;i++) large['u_field_'+i]='Value '+i+(i%3?'':' example');
+ remote.tables.incident=[large];
+ const big=await ctx.newPage();
+ await big.setViewportSize({width:1000,height:760});
+ const bigCdp=await ctx.newCDPSession(big);
+ // Only the debugger can look into the closed shadow root.
+ async function panelNode() {
+   const {root}=await bigCdp.send('DOM.getDocument',{depth:-1,pierce:true});
+   const find=node=>node.attributes?.includes('data-nowsync-panel') ? node.shadowRoots[0]
+     : (node.children ?? []).map(find).find(Boolean);
+   return find(root);
+ }
+ async function inPanel(fn,...args) {
+   const node=await panelNode();
+   if(!node) return;
+   const {object}=await bigCdp.send('DOM.resolveNode',{backendNodeId:node.backendNodeId});
+   const {result,exceptionDetails}=await bigCdp.send('Runtime.callFunctionOn',{objectId:object.objectId,returnByValue:true,
+     functionDeclaration:fn.toString(),arguments:args.map(value=>({value}))});
+   assert.ok(!exceptionDetails,exceptionDetails?.exception?.description);
+   return result.value;
+ }
+ const visibleRows=()=>inPanel(function(){return [...this.querySelectorAll('li')].filter(li=>li.checkVisibility()).length});
+ async function pressPanel(name) {
+   const [x,y]=await inPanel(function(name){
+     const button=[...this.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')===name && b.checkVisibility());
+     button.scrollIntoView({block:'center'});
+     const box=button.getBoundingClientRect();
+     return [box.x+box.width/2,box.y+box.height/2];
+   },name);
+   await big.mouse.click(x,y);
+ }
+ await big.goto(origin+'/incident.do?sys_id='+sys_id);
+ await big.locator('#empty-area').dblclick();
+ // 350 fields of the record and the dot-walked one of the form.
+ await until(async()=>await visibleRows()===351);
+ // Time from a key to the picture that shows its result.
+ await inPanel(function(){this.querySelector('input').focus()});
+ await big.evaluate(()=>{
+   window.times=[];
+   addEventListener('keydown',()=>{
+     const start=performance.now(), channel=new MessageChannel();
+     channel.port1.onmessage=()=>times.push(Math.round(performance.now()-start));
+     requestAnimationFrame(()=>channel.port2.postMessage(0));
+   });
+ });
+ let typed=0;
+ for(const letter of ['e','x','a','m','p','l','e','Backspace','Backspace']) {
+   await big.keyboard.press(letter);
+   typed++;
+   await until(()=>big.evaluate(n=>times.length===n,typed));
+ }
+ const times=(await big.evaluate(()=>times)).sort((a,b)=>a-b);
+ console.log('Filter key to picture, 350 fields, ms:',times.join(' '));
+ assert.ok(times[times.length>>1]<50,'filter keys are quick');
+ const typeFilter=async text=>{await inPanel(function(){this.querySelector('input').select()});await big.keyboard.insertText(text)};
+ await typeFilter('needle');
+ assert.equal(await visibleRows(),6,'the filter reads the hidden end of long values');
+ const textLength=()=>inPanel(function(){return this.querySelector('ul').textContent.length});
+ assert.ok(await textLength()<60000,'long values are shortened');
+ await pressPanel('Copy value of u_script_3');
+ await until(()=>inPanel(function(){return /u_script_3 copied/.test(this.textContent)}));
+ await big.evaluate(()=>{const area=document.createElement('textarea');area.id='pasted';document.body.append(area);area.focus();
+   area.onpaste=e=>{window.pasted=e.clipboardData.getData('text/plain')}});
+ await big.keyboard.press('Control+v');
+ assert.ok(await big.evaluate(()=>window.pasted)===large.u_script_3,'copy gives the full value');
+ await pressPanel('Show all of u_script_3');
+ assert.ok(await textLength()>100000);
+ await pressPanel('Show less of u_script_3');
+ assert.ok(await textLength()<60000);
+ // Resize with the mouse and with the keyboard.
+ const edge=()=>inPanel(function(){const e=this.querySelector('[role=separator]');return [e.getBoundingClientRect().x,Number(e.getAttribute('aria-valuenow'))]});
+ assert.deepEqual(await edge(),[620,380]);
+ await big.mouse.move(624,400);await big.mouse.down();await big.mouse.move(524,300,{steps:4});await big.mouse.up();
+ assert.deepEqual(await edge(),[520,480]);
+ await big.keyboard.press('ArrowLeft');
+ assert.deepEqual(await edge(),[500,500],'dragging leaves the focus on the edge');
+ await big.keyboard.press('End');
+ assert.deepEqual(await edge(),[100,900]);
+ await big.setViewportSize({width:800,height:760});
+ await until(async()=>(await edge())[1]===720);
+ await big.keyboard.press('Home');
+ assert.deepEqual(await edge(),[520,280]);
+ const {nodes:bigNodes}=await bigCdp.send('Accessibility.getFullAXTree');
+ assert.equal(bigNodes.find(n=>n.name?.value==='Resize fields panel')?.role?.value,'separator');
+ // A label that the form adds later gets its mark with Refresh, once. The keyboard focus stays on the button.
+ await typeFilter('');
+ await big.evaluate(()=>document.body.insertAdjacentHTML('beforeend','<div id="label.incident.u_field_1"><label><span class="read_only label_description" aria-label="Read Only"></span><a target="_blank"><span class="label-text">Late label</span><span class="sr-only">Opens in new tab</span></a></label></div>'));
+ await inPanel(function(){[...this.querySelectorAll('button')].find(b=>b.textContent==='Refresh').focus()});
+ for(let i=0;i<2;i++) {
+   await big.keyboard.press('Enter');
+   await until(()=>inPanel(function(){return /Late label/.test(this.textContent) && /read at/.test(this.textContent)}));
+ }
+ assert.equal(await big.locator('[data-nowsync-badge]').count(),5);
+ assert.equal(await inPanel(function(){return /Opens in new tab/.test(this.textContent)}),false);
+ assert.equal(await inPanel(function(){return this.activeElement?.textContent}),'Refresh');
+ // A new record: names only, and no request.
+ calls.length=0;
+ await big.goto(origin+'/incident.do?sys_id=-1');
+ await big.locator('#empty-area').dblclick();
+ await until(async()=>await visibleRows()===4);
+ assert.deepEqual(await inPanel(function(){return [...new Set([...this.querySelectorAll('button')].filter(b=>b.checkVisibility()).map(b=>b.textContent))]}),
+   ['Refresh','Close','Copy column']);
+ assert.equal(calls.filter(call=>call[1].includes('/incident')).length,0);
+ await big.close();
+ remote.tables.incident=[small];
+ console.log('PASS fields panel: quick filter, long values, resizing, late labels and new records');
+
  // Feature B: open popup and switch update set across scopes (Acme App -> Global).
  await cdp.send('Extensions.triggerAction',{id,targetId});
  sessionId=await attach(await until(findPopup));

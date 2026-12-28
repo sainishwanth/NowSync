@@ -58,8 +58,16 @@ test('a reply over the limit is cut off while it arrives',async()=>{
   let sent=0,cancelled=false;
   const endless=new ReadableStream({pull(c){sent++;c.enqueue(new Uint8Array(100))},cancel(){cancelled=true}});
   show('/',{reply:()=>new Response(endless)});
-  assert.deepEqual(await get(origin,'/api/now/table/x',1000,1000),{kind:'large'});
+  assert.deepEqual(await get(origin,'/api/now/table/x',1000,1000),{kind:'large',status:200});
   assert.ok(cancelled);assert.ok(sent<20,String(sent));
+});
+test('an oversized reply keeps its HTTP status for send and put',async()=>{
+  const patch=(0,eval)('('+page.send+')'), putFn=(0,eval)('('+page.put+')');
+  const big=status=>()=>new Response(new Uint8Array(1001),{status});
+  for (const [fn,status] of [[patch,504],[patch,200],[putFn,502],[putFn,403]]) {
+    show('/',{g_ck:'t',reply:big(status)});
+    assert.deepEqual(await fn(origin,'/api/now/x','{}',1000,Date.now()+1000),{kind:'large',status});
+  }
 });
 test('exactly the limit is allowed and characters may span two chunks',async()=>{
   const bytes=new TextEncoder().encode('aλ');

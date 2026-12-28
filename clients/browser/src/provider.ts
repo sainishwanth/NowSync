@@ -1,14 +1,14 @@
 // Reads through a signed-in tab. README.md lists every request.
 import type {FieldValue,Instance,ProviderCaptureParams,ProviderCaptureResult,ProviderListParams,ProviderListResult,ProviderReadParams,ProviderReadResult,ProviderScopeParams,ProviderScopeResult,ProviderUpdateParams,ProviderUpdateResult,ProviderUpdatesParams,ProviderUpdatesResult,Scope,UpdateEntry,UpdateSet,User} from '../../../contracts/v1/types.js';
 import {Refusal,isLabel,isRecordId,within} from './contract.js';
-import {mark,unmark} from './marker.js';
+import {isDefinite,mark,unmark} from './marker.js';
 import {get,put,send,type Reply} from './page.js';
 
 const maxReply = 8 << 20; // the largest message to the service
 // The service waits 5 s for an identity and 20 s for a read. Answer before that.
 const identityTime = 4500, readTime = 18000, tabTime = 1000;
 
-// The time was over before the write could start, so it certainly was not sent.
+// The time was over or the instance was disconnected before the write could start. So it certainly was not sent.
 class Unsent extends Refusal {
   constructor() { super('provider_unavailable'); }
 }
@@ -53,11 +53,17 @@ async function request(tabId:number, documentId:string, origin:string, path:stri
   switch (reply?.kind) {
     case 'reply':
       if (typeof reply.status !== 'number' || typeof reply.type !== 'string' || typeof reply.body !== 'string') break;
-      if (reply.body.length > maxReply || new TextEncoder().encode(reply.body).length > maxReply) throw new Refusal('too_large');
+      if (reply.body.length > maxReply || new TextEncoder().encode(reply.body).length > maxReply) {
+        // The status only matters for a write: it tells whether the write can still arrive.
+        if (body === undefined || isDefinite(reply)) throw new Refusal('too_large');
+        break;
+      }
       return reply;
     // The API itself never redirects. Sign-in and single sign-on do.
     case 'redirect': throw new Refusal('not_signed_in');
-    case 'large': throw new Refusal('too_large');
+    case 'large':
+      if (body === undefined || typeof reply.status === 'number' && isDefinite(reply)) throw new Refusal('too_large');
+      break;
     case 'timeout': throw new Refusal('timeout');
     case 'unsent': throw new Unsent();
     case 'network': break;
@@ -312,8 +318,9 @@ const stamp =/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/;
 const counted = (v:unknown) => typeof v === 'string' && /^[0-9]{1,10}$/.test(v) ? v : undefined;
 
 // update sends one PATCH and never repeats it. A failure before that request is a refusal.
-// A failure afterwards is unknown, because the instance may already have saved. Then the marker stays.
-export async function update(p:ProviderUpdateParams): Promise<ProviderUpdateResult> {
+// A failure afterwards is unknown to the service, because the instance may already have saved.
+// The marker answers another question: can this request still arrive later? After an answer it cannot.
+export async function update(p:ProviderUpdateParams, connected = ()=>true): Promise<ProviderUpdateResult> {
   const begun = {sent:false};
   return inTab(p.origin, readTime, async fetch => {
     const user = await signedIn(fetch);
@@ -329,13 +336,19 @@ export async function update(p:ProviderUpdateParams): Promise<ProviderUpdateResu
     try { body = JSON.stringify({[p.field]:p.text}); }
     catch { throw new Refusal('update_rejected'); }
     await mark(p.origin, {phase:'push'});
+    // Disconnect can come at any time. Nothing may wait between this check and the request.
+    if (!connected()) {
+      await unmark(p.origin);
+      throw new Unsent();
+    }
     begun.sent = true;
     let reply;
     try { reply = await fetch(`/api/now/table/${p.table}/${p.recordId}`, body); }
     catch (e) {
-      if (e instanceof Unsent) await unmark(p.origin);
+      if (isDefinite(e)) await unmark(p.origin);
       throw e;
     }
+    if (isDefinite(reply)) await unmark(p.origin);
     let answer:any;
     try { answer = JSON.parse(reply.body); } catch { throw new Refusal('instance_unavailable'); }
     const row = answer?.result;
@@ -343,7 +356,6 @@ export async function update(p:ProviderUpdateParams): Promise<ProviderUpdateResu
     const updatedOn = typeof row?.sys_updated_on === 'string' ? row.sys_updated_on : '';
     const updatedBy = typeof row?.sys_updated_by === 'string' ? row.sys_updated_by : '';
     if (reply.status !== 200 || row?.sys_id !== p.recordId || !revision || !stamp.test(updatedOn) || !isLabel(updatedBy)) throw new Refusal('instance_unavailable');
-    await unmark(p.origin);
     return {origin:p.origin, table:p.table, recordId:p.recordId, revision, updatedOn, updatedBy};
   }, begun);
 }

@@ -209,6 +209,10 @@ async function connection() {
   };
 }
 
+// What the worker has just read about the session. It needs no access to the picker.
+function knownPair({updateSet:set,scope}:Partial<Instance> = {}):Known|undefined {
+  return set && scope && {pair:{setId:set.id,setName:set.name,scopeId:scope.id,scopeName:scope.name},isDefault:set.isDefault};
+}
 let switcherTurn = 0;
 async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult, instance?:Instance) {
   if (typeof document.createElement !== 'function') return;
@@ -227,6 +231,7 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
   const notKnown = (until?:number, last?:PickerCurrent) => ['The result of the last push or switch is not known yet.',
     last && `Last read: ${last.setName}, ${last.scopeName}.`,
     until && `New pushes and switches wait until ${new Date(until).toLocaleTimeString()}.`, 'Refresh to check.'].filter(Boolean).join(' ');
+  const nowIn = (p:PickerCurrent) => `Now in ${p.setName}, ${p.scopeName}.`;
   function setBusy(value:boolean) {
     busy = value;
     reloadListBtn.disabled = value;
@@ -244,14 +249,18 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
     reloadListBtn.onclick = () => void connection();
   }
 
-  function unknownResult(until?:number) {
+  function unknownResult(until?:number, known?:Known) {
     // Discard any list reads started before the switch. Refresh starts a new turn.
     ++switcherTurn;
     reloadListBtn.disabled = false;
     current = undefined;
     list.clear();
+    if (known) {
+      list.header(known.pair);
+      list.showFlag(known.isDefault);
+    }
     clearActions();
-    statusEl.textContent = until ? notKnown(until)+' Sign in first if needed.' : 'The scope or set may have changed. Sign in and refresh to check.';
+    statusEl.textContent = until ? notKnown(until,known?.pair)+' Sign in first if needed.' : 'The scope or set may have changed. Sign in and refresh to check.';
     reloadListBtn.onclick = () => void connection();
   }
 
@@ -272,7 +281,7 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
         const changed = prev && !matches(pair(prev),current);
         const destination = `${current.setName}, ${current.scopeName}.`;
         if (res.ok) {
-          statusEl.textContent = `Now in ${destination}`;
+          statusEl.textContent = nowIn(current);
         } else if (res.problem === 'scope_denied') {
           scopes?.delete(target.scopeId);
           statusEl.textContent = `${scopeDenied} Current: ${destination}`;
@@ -284,7 +293,7 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
           statusEl.textContent = `Could not switch. Current: ${destination}`;
         }
         if (res.historyFailed) statusEl.textContent += ' Could not save switch history.';
-        if (prev && changed && res.problem !== 'pending') await offerReturn(pair(prev),pair(current),res.ok);
+        if (prev && changed && res.problem !== 'pending') await offerReturn(res.historyFailed ? undefined : pair(prev),pair(current),res.ok);
       } else if (res.reason === 'changed') {
         statusEl.textContent = 'The scope or set changed since the switch. Nothing was written.';
       } else if (res.reason === 'missing') {
@@ -329,11 +338,12 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
     }
   }
 
-  async function offerReturn(previous:Pair, expected:Pair, ok:boolean) {
+  // Without previous there is no saved way back, only the reload.
+  async function offerReturn(previous:Pair|undefined, expected:Pair, ok:boolean) {
     const page = await inspect(tabId,origin);
     if (!live() || !current || !matches(expected,current)) return;
     statusEl.textContent += ' Open forms can keep the old scope until they are reloaded.';
-    if (canEnter(previous.scope)) {
+    if (previous && canEnter(previous.scope)) {
       const target = {id:previous.sys_id,name:previous.name,scopeId:previous.scope,scopeName:previous.scopeName};
       const label = ok ? 'Undo' : 'Go back', place = `${target.name}, ${target.scopeName}`;
       buttons.push(action(label,()=>doSwitch(target,expected),`${label}: back to ${place}`));
@@ -369,33 +379,57 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
     actionsEl.hidden = false;
   }
 
-  // landed is the pair of a late switch that the worker has just found in place.
-  async function refreshSets({known,landed}:{known?:Known; landed?:PickerCurrent} = {}) {
+  // landed is the pair that the worker has just found after a write without an answer. It does not say who chose it.
+  async function refreshSets(rec?:SwitchResult, known?:Known) {
+    const landed = rec?.current;
     clearActions();
-    statusEl.textContent = !landed ? '' : `The interrupted switch has arrived. Now in ${landed.setName}, ${landed.scopeName}.`
-      + (recovery?.historyFailed ? ' Could not save switch history.' : '');
+    statusEl.textContent = !landed ? '' : nowIn(landed) + (rec?.historyFailed ? ' Could not save switch history.' : '');
     const selected = await list.load(landed,{known});
     if (!live() || busy || !selected) return;
     current = selected;
+    // The worker could not tell, but this popup has just read the pair. Ask the worker once more, or Undo could be missing.
+    if (rec?.problem === 'unread' || rec?.problem === 'overtaken') {
+      const reply = await send({do:'recover-sets',origin}).catch(()=>undefined);
+      if (!live() || busy || current !== selected) return;
+      // A write has finished meanwhile, so the pair on screen can be old. Only the pair in this reply is fresh.
+      if (reply?.recovery?.problem === 'overtaken') {
+        unknownResult(undefined,knownPair(reply.instance));
+        statusEl.textContent = 'The scope or set may have changed. Refresh to check.';
+        return;
+      }
+      if (reply?.recovery && reply.recovery.problem !== 'unread') return show(reply.recovery,knownPair(reply.instance));
+    }
     const undo = await lastSwitch(origin).catch(()=>undefined);
     if (!live() || busy || current !== selected || !undo || !matches(undo.current,selected)) return;
-    if (!landed) statusEl.textContent = undo.ok ? 'Last switch verified.' : 'The last switch changed your selection.';
+    statusEl.textContent = nowIn(selected);
     await offerReturn(undo.previous,undo.current,undo.ok);
   }
-  if (recovery?.problem === 'unknown') return unknownResult(recovery.until);
-  reloadListBtn.disabled = false;
-  if (recovery?.problem === 'pending') {
-    clearActions();
-    wait();
-    statusEl.textContent = notKnown(recovery.until,recovery.current);
-    current = await list.load(recovery.current);
-    return;
+  async function show(rec?:SwitchResult, known?:Known) {
+    if (!live()) return;
+    if (rec?.problem === 'unknown') return unknownResult(rec.until,known);
+    reloadListBtn.disabled = false;
+    const held = rec?.problem === 'pending' ? notKnown(rec.until,rec.current)
+      : rec?.problem === 'switch_in_progress' ? 'A switch is still running, so this can change. Refresh to check.'
+      : rec?.problem === 'push_in_progress' ? 'A push is still running. Refresh to check.' : '';
+    if (held) {
+      clearActions();
+      wait();
+      statusEl.textContent = held;
+      current = await list.load(rec?.current,{known});
+      return;
+    }
+    await refreshSets(rec,known);
   }
-  reloadListBtn.onclick = () => refreshSets();
-  // Without access to the picker, what the worker has just read about the session is shown instead.
-  const set = instance?.updateSet, scope = instance?.scope;
-  const known = set && scope && {pair:{setId:set.id,setName:set.name,scopeId:scope.id,scopeName:scope.name},isDefault:set.isDefault};
-  await refreshSets({known,landed:recovery?.current});
+  let reloadTurn = 0;
+  reloadListBtn.onclick = async () => {
+    if (!live() || busy) return;
+    const turn = ++reloadTurn;
+    const reply = await send({do:'recover-sets',origin}).catch(()=>undefined);
+    if (!live() || busy || turn !== reloadTurn) return;
+    if (!reply || reply.problem === 'not_connected') return void connection();
+    await show(reply.recovery,knownPair(reply.instance));
+  };
+  await show(recovery,knownPair(instance));
 }
 const moved = 'The page changed. Refresh NowSync.';
 

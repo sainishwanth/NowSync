@@ -1,13 +1,14 @@
 // Reads and switches ServiceNow update sets and application scopes via concoursepicker.
 // No DOM here. README.md lists every request.
 import {Refusal,isLabel,isRecordId,outcomeOf} from './contract.js';
-import {mark,pendingWrite,readMarker,unmark} from './marker.js';
+import {forgetUnverified,isDefinite,lastWrite,mark,pendingWrite,saveUnverified,unmark,type lastUnverified} from './marker.js';
 import {inTab,result,table as path,type Fetch,type Row} from './provider.js';
 
 export type PickerCurrent = {
   scopeId:string; scopeName:string; scope?:string;
   setId:string; setName:string;
 };
+export type PairIds = Pick<PickerCurrent,'setId'|'scopeId'>;
 export type UpdateSetItem = {
   id:string; name:string; scopeId:string; scopeName:string; scope?:string;
   isDefault?:boolean; parentId?:string; parentName?:string; updatedOn?:string;
@@ -27,7 +28,9 @@ export type SavedSet = {sys_id:string; name:string; scope:string};
 export type SavedSets = {pinned:SavedSet[]; recent:SavedSet[]};
 
 export class PickerError extends Error {
-  constructor(readonly outcome:'access_denied'|'scope_denied'|'current_unreadable'|'not_connected',readonly source:'table'|'picker'='picker') { super(outcome); }
+  // hidden holds the IDs of a current set whose name cannot be shown.
+  constructor(readonly outcome:'access_denied'|'scope_denied'|'current_unreadable'|'not_connected',readonly source:'table'|'picker'='picker',
+    readonly hidden?:PairIds) { super(outcome); }
 }
 
 const setFields = 'sys_id,name,application,application.name,application.scope,is_default,state,parent,parent.name,sys_updated_on';
@@ -52,7 +55,9 @@ export async function currentPicker(fetch:Fetch): Promise<PickerCurrent> {
   const suffix = ` [${app.name}]`;
   const setName = set.name.endsWith(suffix) ? set.name.slice(0,-suffix.length) : set.name;
   // The shape is right, but a name cannot be shown. The list of sets is still usable.
-  if (![setName,app.name,app.scopeName].every(isLabel)) throw new PickerError('current_unreadable');
+  if (![setName,app.name,app.scopeName].every(isLabel)) {
+    throw new PickerError('current_unreadable','picker',{setId:set.sysId,scopeId:app.sysId});
+  }
   return {scopeId:app.sysId, scopeName:app.name, scope:app.scopeName, setId:set.sysId, setName};
 }
 
@@ -100,7 +105,7 @@ function readable(rows:Row[]) {
 }
 
 // Absence from a result is not evidence of closure: an ACL can hide a row. So a missing set is only reported.
-export async function savedRows(fetch:Fetch, saved:SavedSets, listed:UpdateSetItem[], current?:PickerCurrent) {
+export async function savedRows(fetch:Fetch, saved:SavedSets, listed:UpdateSetItem[], current?:PairIds) {
   const ids = new Set([...saved.pinned,...saved.recent].map(s=>s.sys_id).filter(isRecordId));
   if (current) ids.add(current.setId);
   for (const item of listed) ids.delete(item.id);
@@ -145,21 +150,29 @@ export async function listUpdateSets(fetch:Fetch, currentScopeId?:string, search
 }
 
 // After an interruption this only reads. A marker is a warning, never an instruction to finish the switch.
-// A switch that has arrived is reported even after the wait is over, so that it can be undone.
-export async function recoverSwitch(origin:string):Promise<SwitchResult|undefined> {
-  const marker = await readMarker(origin);
-  const pending = await pendingWrite(origin); // removes a marker that no longer counts
-  if (!marker || !pending && marker.phase === 'push') return;
-  const until = pending?.until;
-  try {
-    const current = await inTab(origin,5000,currentPicker);
-    if (marker.phase !== 'push' && current.setId === marker.target && current.scopeId === marker.scopeId) {
-      await unmark(origin);
-      return {ok:true,current,previous:marker.previous};
-    }
-    // Another set proves nothing: the write can still arrive.
-    return pending && {ok:false,problem:'pending',current,until};
-  } catch { return pending && {ok:false,problem:'unknown',until}; }
+// Once the wait is over, a pair in the target scope that differs from the one before is reported, so that the user can go back.
+// Nobody can know whether the late switch or the user chose it. ok only says that it is the exact target.
+// find is lastWrite, and then the caller holds the lock, or lastUnverified. The caller removes the unverified record.
+// 'unread' means that there is something to check, but this read could not tell.
+export async function recoverSwitch(origin:string, find:typeof lastWrite|typeof lastUnverified):Promise<SwitchResult|undefined> {
+  const before = await find(origin);
+  if (!before) return;
+  let current:PickerCurrent;
+  try { current = await inTab(origin,5000,currentPicker); }
+  catch { return before.until ? {ok:false,problem:'unknown',until:before.until} : {ok:false,problem:'unread'}; }
+  // The read takes time. By now the record can be too old, removed or replaced.
+  const last = await find(origin);
+  if (last?.marker.time !== before.marker.time) return {ok:false,problem:'unread'};
+  const {marker,until} = last;
+  const sw = 'target' in marker ? marker : undefined;
+  const inScope = Boolean(sw && current.scopeId === sw.scopeId);
+  const ok = inScope && current.setId === sw?.target;
+  // Another set proves nothing yet: the write can still arrive.
+  if (until && !ok) return {ok,problem:'pending',current,until};
+  if (find === lastWrite) await unmark(origin);
+  if (!inScope || !sw?.previous) return;
+  const {previous} = sw;
+  if (current.scopeId !== previous.scopeId || current.setId !== previous.setId) return {ok,current,previous};
 }
 
 async function putPicker(fetch:Fetch, phase:'application'|'updateset', body:{app_id:string}|{name:string;sysId:string}) {
@@ -167,7 +180,7 @@ async function putPicker(fetch:Fetch, phase:'application'|'updateset', body:{app
   if (reply.status === 401) throw new Refusal('not_signed_in');
   if (reply.status === 403) throw new PickerError(phase === 'application' ? 'scope_denied' : 'access_denied');
   // A proxy can give up while the instance still works on the request.
-  if (reply.status >= 500) throw new Refusal('instance_unavailable');
+  if (!isDefinite(reply)) throw new Refusal('instance_unavailable');
   if (reply.status !== 200 || !/^application\/json(?:;|$)/i.test(reply.type)) throw new Refusal('invalid_reply');
   let parsed:any;
   try { parsed = JSON.parse(reply.body); } catch { throw new Refusal('invalid_reply'); }
@@ -206,6 +219,7 @@ export async function switchUpdateSet(origin:string, target:SwitchTarget, allowS
       if (!isLabel(row.name)) throw new Refusal('invalid_reply');
       // Every PUT goes through here: first the marker, then the request, once.
       const write = async (phase:'application'|'updateset', body:{app_id:string}|{name:string;sysId:string}) => {
+        await forgetUnverified(origin);
         await mark(origin,{phase,target:target.id,scopeId:target.scopeId,previous:previous!});
         // Disconnect can come at any time. Nothing may wait between this check and the request.
         if (!connected()) {
@@ -215,7 +229,7 @@ export async function switchUpdateSet(origin:string, target:SwitchTarget, allowS
         begun.sent = true;
         try { await putPicker(fetch,phase,body); }
         catch (e) {
-          late = ['timeout','tab_unavailable','instance_unavailable'].includes(outcomeOf(e));
+          late = !isDefinite(e);
           throw e;
         } finally { if (!late) await unmark(origin); }
       };
@@ -246,12 +260,16 @@ export async function switchUpdateSet(origin:string, target:SwitchTarget, allowS
     if (!begun.sent) return {ok:false, problem:writeProblem, previous};
   }
 
-  const waitUntil = async () => (await pendingWrite(origin).catch(()=>undefined))?.until;
+  const waitUntil = () => pendingWrite(origin).catch(()=>undefined);
   // Always verify what is actually current on the instance (never trust PUT status alone; also recovers from lost reply).
   let current:PickerCurrent|undefined;
   try {
     current = await inTab(origin, 5000, fetch => currentPicker(fetch));
   } catch (e) {
+    if (begun.sent && !late && previous && connected()) {
+      await saveUnverified(origin,{target:target.id,scopeId:target.scopeId,previous});
+      if (!connected()) await forgetUnverified(origin);
+    }
     return {ok:false, problem:begun.sent ? 'unknown' : outcomeOf(e), until:await waitUntil(), previous};
   }
 
