@@ -149,3 +149,15 @@ func TestReportUpdatesRefusals(t *testing.T) {
 	c.refused("report.updates", strings.Replace(reportAcme, "acmedev", "acmedevtest", 1), "provider_unavailable")
 	b.refused("report.updates", reportAcme, "unsupported")
 }
+
+// An older extension answers method_not_found to a request that it does not know.
+func TestOlderExtensionLosesOnlyOneOperation(t *testing.T) {
+	h := hubFor(t)
+	b, c, r := push(t, h, greeting("before"), "after")
+	b.on("provider.updates", refuse("method_not_found"))
+	connect(t, h, "cli", "report.updates").refused("report.updates", reportAcme, "provider_outdated")
+	if j := commit(c, r); j.State != "verified" {
+		t.Fatal(j.State, j.Problems)
+	}
+	b.openField("sys_script_include", "script")
+}

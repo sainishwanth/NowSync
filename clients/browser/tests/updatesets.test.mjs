@@ -1,0 +1,203 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Instance,ids,origin} from './instance.mjs';
+import {Chrome} from './chrome.mjs';
+import {Service} from './service.mjs';
+import {currentPicker,listUpdateSets,switchUpdateSet,pruneSaved,recordRecent,togglePin} from '../dist/updatesets.js';
+import {inPage} from '../dist/provider.js';
+import {start} from '../dist/background.js';
+
+const set2='6'.repeat(32), setGlobalDef='7'.repeat(32), setGlobalWork='8'.repeat(32), setComplete='9'.repeat(32);
+function setup() {
+  const instance=new Instance();
+  instance.tables.sys_update_set=[
+    {sys_id:ids.set,name:'Greeting work',state:'in progress',is_default:'false',application:ids.scope,'application.name':'Acme App','application.scope':'x_acme_app',sys_updated_on:'2026-01-02 03:04:05'},
+    {sys_id:set2,name:'Default',state:'in progress',is_default:'true',application:ids.scope,'application.name':'Acme App','application.scope':'x_acme_app',sys_updated_on:'2026-01-01 01:00:00'},
+    {sys_id:setGlobalDef,name:'Default',state:'in progress',is_default:'true',application:'global','application.name':'Global','application.scope':'global',sys_updated_on:'2026-01-01 00:00:00'},
+    {sys_id:setGlobalWork,name:'Global <b>work</b>',state:'in progress',is_default:'false',application:'global','application.name':'Global','application.scope':'global',parent:setGlobalDef,'parent.name':'Default',sys_updated_on:'2026-01-03 04:05:06'},
+    {sys_id:setComplete,name:'Old done',state:'complete',is_default:'false',application:ids.scope,'application.name':'Acme App','application.scope':'x_acme_app',sys_updated_on:'2025-12-01 00:00:00'},
+  ];
+  globalThis.chrome=new Chrome(instance);
+  const tab=chrome.tab('/sys_script_include.do?sys_id='+ids.record,{active:true});
+  return {instance,tab};
+}
+
+test('currentPicker reads current scope and update set strictly',async()=>{
+  const {tab}=setup();
+  const cur=await inPage(tab.id,origin,fetch=>currentPicker(fetch));
+  assert.deepEqual(cur,{
+    scopeId:ids.scope,scopeName:'Acme App',scope:'x_acme_app',
+    setId:ids.set,setName:'Greeting work [Acme App]'
+  });
+});
+
+test('currentPicker rejects unexpected shapes, 403 and 401',async()=>{
+  for (const [outcome,before] of [
+    ['access_denied',()=>({status:403,type:'application/json',body:'{"error":{"message":"denied"}}'})],
+    ['not_signed_in',()=>({status:401,type:'application/json',body:'{"error":{"message":"unauth"}}'})],
+    ['invalid_reply',()=>({status:200,type:'application/json',body:JSON.stringify({result:{currentUpdateSet:{sysId:'bad',name:'x'},currentApplication:{sysId:'global',name:'Global'}}})})],
+    ['invalid_reply',()=>({status:200,type:'application/json',body:JSON.stringify({result:{unexpected:true}})})],
+  ]) {
+    const {instance,tab}=setup();
+    instance.before=before;
+    await assert.rejects(inPage(tab.id,origin,fetch=>currentPicker(fetch)),e=>e.outcome===outcome);
+  }
+});
+
+test('listUpdateSets returns in-progress sets grouped with current scope first, with metadata and limit 200',async()=>{
+  const {instance,tab}=setup();
+  const {sets,more}=await inPage(tab.id,origin,fetch=>listUpdateSets(fetch,ids.scope));
+  assert.equal(more,false);
+  // Only in-progress sets, current scope (ids.scope) first
+  assert.equal(sets.length,4);
+  assert.equal(sets[0].scopeId,ids.scope);
+  assert.equal(sets[1].scopeId,ids.scope);
+  assert.equal(sets[2].scopeId,'global');
+  const gWork=sets.find(s=>s.id===setGlobalWork);
+  assert.equal(gWork.name,'Global <b>work</b>');
+  assert.equal(gWork.parentName,'Default');
+  assert.equal(gWork.updatedOn,'2026-01-03 04:05:06');
+  assert.equal(gWork.isDefault,false);
+  assert.equal(sets.find(s=>s.id===set2).isDefault,true);
+  // 201 sets -> limit 200 and more=true
+  instance.tables.sys_update_set=Array.from({length:201},(_,i)=>({
+    sys_id:(i+1).toString(16).padStart(32,'a'),name:'Set '+String(i).padStart(3,'0'),state:'in progress',
+    is_default:'false',application:ids.scope,'application.name':'Acme App','application.scope':'x_acme_app',sys_updated_on:'2026-01-01 00:00:00'
+  }));
+  const big=await inPage(tab.id,origin,fetch=>listUpdateSets(fetch,ids.scope));
+  assert.equal(big.sets.length,200);
+  assert.equal(big.more,true);
+});
+
+test('listUpdateSets searches on the instance and rejects unsafe query characters',async()=>{
+  const {instance,tab}=setup();
+  const found=await inPage(tab.id,origin,fetch=>listUpdateSets(fetch,ids.scope,'Global'));
+  assert.ok(found.sets.some(s=>s.id===setGlobalWork));
+  await assert.rejects(inPage(tab.id,origin,fetch=>listUpdateSets(fetch,ids.scope,'a^state=complete')),e=>e.outcome==='invalid_params');
+  instance.denied.add('sys_update_set');
+  await assert.rejects(inPage(tab.id,origin,fetch=>listUpdateSets(fetch,ids.scope)),e=>e.outcome==='access_denied');
+});
+
+test('switchUpdateSet re-reads target before switching and refuses completed or moved sets without PUT',async()=>{
+  const {instance}=setup();
+  const res1=await switchUpdateSet(origin,{id:setComplete,name:'Old done',scopeId:ids.scope,scopeName:'Acme App'});
+  assert.equal(res1.ok,false);
+  assert.equal(res1.reason,'not_in_progress');
+  assert.ok(!instance.calls.some(c=>c.startsWith('PUT ')));
+  // Wrong scope
+  const res2=await switchUpdateSet(origin,{id:setGlobalWork,name:'Global <b>work</b>',scopeId:ids.scope,scopeName:'Acme App'});
+  assert.equal(res2.ok,false);
+  assert.equal(res2.reason,'scope_mismatch');
+  assert.ok(!instance.calls.some(c=>c.startsWith('PUT ')));
+});
+
+test('switchUpdateSet switches across scopes in order (application then updateset) and verifies current',async()=>{
+  const {instance}=setup();
+  const res=await switchUpdateSet(origin,{id:setGlobalWork,name:'Global <b>work</b>',scopeId:'global',scopeName:'Global'});
+  assert.equal(res.ok,true);
+  assert.equal(res.current.scopeId,'global');
+  assert.equal(res.current.setId,setGlobalWork);
+  assert.equal(res.previous.scopeId,ids.scope);
+  assert.equal(res.previous.setId,ids.set);
+  const puts=instance.calls.filter(c=>c.startsWith('PUT '));
+  assert.equal(puts.length,2);
+  assert.ok(puts[0].includes('/api/now/ui/concoursepicker/application'));
+  assert.equal(JSON.parse(puts[0].split(' ').slice(2).join(' ')).app_id,'global');
+  assert.ok(puts[1].includes('/api/now/ui/concoursepicker/updateset'));
+  assert.deepEqual(JSON.parse(puts[1].split(' ').slice(2).join(' ')),{name:'Global <b>work</b> [Global]',sysId:setGlobalWork});
+  // Last call must be GET current to verify
+  assert.ok(instance.calls.at(-1).includes('/api/now/ui/concoursepicker/current'));
+});
+
+test('switchUpdateSet reports scopeChanged when application switched but update set did not',async()=>{
+  const {instance}=setup();
+  instance.before=(path,method)=>{
+    if (method==='PUT' && path.includes('/concoursepicker/updateset'))
+      return {status:500,type:'application/json',body:'{"error":{"message":"fail"}}'};
+  };
+  const res=await switchUpdateSet(origin,{id:setGlobalWork,name:'Global <b>work</b>',scopeId:'global',scopeName:'Global'});
+  assert.equal(res.ok,false);
+  assert.equal(res.scopeChanged,true);
+  assert.equal(res.current.scopeId,'global');
+  assert.equal(res.current.setId,setGlobalDef);
+  assert.equal(res.previous.scopeId,ids.scope);
+  assert.equal(res.previous.setId,ids.set);
+});
+
+test('switchUpdateSet never repeats a PUT when reply is lost, even with another tab, and reads current',async()=>{
+  const {instance,tab}=setup();
+  chrome.tab('/other.do');
+  let putCount=0;
+  instance.before=(path,method)=>{
+    if (method==='PUT' && path.includes('/concoursepicker/updateset')) {
+      putCount++;
+      tab.document='moved';
+      return {timeout:true};
+    }
+  };
+  const res=await switchUpdateSet(origin,{id:set2,name:'Default',scopeId:ids.scope,scopeName:'Acme App'});
+  assert.equal(putCount,1,'PUT sent only once');
+  assert.equal(res.ok,false);
+  assert.equal(res.current?.setId,ids.set,'read current afterwards');
+});
+
+test('switchUpdateSet never trusts PUT 200 alone if current does not match',async()=>{
+  const {instance}=setup();
+  instance.before=(path,method)=>{
+    if (method==='PUT' && path.includes('/concoursepicker/updateset'))
+      return {status:200,type:'application/json',body:'{"result":{"success":true}}'};
+  };
+  const res=await switchUpdateSet(origin,{id:set2,name:'Default',scopeId:ids.scope,scopeName:'Acme App'});
+  assert.equal(res.ok,false);
+  assert.equal(res.current.setId,ids.set);
+});
+
+test('switchUpdateSet reports 403 and 401 clearly',async()=>{
+  const {instance}=setup();
+  instance.denied.add('concoursepicker');
+  const r403=await switchUpdateSet(origin,{id:set2,name:'Default',scopeId:ids.scope,scopeName:'Acme App'});
+  assert.equal(r403.ok,false);
+  assert.equal(r403.problem,'access_denied');
+  instance.denied.clear();
+  instance.signedIn=false;
+  const r401=await switchUpdateSet(origin,{id:set2,name:'Default',scopeId:ids.scope,scopeName:'Acme App'});
+  assert.equal(r401.ok,false);
+  assert.equal(r401.problem,'not_signed_in');
+});
+
+test('pinned and recent store only sys_id, name and scope, cap recent at 5 and drop non-in-progress sets',()=>{
+  let saved={pinned:[],recent:[]};
+  for (let i=1;i<=7;i++) {
+    saved=recordRecent(saved,{sys_id:String(i).repeat(32),name:'Set '+i,scope:'Global',extra:'ignored'});
+  }
+  assert.equal(saved.recent.length,5);
+  assert.deepEqual(Object.keys(saved.recent[0]).sort(),['name','scope','sys_id']);
+  assert.equal(saved.recent[0].name,'Set 7');
+  saved=togglePin(saved,{sys_id:'7'.repeat(32),name:'Set 7',scope:'Global',extra:'ignored'});
+  assert.equal(saved.pinned.length,1);
+  assert.deepEqual(Object.keys(saved.pinned[0]).sort(),['name','scope','sys_id']);
+  const pruned=pruneSaved(saved,new Set(['7'.repeat(32),'6'.repeat(32)]));
+  assert.equal(pruned.pinned.length,1);
+  assert.equal(pruned.recent.length,2);
+  const unpinned=togglePin(pruned,{sys_id:'7'.repeat(32),name:'Set 7',scope:'Global'});
+  assert.equal(unpinned.pinned.length,0);
+});
+
+test('background refuses concurrent switch and re-registers instance after switch without touching badge',async()=>{
+  const {instance}=setup();
+  chrome.granted.add(origin+'/*');
+  const service=new Service(chrome);
+  start();
+  const ask=m=>new Promise(resolve=>chrome.runtime.onMessage.emit(m,{id:chrome.runtime.id},resolve));
+  await ask({do:'connect',origin});
+  const regsBefore=service.sent('provider.register').length;
+  const first=ask({do:'switch-set',origin,target:{id:setGlobalWork,name:'Global <b>work</b>',scopeId:'global',scopeName:'Global'}});
+  const second=await ask({do:'switch-set',origin,target:{id:set2,name:'Default',scopeId:ids.scope,scopeName:'Acme App'}});
+  assert.equal(second.problem,'switch_in_progress');
+  const res=await first;
+  assert.equal(res.ok,true);
+  const regsAfter=service.sent('provider.register');
+  assert.ok(regsAfter.length>regsBefore,'instance re-registered');
+  assert.equal(regsAfter.at(-1).updateSet.id,setGlobalWork);
+  assert.equal(chrome.badge,'','no new badge');
+});

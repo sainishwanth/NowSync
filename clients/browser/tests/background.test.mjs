@@ -218,6 +218,52 @@ test('different versions name the side to update and are not retried quickly',as
   mock.timers.tick(30000);await settled();
   assert.equal(browser.ports.length,ports);
 });
+// No operation is optional yet, so these tests ask for an existing one as if it were.
+const needed=['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','field.open'];
+const offers={needed,optional:['provider.updates']};
+const lacks=name=>p=>({major:1,minor:1,enabled:p.wanted.filter(w=>w.name!==name),disabled:[{name,reason:'unavailable'}]});
+// A session that ended never answers.
+const answered=(method,params)=>Promise.race([service.ask(method,params),settled().then(()=>assert.fail('no answer to '+method))]);
+const entries=async()=>(await answered('provider.updates',{origin,updateSetId:ids.set,offset:0,limit:1000})).error?.data.outcome;
+const push={...target,field:'script',text:'after',revision:'7',userId:ids.user,scopeId:ids.scope,updateSetId:ids.set,operationId:'op1'};
+
+test('a service without an optional operation still registers, opens and pushes; only that operation is off',async()=>{
+  const tab=browser.tab(form);service.answers['session.hello']=lacks('provider.updates');start(offers);await connected();
+  assert.deepEqual(service.sent('session.hello')[0].wanted.map(w=>w.name),[...needed,'provider.updates']);
+  assert.equal((await state(tab)).host,'ready');
+  assert.equal(service.sent('provider.register').length,1);
+  assert.deepEqual(await open(tab),{result:opened});
+  assert.equal((await answered('provider.update',push)).error,undefined);
+  assert.equal(remote.record.script,'after');
+  const calls=remote.calls.length;
+  assert.equal(await entries(),'method_not_found');
+  assert.equal(remote.calls.length,calls);
+});
+test('an optional operation in another version is off too',async()=>{
+  const tab=browser.tab(form);start(offers);
+  service.answers['session.hello']=p=>({major:1,minor:1,enabled:p.wanted.map(w=>w.name==='provider.updates'?{...w,version:2}:w),disabled:[]});
+  await connected();
+  assert.equal((await state(tab)).host,'ready');
+  assert.equal(await entries(),'method_not_found');
+});
+test('a missing needed operation still asks for a newer service',async()=>{
+  const tab=browser.tab(form);service.answers['session.hello']=lacks('provider.list');start(offers);await connected();
+  assert.equal((await state(tab)).host,'service_old');
+  assert.equal(service.sent('provider.register').length,0);
+});
+test('every connection has the optional operations of its own service',async()=>{
+  remote.tables.sys_update_xml=[];
+  browser.tab(form);start(offers);
+  const all=service.answers['session.hello'], old=lacks('provider.updates');
+  service.answers['session.hello']=old;await connected();
+  assert.equal(await entries(),'method_not_found');
+  for (const [hello,outcome] of [[all,undefined],[old,'method_not_found']]) {
+    service.answers['session.hello']=hello;
+    service.kill();await settled();mock.timers.tick(1000);await settled();
+    assert.equal(await entries(),outcome);
+  }
+  assert.equal(service.sent('session.hello').length,3);
+});
 test('an instance that the service refuses is reported',async()=>{
   const at='https://dev.acme.example', tab=browser.tab(at+form);start();
   service.answers['provider.register']=refuse('invalid_params');

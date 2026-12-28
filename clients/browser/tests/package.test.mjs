@@ -29,6 +29,15 @@ test('the popup page has every element that its script uses, and native buttons 
  for(const [,id] of script.matchAll(/\bel\('([\w-]+)'\)/g)) assert.ok(html.includes(`id="${id}"`),id);
  assert.match(html,/<div id="done" role="status">/);
 });
+test('the search and the values have names, native controls and the plain limits of what they show',()=>{
+ const html=readFileSync('dist/popup.html','utf8');
+ for(const id of ['find','text','filter','rows','matches']) assert.ok(html.includes(`id="${id}"`),id);
+ assert.match(html,/<label[^>]* for="text"/);assert.match(html,/<label[^>]* for="filter"/);
+ assert.match(html,/<button id="search">[^<]+<\/button>/);
+ assert.match(html,/<button id="show-values">Show field names and values<\/button>/);
+ for(const id of ['found','read','count']) assert.match(html,new RegExp(`<div id="${id}" role="status">`));
+ assert.match(html,/Saved values only\. Unsaved form edits are not included\. Fields that your account may not read can be missing\./);
+});
 test('no page content is ever treated as code or markup',()=>{
  for(const file of readdirSync('dist').filter(name=>name.endsWith('.js')))
   assert.doesNotMatch(readFileSync('dist/'+file,'utf8'),/innerHTML|outerHTML|insertAdjacentHTML|eval\(|new Function/,file);

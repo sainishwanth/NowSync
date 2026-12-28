@@ -30,6 +30,12 @@
         "default": "Alt+Shift+O"
       },
       "description": "Open the saved script in the default editor"
+    },
+    "show-fields": {
+      "suggested_key": {
+        "default": "Alt+Shift+F"
+      },
+      "description": "Show fields on the form"
     }
   },
   "icons": {

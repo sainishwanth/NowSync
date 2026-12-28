@@ -10,7 +10,7 @@ There is no contact address for privacy questions yet.
 
 ## What NowSync reads
 
-It reads through a browser tab that is already open. It does not open a tab to call the API. The only tab it opens on its own is the table list described below. Opening the toolbar reads the active tab. After you connect an origin, a later read can use any open tab on that origin, not only the tab you clicked. That list of open tabs is not your browser history.
+It reads through a browser tab that is already open. It does not open a tab to call the API. The only tabs it opens are the table list and the form of a script you found, both described below, and only when you choose them. Opening the toolbar reads the active tab. After you connect an origin, a later read can use any open tab on that origin, not only the tab you clicked. That list of open tabs is not your browser history.
 
 For reads, the service can try another connected browser for the same account and origin if the newest session is unavailable or signed out. It does not switch browsers on a timeout or instance error, or retry a push through another browser.
 
@@ -32,6 +32,16 @@ From the instance, same-origin JSON only:
 Opening the toolbar looks for a saved Script Include. It sends that request only when the active tab's address is `https://` plus a label plus `.service-now.com`. The request does not need Connect, and it does not need the local service. The preview is one GET of `sys_script_include` for `sys_id`, `name`, `script`, scope, revision, `sys_updated_on`, `sys_updated_by`, and `active`. The text is shown in the popup. It is not written to extension storage.
 
 On a saved record of any table, Copy sys_id, Copy link, and Copy encoded query read the table and sys_id from the page and put text on the clipboard. They send no API request. Open table list asks the browser to open `{origin}/{table}_list.do`. That is an ordinary page load.
+
+Find a script sends your text to the instance only when you press Enter or choose Find. It checks who is signed in before and after the search. It sends one request per supported table, up to four at a time. Each of the 16 requests asks for `sys_id`, `name`, class and scope for up to 51 matches. No script text is requested. Choosing a result opens its form in a new tab, an ordinary page load.
+
+Show field names and values sends a request only when you click it. It is one GET of the open record, of any table, and it returns every field that your account may read, with stored and display values. That can include business and personal data. For both, the signed-in user is read before and after. Neither needs Connect or the local service.
+
+The results and values stay in the popup. They are not sent to the background worker or the local program, and not written to storage or a log. They are gone when you refresh or close the popup. Values are also cleared within about a second when the page shows another record or loads again. A value you copy is on the clipboard.
+
+On a connected instance, **Fields on the form** registers a content script for connected origins only and removes it on Disconnect. When you double-click a classic form, press Alt+Shift+F, or click **Show fields**, it makes one GET of the open record with `sysparm_display_value=all` and `sysparm_exclude_reference_link=false` (so same-origin reference links can name the target table). The worker passes the reply through memory to that frame and keeps nothing. Values never go to the local program, storage, logs, or error text.
+
+On a connected instance, the **Update set switcher** reads `/api/now/ui/concoursepicker/current` and in-progress rows of `sys_update_set`. When you click to switch, it re-reads the target set, sends at most one `PUT /api/now/ui/concoursepicker/application` (when changing scope) and one `PUT /api/now/ui/concoursepicker/updateset`, and then reads `concoursepicker/current` to verify.
 
 Example origin used in this document: `https://acmedev.service-now.com`.
 
@@ -62,7 +72,7 @@ The queue holds:
 
 Settings (`config.json`) hold the editor command, the workspace path, and whether push is enabled for an origin such as `https://acmedev.service-now.com`. They do not hold field text. The file can also contain a `defaultSet` flag; it no longer permits a push to a default set. `nowsync push enable` writes only the enabled flag.
 
-The extension stores, in Chrome's local extension storage, the list of origins you clicked Connect for and the editor you chose in the popup. In session storage, for the current browser session, it stores the origin you are about to grant, and for each connected origin the tab id, the record sys_id, and the last open result (file path, revisions, and status). It does not store field text there. Session storage ends when the browser session ends.
+The extension stores, in Chrome's local extension storage, the list of origins you clicked Connect for, the editor you chose in the popup (`editor`), whether double-click to show form fields is on (`doubleClickFields`), and per connected origin your pinned update sets and last 5 switched update sets (`updateSets`, storing only `sys_id`, `name`, and `scope`). In session storage, for the current browser session, it stores the origin you are about to grant, and for each connected origin the tab id, the record sys_id, and the last open result (file path, revisions, and status). It does not store field text there. Session storage ends when the browser session ends.
 
 Native-messaging registration stores the path of the `nowsync` program and the extension id (`com.nowsync.host`). It does not store field text. `nowsync doctor --trace FILE` writes a new local file of counts only: versions, and how many jobs and problems of each kind. It does not write paths, origins, names, tokens, or script text, and it does not upload the file. It will not replace a file that already exists.
 
@@ -94,7 +104,7 @@ While the queue is opening, a crash can leave a temporary copy in a folder whose
 4. Delete `queue.db`, `queue.db-wal`, `queue.db-shm`, `queue.db-journal`, `queue.db.lock`, every `queue.db.backup-*` file, and any folder beside the queue whose name starts with `.inspect-`.
 5. Delete `config.json`.
 6. In the popup, choose Disconnect for each instance. That drops the origin from extension storage and removes that site permission. Remove the extension to clear the rest.
-7. If you used Copy sys_id, Copy link, or Copy query, the clipboard still has that text until you copy something else. Your editor can also keep its own undo or backup of a file. NowSync does not remove those.
+7. If you used a copy button in the popup, the clipboard still has that text until you copy something else. Your editor can also keep its own undo or backup of a file. NowSync does not remove those.
 
 `nowsync job export <id> <FILE>` saves the proposed text to a new file in any state that still holds it. Export does not remove it. `nowsync job cancel <id>` discards an unsent edit only if the workspace file still has exactly that text. Otherwise it keeps the job held; expiring history does not count as a safe copy.
 
@@ -110,7 +120,8 @@ The only network requests in the program are made by a page you have open, to th
 
 Those requests are:
 
-- GET `/api/now/table/...` for the reads listed above, with `sysparm_display_value=false` and `sysparm_exclude_reference_link=true`.
+- GET `/api/now/table/...` for the reads listed above, with `sysparm_exclude_reference_link=true` (or `false` for Fields on the form), and `sysparm_display_value=false`, or `all` for Show field names and values and Fields on the form.
+- GET `/api/now/ui/concoursepicker/current`, and on an update set switch at most one PUT `/api/now/ui/concoursepicker/application` and one PUT `/api/now/ui/concoursepicker/updateset`.
 - GET `/api/now/stats/sys_metadata` and GET `/api/now/stats/sys_update_xml` for a pull or a report.
 - One PATCH `/api/now/table/{table}/{sys_id}` when you push, after you review it. The body is that one field and nothing else. It is not sent again, including if the page closes after the request. If that answer is lost, or the service stops during the send, the outcome is unknown until checked. For 120 seconds after the send, an unchanged record does not prove that the update failed. The field is still not sent again. Push stays off until you run `nowsync push enable` for a host of the form `https://name.service-now.com`. An instance treated as production is not pushed.
 

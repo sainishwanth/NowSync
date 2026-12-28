@@ -39,6 +39,8 @@ type Waiting = {resolve:(value:any) => void; reject:(e:Refusal) => void};
 export class Session {
   // The browser's reason for the end, empty when this side closed.
   readonly closed:Promise<string>;
+  // Optional operations that the service of this connection did not enable.
+  off:ReadonlySet<string> = new Set();
   private end!:(reason:string) => void;
   private ended = false;
   private serial = 0;
@@ -91,6 +93,7 @@ export class Session {
     const {id} = message;
     try {
       check(message);
+      if (this.off.has(message.method)) throw new Refusal('method_not_found');
       const reply = {jsonrpc:'2.0', id, result:await this.answer(message.method, message.params)};
       if (new TextEncoder().encode(JSON.stringify(reply)).length > maxMessage) throw new Refusal('too_large');
       this.send(reply);

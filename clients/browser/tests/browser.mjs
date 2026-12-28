@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import {cpSync,mkdtempSync,readFileSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {Instance,ids,origin,token} from './instance.mjs';
+import {supported} from '../dist/contract.js';
 
 // /tmp is a link on macOS, and the service prints real paths.
-const root=realpathSync(mkdtempSync('/tmp/ns-'));
+const root=realpathSync(mkdtempSync(resolve(process.env.TMPDIR || '/tmp','ns-')));
 const bin=resolve(root,'nowsync'), profile=resolve(root,'profile'), extension=resolve(root,'extension');
 const extensionId='fkkjlbnipecgbggiglbjmjhidjjemmgp';
 const env={...process.env,NOWSYNC_ROOT:root,GOPROXY:'off'};
@@ -46,6 +47,7 @@ try {
  const {targetId} = (await cdp.send('Target.getTargets',{filter:[{type:'tab'}]})).targetInfos.find(t=>t.type==='tab');
  assert.equal(id,extensionId);
  const sys_id=ids.record, remote=new Instance();
+ for (const {table} of supported) remote.tables[table] ??= [];
  let integration=false;
  const form='/sys_script_include.do?sys_id='+sys_id;
  const queried='/sys_script_include.do?sysparm_query=name=Greeting', missing='/sys_script_include.do?sysparm_query=name=Missing';
@@ -59,17 +61,27 @@ try {
      const credential=req.headers()['x-usertoken'];
      calls.push([req.method(),u.pathname,credential===token]);
      if(integration) {
-       const {status,body,type}=remote.reply(u.pathname+u.search,credential??'');
+       const {status,body,type}=remote.reply(u.pathname+u.search,credential??'',req.method(),req.postData()??undefined);
        return route.fulfill({status,body,contentType:type});
      }
      if(reply) return route.fulfill(reply);
      return route.fulfill({status,json:{result:{sys_id,name:'Welcome',active:'true',script:source,sys_scope:'global',sys_mod_count:'7',sys_updated_by:'demo',sys_updated_on:'2026-01-01 12:00:00'}}});
    }
-   const inner={'/classic':form,'/classic-query':queried}[u.pathname];
+   const inner={'/classic':form,'/classic-query':queried,'/classic-form':'/incident.do?sys_id='+sys_id}[u.pathname];
+   if (u.pathname === '/incident.do') {
+     const formHtml = `<!doctype html><html><body><script>window.g_ck="${token}";window.g_form={getTableName:()=>"incident",getUniqueValue:()=>"${sys_id}",isNewRecord:()=>false};</script>`
+       + `<input type="hidden" id="sys_uniqueValue" value="${sys_id}">`
+       + `<div id="element.incident.short_description" class="form-group"><div id="label.incident.short_description"><label for="incident.short_description">Short description</label></div><input id="incident.short_description" value="Printer jam"></div>`
+       + `<div id="element.incident.caller_id" class="form-group"><div id="label.incident.caller_id"><label for="incident.caller_id">Caller</label></div><input id="incident.caller_id" value="${ids.user}"><input id="sys_display.incident.caller_id" value="Dev Example"></div>`
+       + `<div id="element.incident.active" class="form-group"><div id="label.incident.active"><label for="incident.active">Active</label></div><label id="label.ni.incident.active">Active checkbox</label><input id="incident.active" value="true"></div>`
+       + `<div id="element.incident.caller_id.email" class="form-group"><div id="label.incident.caller_id.email"><label for="incident.caller_id.email">Caller email</label></div><input id="sys_readonly.incident.caller_id.email" value="dev@example.com"></div>`
+       + `<div id="empty-area" style="height:80px">Empty form area</div></body></html>`;
+     return route.fulfill({contentType:'text/html',body:formHtml});
+   }
    // A query link shows the form without its ID in the URL. When nothing matches, it shows a new form.
    const loaded=u.searchParams.has('sysparm_query')?`<script>window.g_form={getTableName:()=>"sys_script_include",
      getUniqueValue:()=>"${sys_id}",isNewRecord:()=>${u.search.includes('Missing')}}</script>`:'';
-   return route.fulfill({contentType:'text/html',body:inner?`<div><template shadowrootmode="open"><iframe id="gsft_main" src="${inner}"></iframe></template></div>`:`<script>window.g_ck="${token}"</script>${loaded}<textarea>Unsaved</textarea>`});
+   return route.fulfill({contentType:'text/html',body:inner?`<div><template shadowrootmode="open"><iframe id="gsft_main" src="${inner}" style="width:1000px;height:700px;border:0"></iframe></template></div>`:`<script>window.g_ck="${token}"</script>${loaded}<textarea>Unsaved</textarea>`});
  });
  await tab.goto(origin+'/classic');
  await cdp.send('Extensions.triggerAction',{id,targetId});
@@ -180,7 +192,7 @@ try {
  };
  async function press(button) {
    await evaluate('document.activeElement.blur()');
-   for(let i=0;i<15 && await evaluate('document.activeElement.id')!==button;i++) await key('Tab',9);
+   for(let i=0;i<30 && await evaluate('document.activeElement.id')!==button;i++) await key('Tab',9);
    assert.equal(await evaluate('document.activeElement.id'),button,'reached with the Tab key');
    await key('Enter',13,{text:'\r'});
  }
@@ -203,6 +215,66 @@ try {
  await list.waitForURL(origin+'/sys_script_include_list.do');
  assert.equal(calls.length,1,'no command calls the API');
  await list.close();
+ // Search and values, with the keyboard, still without the service.
+ integration=true;
+ remote.tables.sys_script=[{sys_id:ids.other,name:'Greeting <b>rule</b>',sys_class_name:'sys_script',sys_scope:'global','sys_scope.scope':'global'}];
+ Object.assign(remote.record,{sys_class_name:'sys_script_include',description:'',note:'a\u202eb <i>'});
+ await show('/classic');
+ await until(()=>evaluate('!document.querySelector("#commands").hidden'));
+ assert.equal(await evaluate('document.activeElement.id'),'text','ready to type');
+ calls.length=remote.calls.length=0;
+ await send('Input.insertText',{text:'reeting'});
+ assert.equal(calls.length,0,'typing sends nothing');
+ await key('Enter',13,{text:'\r'});
+ await until(()=>evaluate('document.querySelectorAll("#matches button").length===2'));
+ assert.equal(calls.length,18,'16 script tables and two user checks');
+ const userPath='/api/now/table/sys_user';
+ assert.equal(calls[0][1],userPath);
+ assert.equal(calls.at(-1)[1],userPath);
+ assert.deepEqual(calls.slice(1,-1).map(c=>c[1]).sort(),[...new Set(supported.map(s=>'/api/now/table/'+s.table))].sort());
+ assert.ok(calls.every(([method,,signed])=>method==='GET' && signed));
+ assert.ok(!remote.calls.some(c=>/script[,&]|%2Cscript/.test(new URL(c,origin).searchParams.get('sysparm_fields')+'&')),'no script text');
+ assert.equal(await evaluate('document.querySelectorAll("#matches b").length'),0);
+ assert.match(await evaluate('document.querySelectorAll("#matches button")[1].textContent'),/^Greeting <b>rule<\/b> Business rule · global$/);
+ const names=async role=>(await send('Accessibility.getFullAXTree',{})).nodes.filter(n=>!n.ignored && n.role?.value===role).map(n=>n.name?.value);
+ assert.ok((await names('textbox')).includes('Find a script'));
+ assert.ok((await names('button')).some(n=>/Greeting Script Include · x_acme_app/.test(n)));
+ if(process.env.SCREENSHOT) writeFileSync(process.env.SCREENSHOT+'.find.png',Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
+ calls.length=0;
+ await press('show-values');
+ await until(()=>evaluate('!document.querySelector("#values").hidden'));
+ assert.deepEqual(calls.map(c=>c[1]),['/api/now/table/sys_user','/api/now/table/sys_script_include/'+sys_id,'/api/now/table/sys_user']);
+ const cell=(name,what)=>evaluate(`[...document.querySelectorAll('#rows li')].find(r=>r.querySelector('b').textContent===${JSON.stringify(name)}).${what}`);
+ assert.equal(await cell('description','querySelector(".value").textContent'),'(empty)');
+ assert.equal(await cell('note','querySelector(".value").textContent'),'a<U+202E>b <i>');
+ assert.ok((await names('button')).includes('Copy value of note'));
+ if(process.env.SCREENSHOT) writeFileSync(process.env.SCREENSHOT+'.values.png',Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
+ await press('filter');
+ await send('Input.insertText',{text:'NOTE'});
+ assert.equal(await evaluate('[...document.querySelectorAll("#rows li")].filter(r=>!r.hidden).length'),1);
+ for(let i=0;i<2;i++) await key('Tab',9);
+ assert.equal(await evaluate('document.activeElement.getAttribute("aria-label")'),'Copy value of note');
+ await key('Enter',13,{text:'\r'});
+ await until(()=>evaluate('/value copied/.test(document.querySelector("#read").textContent)'));
+ assert.equal(await pasted(),remote.record.note,'exact stored value');
+ assert.equal(calls.length,3,'filter and copy send nothing');
+ // The page moves on while the values are on screen.
+ await tab.goto(origin+'/sys_script_include_list.do');
+ await until(()=>evaluate('document.querySelector("#values").hidden && !document.querySelector("#rows li")'));
+ await show('/classic');
+ await send('Input.insertText',{text:'rule'});
+ await key('Enter',13,{text:'\r'});
+ await until(()=>evaluate('document.querySelectorAll("#matches button").length===1'));
+ const finding=ctx.waitForEvent('page',{timeout:5000});
+ for(let i=0;i<2;i++) await key('Tab',9);
+ assert.match(await evaluate('document.activeElement.textContent'),/^Greeting <b>rule/);
+ // The new tab closes the popup, so nothing is left to answer this key.
+ void send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'}).catch(()=>{});
+ const script=await finding;
+ await script.waitForURL(origin+'/sys_script.do?sys_id='+ids.other);
+ await script.close();
+ integration=false;
+ console.log('PASS: find a script and open its form, show, filter, copy and clear stored values');
  await closePopup();
  await tab.bringToFront();
  console.log('PASS: query links, new form, and the record commands with keyboard and accessible names');
@@ -240,6 +312,88 @@ try {
    return report.service.pid!==pid && report.browsers.some(b=>b.instances.some(i=>i.instance.origin===origin));
  });
  await open(/File only/);
+
+ // Feature A (form fields on classic form inside shadow-root iframe#gsft_main) and Feature B (cross-scope update set switch)
+ remote.tables.incident=[{
+   sys_id,short_description:'Printer jam',caller_id:ids.user,active:'true',description:'',notes:'a^b',extra_field:'not on form'
+ }];
+ remote.shown['incident.caller_id']='Dev Example';
+ remote.links['incident.caller_id']=`${origin}/api/now/table/sys_user/${ids.user}`;
+ const globalDef='7'.repeat(32), globalWork='8'.repeat(32);
+ remote.tables.sys_update_set.push(
+   {sys_id:globalDef,name:'Default',state:'in progress',is_default:'true',application:'global','application.name':'Global','application.scope':'global',sys_updated_on:'2026-01-01 00:00:00'},
+   {sys_id:globalWork,name:'Global work',state:'in progress',is_default:'false',application:'global','application.name':'Global','application.scope':'global',parent:globalDef,'parent.name':'Default',sys_updated_on:'2026-01-03 04:05:06'}
+ );
+ await closePopup();
+ await tab.setViewportSize({width:1020,height:760});
+ await tab.bringToFront();
+ await tab.goto(origin+'/classic-form');
+ const formFrame=await until(async()=>tab.frames().find(f=>f.url().includes('/incident.do')));
+ // Create an unsaved change on the form before double-clicking.
+ await formFrame.fill('[id="incident.short_description"]','Edited printer');
+ // Untrusted synthetic dblclick must do nothing.
+ await formFrame.evaluate(()=>document.getElementById('empty-area').dispatchEvent(new MouseEvent('dblclick',{bubbles:true})));
+ await pause();
+ assert.equal(await formFrame.locator('[data-nowsync-panel]').count(),0,'untrusted dblclick ignored');
+ // Real trusted double-click on empty area opens panel and decorates labels (ignoring label.ni.*).
+ await formFrame.locator('#empty-area').dblclick();
+ await until(async()=>(await formFrame.locator('[data-nowsync-panel]').count())===1);
+ assert.equal(await formFrame.locator('[data-nowsync-badge]').count(),4,'four form labels decorated, checkbox label.ni ignored');
+ assert.equal(await formFrame.evaluate(()=>document.querySelector('[data-nowsync-panel]').shadowRoot),null,'closed shadow root');
+ // Inspect accessible tree of the form iframe via CDP to verify panel content, changed value, and reference link.
+ const tabCdp=await ctx.newCDPSession(tab);
+ await tabCdp.send('Emulation.setFocusEmulationEnabled',{enabled:true});
+ const {frameTree}=await tabCdp.send('Page.getFrameTree');
+ const iframeId=frameTree.childFrames?.find(f=>f.frame.url.includes('/incident.do'))?.frame.id;
+ const axText=async()=>{
+   const {nodes}=await tabCdp.send('Accessibility.getFullAXTree',iframeId?{frameId:iframeId}:{});
+   return nodes.filter(n=>!n.ignored).map(n=>n.name?.value).filter(Boolean);
+ };
+ await until(async()=>(await axText()).some(t=>t.includes('Printer jam')));
+ const axNames=await axText();
+ assert.ok(axNames.includes('Record fields'),'panel region labelled');
+ assert.ok(axNames.some(t=>t.includes('Printer jam')),'stored value shown');
+ assert.ok(axNames.some(t=>t.includes('Form (unsaved):') || t.includes('Edited printer')),'unsaved form value shown');
+ assert.ok(axNames.includes('Open sys_user'),'reference link shown for same-origin link');
+ assert.ok(!axNames.some(t=>t.startsWith('Copy query notes=')),'encoded query omitted when value has ^');
+ // Click a label badge to copy column name (Playwright pierces closed shadow root? No — use real mouse click at badge bounding box).
+ const badgeBox=await formFrame.locator('[data-nowsync-badge]').first().boundingBox();
+ assert.ok(badgeBox,'badge visible');
+ await tab.mouse.click(badgeBox.x+badgeBox.width/2,badgeBox.y+badgeBox.height/2);
+ await until(async()=>(await axText()).some(t=>/short_description copied\./.test(t)));
+ // Escape closes the panel and removes label badges.
+ await tab.keyboard.press('Escape');
+ await until(async()=>(await formFrame.locator('[data-nowsync-panel]').count())===0 && (await formFrame.locator('[data-nowsync-badge]').count())===0);
+
+ // Feature B: open popup and switch update set across scopes (Acme App -> Global).
+ await cdp.send('Extensions.triggerAction',{id,targetId});
+ sessionId=await attach(await until(findPopup));
+ await until(()=>evaluate("!document.querySelector('#switcher').hidden && [...document.querySelectorAll('#set-list li')].some(li=>li.textContent.includes('Global work') && li.textContent.includes('Switch to Global and this set'))"));
+ await evaluate("[...document.querySelectorAll('#set-list li')].find(li=>li.textContent.includes('Global work')).querySelectorAll('button')[1].click()");
+ await until(()=>evaluate("/Now in Global work \\[Global\\], Global\\./.test(document.querySelector('#set-status').textContent)"));
+ assert.ok(await evaluate("[...document.querySelectorAll('#set-actions button')].some(b=>b.textContent==='Undo')"),'Undo offered');
+ assert.ok(await evaluate("[...document.querySelectorAll('#set-actions button')].some(b=>b.textContent==='Reload active tab')"),'Reload offered');
+ assert.match(await evaluate("document.querySelector('#set-status').textContent"),/keep the old scope until they are reloaded/);
+
+ // Disconnect tears down form-fields content script so double-click no longer opens the panel.
+ await evaluate("document.querySelector('#connect').click()");
+ await until(()=>evaluate("document.querySelector('#connect').textContent==='Connect'"));
+ await closePopup();
+ await tab.bringToFront();
+ await formFrame.locator('#empty-area').dblclick();
+ await pause();
+ await pause();
+ assert.equal(await formFrame.locator('[data-nowsync-panel]').count(),0,'double-click does nothing after disconnect');
+ console.log('PASS form fields (shadow iframe, double-click, copy, changed value, Escape, disconnect) and cross-scope update set switch');
+
+ // Reconnect for the existing closed-tab native host check.
+ await cdp.send('Extensions.triggerAction',{id,targetId});
+ sessionId=await attach(await until(findPopup));
+ await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Connect'"));
+ await evaluate("document.querySelector('#connect').click()");
+ await until(()=>evaluate("document.querySelector('#connect')?.textContent==='Disconnect'"));
+ await closePopup();
+
  await ctx.newPage();
  await tab.close();
  const closed=cli('open',origin,sys_id,'--json');

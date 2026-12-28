@@ -1,6 +1,6 @@
 # Developer workbench: the first stage after the beta
 
-Status: proposed. Nothing here is built. It narrows the "Developer workbench" track of [ROADMAP.md](ROADMAP.md) and the first part of F24 in [FEATURES.csv](FEATURES.csv), with small pieces of F25. It starts when the beta gates are met.
+Status: proposed. Pull request 1 and decision 4 are built in the popup and not proven live. Nothing else here is built. It narrows the "Developer workbench" track of [ROADMAP.md](ROADMAP.md) and the first part of F24 in [FEATURES.csv](FEATURES.csv), with small pieces of F25. It starts when the beta gates are met.
 
 **Goal:** answer the questions a developer has just before and just after editing a script, without leaving the toolbar, editor or terminal. This stage only reads. The reviewed push stays the only write in the product.
 
@@ -55,7 +55,7 @@ A comes first because it has the fewest unknowns. B comes before C because C nee
 
 ### Privacy, the same in every client
 
-- Lookups request names, labels, types and when a script runs. They never request script text or values of business records.
+- Lookups request names, labels, types and when a script runs. They never request script text or values of business records. The one exception is decision 4: the popup reads the open record on a click.
 - Results live in the popup, editor tab or terminal output. Nothing is cached, queued or written to the workspace. Editors keep a result in memory until its tab closes. Redirecting CLI output is the user's choice.
 - Search text, table names and results stay out of logs, errors, `doctor` and its trace.
 - Names can be sensitive too. They leave the browser only over the existing private connection, and only for an instance the user connected.
@@ -159,7 +159,7 @@ All are additions within major version 1. Names are proposals.
 |---|---|
 | Any new write: record edits, form filling, switching update set or scope, running scripts | Each needs its own review and proof |
 | Search inside script text, find references, language server, dependency graph | Advanced engineering track. Needs an index and rules for separating accounts |
-| Values of arbitrary records | Business data. See decision 4 |
+| Values of records other than the open one, or outside the popup | Business data. The values of the open record are in this stage, popup only. See decision 4 |
 | Snippets | Both editors already have them. Sharing needs storage and sync rules |
 | Field names drawn into forms, custom styles | Needs changes to every page and breaks when pages change |
 | Workspace pages, Studio, dashboards, CSDM views | No proven way to recognise the page. Typed table names work meanwhile |
@@ -240,7 +240,7 @@ Tests need no instance: they use the fictional `https://acmedev.service-now.com`
 | 1 | Start with job A, and in the browser? | Yes. The terminal and editor versions build on it |
 | 2 | May the workbench read production instances? | Yes, labelled, as `pull` and `report` do |
 | 3 | Is job B acceptable if only admins can use it? | Decide after V6. Prefer the form fallback over asking for a role |
-| 4 | Show stored values of a record in the popup later? | Not in this stage. If wanted: browser only, one record, on a click, never sent to the service |
+| 4 | Show stored values of a record in the popup? | Decided: yes, in this stage, popup only. One record, on a click, never sent to the service |
 | 5 | Leave snippets out, although ROADMAP.md lists them for this track? | Yes. Update ROADMAP.md if agreed |
 | 6 | Are classic pages enough for page context? | Yes for now. Ask pilot users how often they work in workspace pages |
 | 7 | Which accounts and roles may be used for the live checks, and who runs them? | One admin and one ordinary developer account on the development instance |

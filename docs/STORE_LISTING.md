@@ -20,6 +20,8 @@ NowSync opens a saved ServiceNow script in an editor on your computer. You stay 
 
 This is a pre-release build. It is unsigned. It does not update itself.
 
+Find a script works without Connect. When you submit a search, the popup sends part of the name to your instance. It checks all 16 supported tables without fetching script text.
+
 NowSync is an independent project. It is not affiliated with ServiceNow, and it is not a ServiceNow product.
 
 What you can do:
@@ -53,9 +55,9 @@ alarms. After you connect an instance, the extension sets one alarm named `recon
 
 nativeMessaging. The extension talks to the local program through the native host `com.nowsync.host`. That connection stays on your computer. Field text crosses it on the way to a file, and back only when you push. The extension does not message any other host.
 
-scripting. The extension runs a function in the page so the page itself can call the instance API with the session that is already there, and so it can read the form's table and sys_id. The session token is not returned to the extension.
+scripting. The extension runs a function in the page so the page itself can call the instance API with the session that is already there, and so it can read the form's table and sys_id. For connected origins only, it also registers an isolated content script at run time to show field names and stored values on classic forms, and removes it on Disconnect. The session token is not returned to the extension.
 
-storage. Local extension storage keeps the list of origins you connected and the chosen editor. Session storage keeps the origin you are about to grant, and, until the browser session ends, the tab id, record sys_id, and last open result (path and status, not the script text). Disconnect clears that origin.
+storage. Local extension storage keeps the list of origins you connected, the chosen editor (`editor`), the double-click form fields toggle (`doubleClickFields`), and per-origin pinned and recent update sets (`updateSets`: `sys_id`, `name`, and `scope` only). Session storage keeps the origin you are about to grant, and, until the browser session ends, the tab id, record sys_id, and last open result (path and status, not the script text). Disconnect clears that origin.
 
 optional_host_permissions, `https://*/*`. This is not granted at install. Connect asks for one origin, `https://that-host/*`, and only if you accept the browser prompt. A wildcard origin is rejected and is never stored as an instance. The host does not have to be `service-now.com`: a page that defines `g_ck` can be connected. Later reads use a tab already open on that origin. They can see every open tab on that origin, not only the tab you invoked. That is not the browser history API. They do not open a new tab to call the API. Disconnect removes the permission.
 

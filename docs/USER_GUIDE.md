@@ -67,6 +67,16 @@ Letters, digits, space, dot, underscore and hyphen are kept in a name. Anything 
 
 The toolbar can still preview a Script Include when the service is not running. That preview does not open a file. On a saved record of any table, the popup can copy the sys_id, the link, or the query `sys_id=<id>`, and it can open that table's list. Those four actions need neither the service nor Connect.
 
+The popup can also do two things without the service or Connect. Both only read.
+
+- **Find a script.** On any page of the instance, type part of the name and press Enter. Choose a result to open its form in a new tab, then use Open in editor there. The search covers all 16 supported tables. It skips records from unsupported child tables. Each record appears under its own table. The popup names missing tables, tables it could not read and tables with more than 50 matches. It shows up to 50 per table. If access rules hide some matches, the list may be shorter without a “more exist” notice. "None that your account can see" does not prove that the script does not exist.
+- **Show field names and values.** On a saved record of any table, this lists the technical name and stored value of each field, and the display value where it differs. Filter the list, or copy a name or a value. Unsaved form edits are not included, and fields that your account may not read can be missing. The values are cleared when you refresh the popup or the page changes.
+
+After you connect an instance, two more tools are available in the browser:
+
+- **Fields on the form.** Double-click an empty part of a classic form or a field label, press Alt+Shift+F, or click **Show fields** in the popup. Each label gets a small button with its column name (click copies the column; Shift+click copies `table.column`). A right-hand panel lists every field with its stored value, display value, unsaved form changes, reference links, and encoded query copies. Double-click again or press Escape to close it. Classic forms only; Workspace pages have no classic labels, so nothing is shown there. On an unsaved form, only column names are shown and no request is sent. You can turn double-click off in the popup.
+- **Update set switcher.** The popup shows your current scope and update set, warns when the current set is a default set, and lists in-progress sets across readable scopes. Pin sets with a star or pick from the last 5 sets you switched to. Switching across scopes changes the application first and then the update set, then reads back what is current to verify. After a switch, the popup offers **Undo** (or **Go back** if only the scope changed) and **Reload active tab** (with a warning if the form has unsaved changes). ServiceNow lets only administrators use its picker by default.
+
 ## Requirements
 
 - Your own user account. Nothing here needs administrator rights.

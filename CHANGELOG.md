@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Find a script searches all 16 supported tables. Catalog client scripts and headers or footers appear once, under their own type.
+- Classic forms on a connected instance now show technical column names beside labels and a right-hand fields panel on double-click, Alt+Shift+F, or **Show fields** in the popup. It shows stored values, display values, unsaved form changes, same-origin reference links, and safe encoded query copies inside closed shadow roots, without reading `sys_dictionary`. A switch in the popup turns double-click off.
+- The popup now has an update set switcher for connected instances. It shows the current scope and set, warns on default sets, lists in-progress sets across readable scopes with search, pins and last 5 recent sets, switches across scopes in order (application then set), verifies what is current afterwards, and offers **Undo**, **Go back**, and **Reload active tab**.
 - Nineteen more fields can be opened, refreshed, compared and pulled: widget client scripts and link functions, UI actions, UI pages, UI macros, catalog client scripts, scheduled scripts, fix scripts, script actions, scripted REST resources, Angular providers, Service Portal style sheets, and headers and footers. They cannot be pushed yet.
 
 ## 0.2.1
@@ -22,5 +25,7 @@
 - Installation checks the target system before replacement and warns when switching to an older numbered version.
 - Neovim has a file explorer and can pull a scope.
 - The popup recognises records opened by a query link and has commands to copy a sys_id, link or query and to open the table list.
+- The popup finds a script by part of its name in the five supported tables and opens its form. Not proven live yet.
+- The popup shows the field names and stored values of the open record, with a filter and exact copies. Not proven live yet.
 - A declined push no longer stays in the queue. Rejected texts can be exported, and only two queue backups are kept.
 - `nowsync doctor --trace FILE` saves a report without names, texts or paths.

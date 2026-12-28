@@ -1,13 +1,18 @@
 import type {Instance,SessionHelloParams,SessionHelloResult,FieldOpenParams,FieldOpenResult} from '../../../contracts/v1/types.js';
 import {descriptor,fieldsOf,isOrigin,isRecordId,outcomeOf,Refusal,supports} from './contract.js';
 import {inspect} from './inspect.js';
+import {values} from './lookup.js';
 import type {Look} from './page.js';
-import {capture,identity,names,read,scope,update,updates} from './provider.js';
+import {capture,identity,inPage,names,read,scope,update,updates} from './provider.js';
 import {Session} from './session.js';
+import {switchUpdateSet} from './updatesets.js';
 
-const wanted = ['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','provider.updates','field.open'].map(name => ({name,version:1}));
+// Without a needed operation the service is too old. Without an optional one only that operation is off.
+const needed = ['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','provider.updates','field.open'];
+const optional:string[] = [];
 const editors = ['neovim','vscode','emacs'], targets = [...editors,'none'];
 const permission = (origin:string) => ({origins:[origin+'/*']});
+const fieldsScriptId = 'nowsync-form-fields';
 
 // The editor only takes the records of supported tables. Any other record is none at all here.
 async function editable(tabId:number, origin:string):Promise<Look> {
@@ -15,10 +20,44 @@ async function editable(tabId:number, origin:string):Promise<Look> {
   return page.record && fieldsOf(page.record.table).length ? page : {servicenow:page.servicenow,unsaved:false};
 }
 
-export function start() {
+export function start(offers = {needed,optional}) {
   const origins = new Set<string>();
   const registered = new Map<string,Instance>();
+  const switching = new Set<string>();
   let session:Session|undefined, host = 'connecting';
+
+  async function syncContentScripts() {
+    if (!chrome.scripting?.registerContentScripts) return;
+    if (!origins.size) {
+      await chrome.scripting.unregisterContentScripts({ids:[fieldsScriptId]}).catch(()=>{});
+      return;
+    }
+    const def = {
+      id:fieldsScriptId,
+      js:['form-fields.js'],
+      matches:[...origins].map(o=>o+'/*'),
+      allFrames:true,
+      world:'ISOLATED' as const,
+      runAt:'document_idle' as const
+    };
+    const existing = await chrome.scripting.getRegisteredContentScripts({ids:[fieldsScriptId]}).catch(()=>[]);
+    if (existing.length) await chrome.scripting.updateContentScripts([def]).catch(()=>{});
+    else await chrome.scripting.registerContentScripts([def]).catch(()=>{});
+  }
+  async function injectOpenTabs(origin:string) {
+    const all = await chrome.tabs.query({url:origin+'/*'}).catch(()=>[]);
+    for (const tab of all) {
+      if (tab.id != null && !tab.discarded && tab.url && new URL(tab.url).origin === origin) {
+        await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['form-fields.js'],world:'ISOLATED'}).catch(()=>{});
+      }
+    }
+  }
+  async function teardownOpenTabs(origin:string) {
+    const all = await chrome.tabs.query({url:origin+'/*'}).catch(()=>[]);
+    for (const tab of all) {
+      if (tab.id != null) await chrome.tabs.sendMessage(tab.id,{do:'fields-disconnect'}).catch(()=>{});
+    }
+  }
 
   let retry = 0, timer:ReturnType<typeof setTimeout>|undefined;
   let handshake:Promise<Session>|undefined;
@@ -52,10 +91,13 @@ export function start() {
       const delay = [1000,3000,10000][retry++];
       if (delay && host !== 'missing') timer = setTimeout(restore,delay);
     });
-    const hello:SessionHelloParams = {major:1,minor:1,clientId:chrome.runtime.id,kind:'browser',wanted};
+    const hello:SessionHelloParams = {major:1,minor:1,clientId:chrome.runtime.id,kind:'browser',
+      wanted:[...offers.needed,...offers.optional].map(name => ({name,version:1}))};
     try {
       const result:SessionHelloResult = await current.call('session.hello',hello,5000);
-      if (result.major !== 1 || !wanted.every(w=>result.enabled.some(c=>c.name===w.name && c.version===1))) throw new Refusal('unsupported');
+      const lacks = (name:string) => !result.enabled.some(c=>c.name===name && c.version===1);
+      if (result.major !== 1 || offers.needed.some(lacks)) throw new Refusal('unsupported');
+      current.off = new Set(offers.optional.filter(lacks));
     } catch (e) {
       if (session === current) {
         reset();
@@ -147,9 +189,32 @@ export function start() {
     const {editor} = await chrome.storage.local.get('editor');
     return targets.includes(editor as string) ? editor as string : '';
   }
+  async function doubleClickEnabled():Promise<boolean> {
+    const {doubleClickFields} = await chrome.storage.local.get('doubleClickFields');
+    return doubleClickFields !== false;
+  }
+  async function handleContentMessage(m:any, sender:chrome.runtime.MessageSender) {
+    if (m?.do !== 'form-fields') return {problem:'not_allowed'};
+    const tabId = sender.tab?.id;
+    if (tabId == null || !sender.url) return {problem:'not_connected'};
+    let origin:string, tabOrigin:string;
+    try {
+      origin = new URL(sender.url).origin;
+      tabOrigin = sender.tab?.url ? new URL(sender.tab.url).origin : origin;
+    } catch { return {problem:'not_connected'}; }
+    if (!isOrigin(origin) || origin !== tabOrigin || !origins.has(origin)) return {problem:'not_connected'};
+    const page = await inspect(tabId,origin);
+    if (!page.record) return {unsaved:true};
+    const fields = await inPage(tabId,origin,fetch=>values(fetch,page.record!.table,page.record!.id,origin));
+    return {record:page.record,fields,readAt:Date.now()};
+  }
   async function handle(m:any) {
     if (m.do === 'editor') {
       await chrome.storage.local.set({editor:targets.includes(m.editor) ? m.editor : ''});
+      return {};
+    }
+    if (m.do === 'double-click') {
+      await chrome.storage.local.set({doubleClickFields:m.enabled !== false});
       return {};
     }
     if (m.do === 'state') {
@@ -162,7 +227,7 @@ export function start() {
       await chrome.action.setBadgeText({tabId:m.tabId,text:''});
       const saved = (await chrome.storage.session.get(origin))[origin] as {tabId:number,id?:string,last:unknown}|undefined;
       const last = saved?.tabId === m.tabId && saved?.id === page.record?.id ? saved?.last : undefined;
-      const state = {origin,connected,look:page,last,editor:await chosenEditor()};
+      const state = {origin,connected,look:page,last,editor:await chosenEditor(),doubleClick:await doubleClickEnabled()};
       if (!connected) {
         if (new URL(m.url).pathname === '/login.do') return {...state,problem:'not_signed_in'};
         return state;
@@ -181,6 +246,22 @@ export function start() {
       await chrome.storage.session.set({[origin]:{tabId:m.tabId,id:m.recordId,last}});
       return last;
     }
+    if (m.do === 'toggle-fields') {
+      if (!origins.has(origin) || typeof m.tabId !== 'number') return {problem:'not_connected'};
+      await chrome.tabs.sendMessage(m.tabId,{do:'toggle-fields',via:m.via === 'keyboard' ? 'keyboard' : 'popup'}).catch(()=>{});
+      return {};
+    }
+    if (m.do === 'switch-set') {
+      if (!origins.has(origin)) return {ok:false,problem:'not_connected'};
+      if (switching.has(origin)) return {ok:false,problem:'switch_in_progress'};
+      switching.add(origin);
+      try {
+        const res = await switchUpdateSet(origin,m.target);
+        // Re-register the instance so the service sees the new update set and scope.
+        await refresh(origin).catch(()=>{});
+        return res;
+      } finally { switching.delete(origin); }
+    }
     if (m.do === 'expect') {
       await chrome.storage.session.set({expected:origin});
     }
@@ -193,6 +274,8 @@ export function start() {
       if (!origins.size) await chrome.alarms.create('reconnect',{periodInMinutes:1});
       origins.add(origin);
       await chrome.storage.local.set({origins:[...origins]});
+      await syncContentScripts();
+      await injectOpenTabs(origin);
       await register(await identity(origin));
     }
     return {};
@@ -204,6 +287,8 @@ export function start() {
     session?.close();
     reset();
     await chrome.storage.local.set({origins:[...origins]});
+    await syncContentScripts();
+    await teardownOpenTabs(origin);
     if (!origins.size) await chrome.alarms.clear('reconnect');
     else await restore();
   }
@@ -212,6 +297,7 @@ export function start() {
       if (isOrigin(origin) && await chrome.permissions.contains(permission(origin))) origins.add(origin);
     }
     if (origins.size) {
+      await syncContentScripts();
       await chrome.alarms.create('reconnect',{periodInMinutes:1});
       await restore();
     }
@@ -234,10 +320,16 @@ export function start() {
     if (origins.has(origin) && !registered.has(origin)) await refresh(origin).catch(()=>{});
   });
   chrome.commands.onCommand.addListener(async (command,tab)=>{
-    if (command !== 'open-in-editor' || !tab?.url || tab.id == null) return;
+    if (!tab?.url || tab.id == null) return;
     await ready;
     const origin = new URL(tab.url).origin, tabId = tab.id;
     if (!isOrigin(origin)) return;
+    if (command === 'show-fields') {
+      if (!origins.has(origin)) return;
+      await chrome.tabs.sendMessage(tabId,{do:'toggle-fields',via:'keyboard'}).catch(()=>{});
+      return;
+    }
+    if (command !== 'open-in-editor') return;
     const {record,unsaved} = await editable(tabId,origin);
     const last = record ? await open({origin,tabId,table:record.table,recordId:record.id,editor:await chosenEditor()}) : {problem:'no_record'};
     await chrome.storage.session.set({[origin]:{tabId,id:record?.id,last}});
@@ -246,7 +338,8 @@ export function start() {
   });
   chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     if (sender.id !== chrome.runtime.id) return;
-    ready.then(()=>handle(m)).then(reply,e=>reply({problem:outcomeOf(e)}));
+    const run = sender.tab != null ? ()=>handleContentMessage(m,sender) : ()=>handle(m);
+    ready.then(run).then(reply,e=>reply({problem:outcomeOf(e)}));
     return true;
   });
 }
