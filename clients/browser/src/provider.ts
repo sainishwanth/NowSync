@@ -361,6 +361,8 @@ export async function reviewPage({origin,updateSetId,offset,limit,names}:Provide
     if (!(count <= 0xffffffff)) throw new Refusal('instance_unavailable');
     let otherCase = 0;
     if (!Array.isArray(got.value) || got.value.length > limit) throw new Refusal('instance_unavailable');
+    // Without the set and without a single entry this is no empty set. The service asks for an unknown set to learn exactly this.
+    if (!count && !got.value.length && set && 'access' in set && set.access === 'denied') return {...reply, access:'denied', count:0, entries:[]};
     const alike = new Set(names?.map(name => name.toLowerCase()));
     const entries = (got.value as Row[]).flatMap((row):ReviewRow[] => {
       const {sys_id:id, name, update_set:of} = row ?? {}, state = row?.['update_set.state'];

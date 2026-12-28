@@ -133,6 +133,8 @@ See fixtures/messages.json for complete request and reply examples. session.desc
 - The count can be readable although the entries are not. When the entries of a page are refused, `provider.updates` and `provider.reviewPage` answer
   `access: "denied"`, whatever the count says. When the page or the count is missing, answer `instance_unavailable`. A page that was read and has no rows is
   `present`: its entries are hidden.
+- Without a current set, the service asks `provider.reviewPage` for a set with an ID of zeros, to learn whether the user may read update sets. So when the set
+  is refused and there is no entry either, answer `access: "denied"`. When there are entries, or their count, only leave out `updateSet`.
 - An instance ignores a condition that it does not know, without an error, and answers with all rows. So `provider.reviewPage` requests every field that its
   condition uses and compares each row with the question: set, name and state. If one differs, answer `instance_unavailable`. An entry whose name differs only
   in upper and lower case is no match. Leave it out, keep it in `count` and count it in `otherCase`, because it uses up a place of the page. An entry that does
@@ -195,7 +197,8 @@ server text had changed since the base that the file had before this operation.
   set is not shown), `deletes`, `other_scope`, `hidden`, `no_single_record`, `fields_not_shown`.
 - `overlaps.found` holds entries with the same `name` in other update sets in progress. The same name is only a candidate: call it a possible overlap, never a
   conflict. The service asks for at most 50 names and 4000 characters per request, 1000 names per review and 200 matches per request, and stops after 60 seconds.
-  It only asks for names of the form `QueryName`.
+  It only asks for names of the form `QueryName`. When a request returns more matches than were counted, the service asks once more. If that happens again, the
+  check stops with the outcome `list_changed`.
 - `overlaps.complete` is true only when every name was checked and every match was shown. Otherwise `notes` says in sentences what is missing, `notChecked` counts
   the names, with one for each hidden entry, and `outcome` is the reason when the check stopped early. This never fails the review.
 - When entries and matches together do not fit into one message, the service leaves out matches, never entries. A note then says how many.

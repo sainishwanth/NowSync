@@ -242,6 +242,9 @@ func TestReviewWithoutAnAnswer(t *testing.T) {
 	refused("usually needs an administrator role")
 	refused("no update set with this sys_id", "--set", recordID(9))
 	refused("usually needs an administrator role", "--set", recordID(9))
+	// An older extension cannot answer the question whether the account may read sets.
+	s.set(func() { s.refuse = "method_not_found" })
+	refused("extension in the browser is too old")
 	// Most developers without an administrator role may not read update sets at all, so the current one has no name either.
 	s.set(func() { s.refuse = "denied" })
 	refused("your account may not read update sets on this instance; this usually needs an administrator role")

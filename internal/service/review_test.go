@@ -72,6 +72,10 @@ func (s *reviewed) answer(params string) string {
 		}
 		return reply(len(list)+s.unseen+s.surplus, "", list)
 	}
+	// Nobody has a set with this ID.
+	if q.UpdateSetID == noSet {
+		return reply(0, "", nil)
+	}
 	s.offsets = append(s.offsets, q.Offset)
 	if s.failPage > 0 && int(q.Offset) == s.failPage {
 		return refuse("timeout")("")
@@ -141,7 +145,7 @@ func kinds(r p.ReviewListResult) []string {
 
 func TestReviewListsEveryEntry(t *testing.T) {
 	for _, kind := range []string{"cli", "neovim", "vscode", "emacs"} {
-		s := &reviewed{set: reviewSet, entries: []string{entry(3, include(9)), entry(1, include(9), "targetName", "Another"), entry(2, "sys_script_"+id32(8), "type", "Business Rule")}}
+		s := &reviewed{set: reviewSet, entries: []string{entry(1, include(9), "targetName", "Another"), entry(2, "sys_script_"+id32(8), "type", "Business Rule"), entry(3, include(9))}}
 		h, b, c := reviewParties(t, kind, s)
 		r := c.reviewList(reviewAcme)
 		if r.Origin != origin || r.User.ID != userA || r.UpdateSet.ID != setA || *r.UpdateSet.Name != "Greeting work" || *r.UpdateSet.IsDefault || *r.UpdateSet.Scope.Name != "Global" || r.Hidden != 0 {
@@ -359,6 +363,59 @@ func TestReviewSurvivesFailedOverlaps(t *testing.T) {
 	}
 }
 
+// Without a current set, the question whether the user may read sets can fail for other reasons. The user needs to hear those.
+func TestReviewWithoutASetPassesOnTheProblem(t *testing.T) {
+	h, b, c := reviewParties(t, "cli", &reviewed{set: reviewSet, entries: []string{entry(1, include(9))}})
+	b.on("provider.identity", result(instance(userA)))
+	c.refused("review.list", reviewAcme, "set_unknown")
+	for outcome, want := range map[string]string{"not_signed_in": "not_signed_in", "tab_unavailable": "tab_unavailable", "identity_changed": "identity_changed",
+		"timeout": "timeout", "instance_unavailable": "instance_unavailable", "method_not_found": "provider_outdated"} {
+		b.on("provider.reviewPage", refuse(outcome))
+		c.refused("review.list", reviewAcme, want)
+	}
+	// Another browser of the user can still know the set and the operation.
+	b.on("provider.reviewPage", refuse("method_not_found"))
+	other := connect(t, h, "browser", "provider.register", "provider.read", "provider.identity", "provider.reviewPage")
+	other.on("provider.identity", result(inSet(userA, setA)))
+	other.on("provider.reviewPage", (&reviewed{set: reviewSet, entries: []string{entry(1, include(9))}}).answer)
+	other.ask("provider.register", inSet(userA, setA))
+	b.ask("provider.register", instance(userA)) // the newest one is asked first
+	if r := c.reviewList(reviewAcme); r.UpdateSet.ID != setA || len(r.Entries) != 1 {
+		t.Fatalf("%+v", r)
+	}
+}
+
+// More matches than the instance counted: they changed in between. That says nothing about the list.
+func TestReviewOverlapsThatContradictTheirCount(t *testing.T) {
+	s := &reviewed{set: reviewSet, others: map[string]string{include(1): overlapping(900, include(1)), include(51): overlapping(901, include(51))}}
+	for i := range 120 {
+		s.entries = append(s.entries, entry(i+1, include(i+1)))
+	}
+	_, b, c := reviewParties(t, "cli", s)
+	// The second batch has one match. wrong tells how often its count does not fit.
+	wrong, extra := 0, ""
+	b.on("provider.reviewPage", func(params string) string {
+		body := s.answer(params)
+		if strings.Contains(params, include(51)) && wrong > 0 {
+			wrong--
+			body = strings.Replace(body, `"count":1,`, extra, 1)
+		}
+		return body
+	})
+	for _, extra = range []string{`"count":0,`, `"count":1,"otherCase":1,`} {
+		s.asked, wrong = nil, 1
+		if o := c.reviewList(reviewAcme).Overlaps; len(o.Found) != 2 || o.Checked != 120 || !o.Complete || len(s.asked) != 4 {
+			t.Errorf("%s once: %d questions, %+v", extra, len(s.asked), o)
+		}
+		s.asked, wrong = nil, 100
+		r := c.reviewList(reviewAcme)
+		if o := r.Overlaps; len(r.Entries) != 120 || len(o.Found) != 1 || o.Checked != 50 || o.NotChecked != 70 || o.Complete || o.Outcome == nil || *o.Outcome != "list_changed" ||
+			len(o.Notes) != 1 || !strings.Contains(o.Notes[0], "because entries were added or removed meanwhile") || len(s.asked) != 3 {
+			t.Errorf("%s always: %d entries, %d questions, %+v", extra, len(r.Entries), len(s.asked), o)
+		}
+	}
+}
+
 // Long names make smaller requests, because all of them travel in one address.
 func TestReviewBoundsTheLengthOfARequest(t *testing.T) {
 	s := &reviewed{set: reviewSet}
@@ -494,6 +551,7 @@ func TestReviewOfAChangingList(t *testing.T) {
 		{"more entries than the count", func(s *reviewed, _ p.ProviderReviewPageParams) { s.hidden = -1 }, []uint32{0, 1000, 0, 1000}},
 		{"more entries than the count on one page", func(s *reviewed, _ p.ProviderReviewPageParams) { s.entries, s.hidden = rows(1, 2), -1 }, []uint32{0, 0}},
 		{"an entry twice on one page", func(s *reviewed, _ p.ProviderReviewPageParams) { s.entries = rows(1, 2, 2) }, []uint32{0, 0}},
+		{"one page is out of order", func(s *reviewed, _ p.ProviderReviewPageParams) { s.entries = rows(1, 3, 2) }, []uint32{0, 0}},
 		{"a later page starts before the end of the one before", func(s *reviewed, _ p.ProviderReviewPageParams) {
 			s.entries = rows(append(upTo(2, 1001), 1)...)
 		}, []uint32{0, 1000, 0, 1000}},

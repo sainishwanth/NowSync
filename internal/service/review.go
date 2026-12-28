@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -107,10 +106,10 @@ func (h *hub) reviewList(ctx context.Context, m *member, q p.ReviewListParams, s
 }
 
 // whyNoSet tells a user who may not read update sets from one without a current set.
-// The browser cannot name the set to either of them.
+// The browser cannot name the set to either of them. Any other problem is passed on:
+// it says nothing about the set, and another browser may do better.
 func (h *hub) whyNoSet(ctx context.Context, b *browser.Provider) error {
-	var denied *unavailable
-	if _, err := h.reviewPage(ctx, b, noSet, 0); errors.As(err, &denied) {
+	if _, err := h.reviewPage(ctx, b, noSet, 0); err != nil {
 		return err
 	}
 	return domain.SetUnknown
@@ -138,23 +137,19 @@ func (h *hub) reviewRows(ctx context.Context, from *browser.Provider, first p.Pr
 // every change: one entry less and one more can leave the count and the order alone.
 func (h *hub) reviewScan(ctx context.Context, from *browser.Provider, page p.ProviderReviewPageResult) ([]p.ReviewRow, error) {
 	var rows []p.ReviewRow
-	seen := map[string]bool{}
 	count, set, last := page.Count, page.UpdateSetID, ""
 	for offset := uint32(0); ; {
 		if page.Count != count || len(page.Entries) > int(count-offset) {
 			return nil, domain.ListChanged
 		}
-		end := last
 		for _, row := range page.Entries {
-			// The pages are in order of the ID.
-			if seen[row.ID] || row.ID <= last {
+			// The entries are in order of the ID, so none can come twice.
+			if row.ID <= last {
 				return nil, domain.ListChanged
 			}
-			seen[row.ID] = true
-			end = max(end, row.ID)
+			last = row.ID
 			rows = append(rows, row)
 		}
-		last = end
 		if offset += pageSize; offset >= count {
 			return rows, nil
 		}
@@ -345,12 +340,7 @@ func (h *hub) overlaps(ctx context.Context, from *browser.Provider, r p.ReviewLi
 	seen := map[string]bool{}
 	for len(names) > 0 {
 		batch := firstNames(names)
-		reading, done := context.WithTimeout(ctx, h.wait.read)
-		page, err := from.ReviewPage(reading, r.UpdateSet.ID, 0, maxMatches, batch)
-		done()
-		if err == nil && page.Access != "present" {
-			err = &unavailable{page.Access}
-		}
+		page, err := h.overlapPage(ctx, from, r.UpdateSet.ID, batch)
 		if err != nil {
 			outcome := listProblem("", err).Outcome
 			o.Outcome = &outcome
@@ -361,11 +351,8 @@ func (h *hub) overlaps(ctx context.Context, from *browser.Provider, r p.ReviewLi
 		o.Checked += uint32(len(batch))
 		// The instance ignores the case of a name. A row with another case is no match, but it took a place in the answer.
 		// Nobody looked at the names of the rows that are not shown, so those are only possible matches.
-		returned, otherCase := min(int(page.Count), maxMatches), 0
-		if page.OtherCase != nil {
-			otherCase = int(*page.OtherCase)
-		}
-		unseen += max(0, returned-otherCase-len(page.Entries))
+		returned := min(int(page.Count), maxMatches)
+		unseen += returned - inOtherCase(page) - len(page.Entries)
 		surplus += int(page.Count) - returned
 		for _, e := range page.Entries {
 			if !seen[e.ID] {
@@ -380,6 +367,33 @@ func (h *hub) overlaps(ctx context.Context, from *browser.Provider, r p.ReviewLi
 	o.NotChecked = r.Hidden + uint32(odd+total-int(o.Checked))
 	o.Complete = len(o.Notes) == 0
 	return o
+}
+
+// overlapPage asks for the entries with these names in other sets. The browser counts them
+// before it reads them. More rows than counted mean that they changed in between, so it
+// asks once more and then fails with ListChanged.
+func (h *hub) overlapPage(ctx context.Context, from *browser.Provider, set string, names []string) (p.ProviderReviewPageResult, error) {
+	for again := false; ; again = true {
+		reading, done := context.WithTimeout(ctx, h.wait.read)
+		page, err := from.ReviewPage(reading, set, 0, maxMatches, names)
+		done()
+		if err == nil && page.Access != "present" {
+			err = &unavailable{page.Access}
+		}
+		if err != nil || inOtherCase(page)+len(page.Entries) <= int(page.Count) {
+			return page, err
+		}
+		if again {
+			return page, domain.ListChanged
+		}
+	}
+}
+
+func inOtherCase(page p.ProviderReviewPageResult) int {
+	if page.OtherCase == nil {
+		return 0
+	}
+	return int(*page.OtherCase)
 }
 
 // firstNames takes as many names as fit into one request, at least one.
@@ -403,6 +417,8 @@ func stopped(outcome string) string {
 		return "the instance refused it"
 	case domain.NotSignedIn, domain.TabUnavailable, domain.ProviderDisconnected:
 		return "the browser lost its signed-in page"
+	case domain.ListChanged:
+		return "entries were added or removed meanwhile"
 	}
 	return "the instance or the browser gave no usable answer"
 }

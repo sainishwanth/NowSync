@@ -84,6 +84,24 @@ test('review: a refused table and an unreadable set differ',async()=>{
   remote.denied.clear();remote.tables.sys_update_set=[];
   assert.equal((await ask(page)).updateSet,undefined);
 });
+// Without a current set, the service asks for the entries of no set, to learn whether the user may read sets at all.
+const nobody={...page,updateSetId:'0'.repeat(32)};
+for (const [name,deny,access] of [
+  ['nothing is refused',()=>{},'present'],['only the sets are refused',()=>remote.denied.add('sys_update_set'),'denied'],
+  ['only the entries and their count are refused',()=>remote.denied.add('sys_update_xml'),'denied'],
+  ['only the entries are refused',()=>only({status:403,type:'application/json',body:'{}'}),'denied'],
+  ['both are refused',()=>{remote.denied.add('sys_update_set');remote.denied.add('sys_update_xml');},'denied'],
+]) test('review of no set: '+name,async()=>{
+  deny();
+  const got=await ask(nobody);
+  assert.deepEqual([got.access,got.count,got.entries,got.updateSet],[access,0,[],undefined]);
+});
+test('review: a refused set does not hide the entries that the instance counts',async()=>{
+  remote.denied.add('sys_update_set');
+  assert.deepEqual([(await ask(page)).access,(await ask(page)).entries.length],['present',3]);
+  for (const row of remote.tables.sys_update_xml) remote.withheld.add(row.sys_id);
+  assert.deepEqual([(await ask(page)).access,(await ask(page)).count],['present',3]);
+});
 test('review: hidden facts of the set are left out, not guessed',async()=>{
   for (const field of ['name','state','is_default','application']) remote.hidden.add('sys_update_set.'+field);
   assert.deepEqual((await ask(page)).updateSet,{id:ids.set});

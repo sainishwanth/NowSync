@@ -65,6 +65,7 @@ A bare name is looked up in the absolute folders of `exec-path' only."
     ("invalid_config" . "the settings of nowsync are not valid. Run nowsync config list")
     ("invalid_reply" . "an unexpected answer. Update nowsync, the browser extension and nowsync.el")
     ("job_not_found" . "this job no longer exists. Run nowsync-queue again")
+    ("list_changed" . "entries were added or removed while the update set was read. Wait until nobody changes it and try again")
     ("no_change" . "the instance already has this text")
     ("no_conflict" . "the instance has not changed since the last read")
     ("not_connected" . "not connected. Run nowsync-start")

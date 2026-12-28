@@ -436,7 +436,7 @@ The first command reviews your current update set, the second one any set that y
 
 The instance decides what you see. "Hidden from you" counts entries that it holds but does not show to your account. Text such as `[name not shown]` means the same for one value. NowSync cannot know about entries that the instance does not even count. If entries are added or removed while it reads the list, it reads the list once more, and then asks you to try again later. It cannot notice every change, so review the set when nobody is working in it.
 
-In Neovim press Enter on an entry to open it as a file. In VS Code, Ctrl+click its underlined name (Cmd+click on macOS). This works for the fields in the tables above, not for deleted records. A set with more than 10,000 entries or more than 8 MiB of text is too large for a review. If only the possible overlaps do not fit, the page leaves some out and says how many.
+In Neovim press Enter on an entry to open it as a file. In VS Code, Ctrl+click its underlined name (Cmd+click on macOS). This works for the fields in the tables above, not for deleted records. A set with more than 10,000 entries is too large for a review. So is one whose review does not fit into one answer of the program. That limit is 8 MiB, less 2 KiB that stay free for notes. It counts the whole answer, with the names of its parts and the coding of special characters, so the texts alone can be smaller. If only the possible overlaps do not fit, the page leaves some out and says how many.
 
 ## Neovim
 
