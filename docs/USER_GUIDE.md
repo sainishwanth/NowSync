@@ -385,7 +385,7 @@ nowsync push <file>
 3. If the review lists a problem, nothing is sent. Fix that problem and start again.
 4. Answer `y` to send the reviewed field once. Any other answer cancels the push. Nothing is sent.
 
-If ServiceNow returns HTTP 403 for a script, check your access to the record and field. Since Zurich, even an admin may also need `snc_required_script_writer_permission`. A 403 alone does not tell you which permission is missing. If the job says `unknown`, check it before pushing again.
+If ServiceNow returns HTTP 403 for a script, NowSync cannot tell you so: the job says `unknown` with `delivery_unknown`. Check the job first. If the text was not saved, check your access to the record and field. Since Zurich, even an admin may also need `snc_required_script_writer_permission`. That is only one possible cause. `update_rejected` is something else: NowSync's own last check stopped the push and nothing was sent. Push again to get a new review.
 
 The review expires after five minutes, or when the clock of the computer is set back to before the review. The update is not sent again, including when the page goes away after the request. A failure after the request is unknown, not a clean refusal.
 
@@ -396,7 +396,7 @@ The command prints a job id, a state, and two lines, `Value` and `Capture`. Exit
 | verified | The instance has the text you sent, the revision moved by one, and the update set has an entry attributable to this push. Value is `matched` and capture is `proven`. |
 | saved | The instance has the text. The update-set entry was not proven. Check the update set yourself. This is not verified. |
 | unknown | Delivery or verification is uncertain. Check the job instead of repeating the push. |
-| rejected | `not_sent` means the update never went out. Fix the reported cause before pushing again. `not_saved` means the check found the record unchanged. |
+| rejected | `not_sent` and `update_rejected` mean the update never went out. Fix the reported cause before pushing again. `not_saved` means the check found the record unchanged. |
 | abandoned | You stopped checking an uncertain push. It might still arrive. |
 | held | Nothing was sent. The problem names the reason. |
 | conflict | The text on the instance is another one. Nothing may have been sent, or the text was sent and the instance now has different text. The value line says which. |

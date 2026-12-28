@@ -319,10 +319,20 @@ func TestRefusedCommands(t *testing.T) {
 
 // Every refusal the contract knows needs words and a next step.
 func TestAdvice(t *testing.T) {
-	for _, problem := range []string{"delivery_unknown", "update_rejected"} {
-		if hint := advice[problem][1]; !strings.Contains(hint, "403") || !strings.Contains(hint, "snc_required_script_writer_permission") {
-			t.Errorf("%s: missing script permission hint: %s", problem, hint)
+	// The last check of NowSync sent nothing, so the instance cannot have refused it.
+	stopped := advice["update_rejected"][0] + "; " + advice["update_rejected"][1]
+	if !strings.Contains(stopped, "nothing was sent") || strings.Contains(stopped, "refused") || strings.Contains(stopped, "role") {
+		t.Error(stopped)
+	}
+	// This job can also be rejected by a later check, and then it cannot be checked again.
+	unknown := advice["delivery_unknown"][1]
+	for _, part := range []string{"if the job is unknown", "possible cause", "403", "snc_required_script_writer_permission"} {
+		if !strings.Contains(unknown, part) {
+			t.Errorf("%q is not in %q", part, unknown)
 		}
+	}
+	if other := advice["unsupported_field"][0]; !strings.Contains(other, "class") {
+		t.Error(other)
 	}
 	for _, outcome := range []domain.Outcome{
 		domain.ProviderUnavailable, domain.ProviderDisconnected, domain.AccountAmbiguous, domain.IdentityChanged, domain.NotSignedIn, domain.TabUnavailable, domain.InstanceUnavailable,

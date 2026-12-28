@@ -332,7 +332,7 @@ export async function update(p:ProviderUpdateParams, connected = ()=>true): Prom
     const checkClass = ['sp_widget','sys_ui_action','sys_script_client','catalog_script_client'].includes(p.table);
     const fields = 'sys_id,sys_mod_count,sys_scope' + (checkClass ? ',sys_class_name' : '');
     const got = await record(fetch, p.table, p.recordId, fields);
-    if (checkClass && (!('row' in got) || got.row.sys_class_name !== p.table)) throw new Refusal('update_rejected');
+    if (checkClass && 'row' in got && got.row.sys_class_name !== p.table) throw new Refusal('unsupported_field');
     const prefs = await result(fetch, table('sys_user_preference', 'name,value', `user=${user.id}^name=sys_update_set`, 10));
     const values = !('access' in prefs) && Array.isArray(prefs.value) ? prefs.value.filter(row => row?.name === 'sys_update_set').map(row => row.value) : undefined;
     const current = values && new Set(values).size === 1 ? values[0] : undefined;

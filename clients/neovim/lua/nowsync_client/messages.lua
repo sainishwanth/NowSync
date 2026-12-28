@@ -1,7 +1,7 @@
 -- Everything the user is told. Script text never gets here.
 local M = {}
 
-local script_hint = '. If a script write gets HTTP 403, you may need the snc_required_script_writer_permission role, even as admin'
+local script_hint = '. One possible cause: the instance refused the script with HTTP 403, because even an admin may need the snc_required_script_writer_permission role'
 
 local outcomes = {
   account_ambiguous = 'two browsers are signed in with different accounts. Open the field from the one you want to use',
@@ -31,8 +31,8 @@ local outcomes = {
   stale_base = 'the text on the instance has changed. Run :NowSyncLocal conflict',
   unresolved_push = 'an earlier push of this record has no known result. Run :NowSyncLocal queue to check it',
   unsaved_edits = 'an editor has unsaved edits of this file, or did not answer. Save them first',
-  unsupported_field = 'NowSync does not handle this table and field',
-  update_rejected = 'the instance refused the update. Check your roles there' .. script_hint,
+  unsupported_field = "NowSync does not handle this table and field, or the record's class is hidden or does not match the table",
+  update_rejected = "NowSync's last check stopped this push and nothing was sent. The record, user, scope or update set may no longer match the review. Push again to get a new one",
   wrong_scope = 'the current scope is not the scope of this record. Change it in ServiceNow',
   wrong_state = 'this job has changed. Run :NowSyncLocal queue to see its state',
   disconnected = 'the connection to the service ended. Try again',

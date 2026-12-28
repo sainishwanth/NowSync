@@ -35,8 +35,14 @@
 
 (ert-deftest nowsync-script-permission-hint ()
   (dolist (job '(((state . "unknown") (problems . ("delivery_unknown")))
-                 ((state . "rejected") (problems . ("update_rejected")))))
-    (should (string-match-p "403.*snc_required_script_writer_permission" (nowsync--describe job)))))
+                 ((state . "rejected") (value . "not_saved") (problems . ("delivery_unknown")))))
+    (should (string-match-p "possible cause.*403.*snc_required_script_writer_permission" (nowsync--describe job)))))
+
+(ert-deftest nowsync-last-check-sent-nothing ()
+  (let ((text (nowsync--describe '((state . "rejected") (problems . ("update_rejected"))))))
+    (should (string-match-p "was not sent.*last check.*nothing was sent" text))
+    (should-not (string-match-p "refused\\|role\\|403" text)))
+  (should (string-match-p "class" (nowsync--explain '((outcome . "unsupported_field"))))))
 
 (ert-deftest nowsync-explains-every-outcome ()
   (should (string-match-p "update set switch.*earlier push.*two minutes.*NowSync popup"

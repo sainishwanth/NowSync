@@ -80,7 +80,13 @@ for (const [table,field,actual] of [
   const {service,change,patches}=await setup(table,{[field]:exact,sys_class_name:actual});
   const reply=await service.ask('provider.update',{...change,field});
   assert.deepEqual(patches(),[]);
-  assert.equal(reply.error.data.outcome,'update_rejected');
+  assert.equal(reply.error.data.outcome,'unsupported_field');
+});
+test('a record that is gone before the push is not called another class',async()=>{
+  const {remote,service,change,patches}=await setup('sp_widget',{link:exact});
+  remote.tables.sp_widget=[];
+  assert.equal((await service.ask('provider.update',{...change,field:'link'})).error.data.outcome,'update_rejected');
+  assert.deepEqual(patches(),[]);
 });
 for (const [table,field] of writable) test(`${table}.${field} is pushed once`,async()=>{
   const fields=table==='sp_widget'?{script:'server',client_script:'client',link:'link',template:'html',css:'style'}:{};

@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-- You can review and push widget client scripts, widget link functions, UI action scripts and catalog client scripts. Each push changes one field. Update the program and browser extension together. The live check of all four fields is still open.
-- A push of a widget, UI action, client script or catalog client script stops if the record’s class is hidden or differs from the reviewed table.
-- The command line and all three editors now suggest checking `snc_required_script_writer_permission` if a script push gets HTTP 403.
+- You can review and push widget client scripts, widget link functions, UI action scripts and catalog client scripts. Each push changes one field. Update the program and browser extension together. On 2026-12-29 one push of each field was checked live on a personal developer instance, as admin: the text matched and the chosen update set captured it.
+- A push of a widget, UI action, client script or catalog client script stops if the record’s class is hidden or differs from the reviewed table. Nothing is sent, and the message gives the class as a possible reason.
+- When NowSync's own last check stops a push (`update_rejected`), the command line and all three editors now say so, and that nothing was sent. Before, they said that the update was refused.
+- When the instance did not confirm a push, they name the missing role `snc_required_script_writer_permission` (HTTP 403) as one possible cause. The advice stays when a later check finds the old text.
 
 - Fix scripts (`sys_script_fix.script`) can be pushed after a review, like the other writable fields. A push saves the text and does not run the script. Update the program and the browser extension together. The live check on a developer instance is still open.
 - An older browser extension that cannot push a field yet now gives "not sent, update the extension" instead of an unknown result.

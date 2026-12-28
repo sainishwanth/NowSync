@@ -83,22 +83,22 @@ other two systems have to be read from CI.
 | Concurrent edits | Automated | `TestChangedSinceReview/revision` before the update, `TestReadBack/concurrent_edit` after it. An edit between the last check and the update is found afterwards, not prevented: see [BROWSER_PROVIDER.md](BROWSER_PROVIDER.md) |
 | Partial batch failure | Partly | `TestPullNamesEveryFailure`, `TestScopeListProblems` for reads. There is no batch push |
 | No automatic replay | Automated | `TestLostAfterSave`, `TestKillAtEveryTransition`, and "a lost reply is not sent again" in the extension |
-| Independent proof for the shipped provider | Partly | On 2026-12-26 build 97ba2d2 was checked in Brave on Linux against a personal developer instance, with one throwaway Script Include. Four pushes (two from the CLI, one each from Neovim 0.13.0 and VS Code 1.150.0) raised the record revision by one each and were captured in the update set, read back with separate REST calls. The Default set, an outdated extension and a changed record stopped the push. Not proven: a second session, an account without the admin role, another table than Script Include, and a lost reply |
+| Independent proof for the shipped provider | Partly | On 2026-12-26 build 97ba2d2 was checked in Brave on Linux against a personal developer instance, with one throwaway Script Include. Four pushes (two from the CLI, one each from Neovim 0.13.0 and VS Code 1.150.0) raised the record revision by one each and were captured in the update set, read back with separate REST calls. The Default set, an outdated extension and a changed record stopped the push. Not proven: a second session, an account without the admin role, and a lost reply. Four fields of other tables are listed below |
 
-### Live check: four more script fields (open)
+### Live check: four more script fields (passed)
 
-Use throwaway records in a non-Default, in-progress set in the same scope. These are starting values, not proof of the instance's mandatory fields. Keep the existing functions. Review and push one comment at a time.
+Checked on 2026-12-29 with build `aae88ee` on a personal developer instance, as admin. Three throwaway records in the Global scope and a non-Default, in-progress update set; one reviewed push per field, with non-ASCII text. Every job ended `verified`. The record and the update set were then read separately.
 
-| Field | Throwaway record | Add | Read back: record and expected `sys_update_xml.name` |
-|---|---|---|---|
-| `sp_widget.client_script` | Unused widget: unique `name`, `data_table=sp_instance` (default), client and link functions | `/* client */` | All five fields; `sp_widget_<id>` |
-| `sp_widget.link` | Same widget, refreshed after the first push | `/* link */` | All five fields; same `sp_widget_<id>` entry |
-| `sys_ui_action.script` | Inactive action: unique `name`, `table=incident`, script | `/* action */` | Action script; `sys_ui_action_<id>` |
-| `catalog_script_client.script` | Inactive script: unique `name`, `type=onLoad`, `applies_to=item`, `cat_item` pointing to a test item, `function onLoad() {}` | `/* catalog */` | Catalog script; `catalog_script_client_<id>` (check parent below) |
+| Field | Value | Capture | `sys_update_xml.name` | Record revision |
+|---|---|---|---|---|
+| `sp_widget.client_script` | matched | proven | `sp_widget_<id>` | 0 to 1 |
+| `sp_widget.link` | matched | proven | `sp_widget_<id>`, the same entry | 1 to 2 |
+| `sys_ui_action.script` | matched | proven | `sys_ui_action_<id>` | 0 to 1 |
+| `catalog_script_client.script` | matched | proven | `catalog_script_client_<id>` | 0 to 1 |
 
-Before and after each push, read the record by `sys_id` and the set's `sys_update_xml` rows whose `name` ends in that ID. Compare `sys_class_name` and `sys_update_name` on the record with the entry's `name`. Check `update_set`, `sys_id`, `sys_mod_count`, `sys_updated_on` and `sys_updated_by` on the entry. Expect one record revision, only the reviewed field changed, and a new entry or a higher entry revision.
+A catalog client script is captured under its own table name, not as `sys_script_client_<id>`. The capture check looks for exactly that name.
 
-Capture looks for `<reviewed table>_<id>`. The docs do not settle whether a catalog script uses the child name or `sys_script_client_<id>`. Record the actual name. A parent entry alone is not proof under the current check.
+Not proven live: an account without the admin role, a refusal with HTTP 403, a record of another or hidden class, and another scope than Global. The wording of refused pushes and the outcome for another class changed after this build; automated tests cover them.
 
 ## Performance
 

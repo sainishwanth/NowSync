@@ -491,6 +491,10 @@ func (h *hub) verify(ctx context.Context, from []*browser.Provider, j *store.Job
 	a.Job.Revision = &o.Field.Revision
 	event := o.Event(u)
 	var problems []string
+	// Without an answer the instance may have refused the update, so that advice stays.
+	if evidence.Value == d.Unsaved && a.Confirmed == "" {
+		problems = append(problems, "delivery_unknown")
+	}
 	if err != nil {
 		event = d.Uncertain
 	}

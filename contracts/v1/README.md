@@ -116,7 +116,8 @@ For provider.capture return all sys_update_xml entries for exactly the requested
 the entry’s own sys_mod_count. Return [] only for known absence. Report inaccessible evidence as capture_unknown.
 For provider.update check the supplied account, scope, set and record revision, and again that the set is not a default
 one (`is_default`, or the name "Default"), then PATCH the single allowlisted field once. Never retry. Return the updated
-record metadata. Use update_rejected only for a definite refusal.
+record metadata. Use update_rejected only when this last check stops the update before the PATCH. A record whose class is hidden or
+is not the requested table gets unsupported_field.
 
 Once the PATCH was handed to the instance, answer every failure with `instance_unavailable`. The service relies on it:
 `not_signed_in`, `tab_unavailable`, `provider_unavailable`, `unsupported_field`, `too_large`, `method_not_found`,
@@ -127,7 +128,8 @@ Both operations have a 20 second deadline.
 
 The revision in the reply to provider.update is kept. A later read with an older revision comes from a cache or replica: it
 leaves the job unknown. When no reply came, `job.reconcile` answers `unknown` for an unchanged record until two minutes after the
-dispatch, and `rejected` with the value `not_saved` only later. Until then the record accepts no other push.
+dispatch, and `rejected` with the value `not_saved` only later. That job keeps the problem `delivery_unknown`, because the
+instance may have refused the update. Until then the record accepts no other push.
 See fixtures/messages.json for complete request and reply examples. session.describe remains unsupported.
 
 ## Rules for the browser
@@ -205,7 +207,7 @@ Every error has `error.data.outcome`. `message` repeats it and is not meant for 
 | -32000 | `too_large` | The text does not fit into one message |
 | -32000 | `invalid_reply` | The browser returned something else than was asked: report a bug |
 | -32000 | `busy` | Wait for running operations |
-| -32000 | `unsupported_field` | NowSync does not handle this table and field |
+| -32000 | `unsupported_field` | NowSync does not handle this table and field, or the record's class is hidden or does not match the table |
 | -32000 | `field_unavailable` | `access` says why: `missing`, `hidden` or `denied` |
 | -32000 | `not_in_workspace` | The file does not belong to a record |
 | -32000 | `file_unavailable` | The file or folder cannot be read or written, or is in use |
