@@ -124,7 +124,7 @@ emacs -Q --batch -L clients/emacs -l clients/emacs/tests/nowsync-test.el -f ert-
 
 The tests use a fake instance and do not contact ServiceNow. Run them yourself before a release. A workflow for hosted CI is configured for Linux, Windows and macOS, but the recorded results are mostly from Linux. [QUALIFICATION.md](docs/planning/QUALIFICATION.md) lists what is proven and what still needs a real machine or instance. `npm run test:editor` in `clients/vscode` runs a real VS Code.
 
-On 2026-12-26 one Script Include was pushed four times to a personal developer instance, from Brave on Linux: twice from the command line, once from Neovim and once from VS Code. The value and the update set entry were confirmed each time. Other tables, including fix scripts, an account without the admin role and a lost reply have not been tried on an instance.
+On 2026-12-26 one Script Include was pushed four times to a personal developer instance, from Brave on Linux: twice from the command line, once from Neovim and once from VS Code. The value and the update set entry were confirmed each time. On 2026-12-28 a fix script was pushed there the same way from the command line; it was not run. Other tables, an account without the admin role and a lost reply have not been tried on an instance.
 
 `npm run e2e` in `clients/browser` drives the toolbar in a temporary browser profile. Set `BROWSER_PATH` to Chrome, Brave or Chromium. It does not sign in anywhere.
 
