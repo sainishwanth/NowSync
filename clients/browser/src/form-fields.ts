@@ -25,6 +25,7 @@
   let statusAnnouncer:HTMLElement|null = null;
   let panelWidth = 380; // the width that the user chose, kept until the page goes away
   let fitPanel = () => {};
+  let hidePasswords = () => {};
 
   // Load initial double-click preference.
   chrome.storage.local.get('doubleClickFields').then(r => {
@@ -178,7 +179,7 @@
       panelHost = null;
     }
     statusAnnouncer = null;
-    fitPanel = () => {};
+    fitPanel = hidePasswords = () => {};
     if (restoreFocus && previousFocus && previousFocus.isConnected) {
       previousFocus.focus();
     }
@@ -354,6 +355,18 @@
       listEl.replaceChildren(...rows.map(row => row.li));
     }
 
+    // The form can add a password field at any time, for example in a section that loads late.
+    hidePasswords = () => {
+      const secret = passwordColumns(savedTable);
+      rows = rows.map(row => {
+        if (row.stored === undefined || !secret.includes(row.column)) return row;
+        const hidden = buildRow({column:row.column, label:row.label, onForm:true, note:'hidden'});
+        hidden.li.hidden = row.li.hidden;
+        row.li.replaceWith(hidden.li);
+        return hidden;
+      });
+    };
+
     function compare() {
       const skipped:string[] = [];
       for (const row of rows) {
@@ -400,6 +413,12 @@
     async function load() {
       const mine = ++seq;
       const startHref = location.href;
+      // Labels that are still missing would leave a password field unnoticed.
+      if (document.readyState === 'loading') {
+        noteEl.textContent = 'Waiting for the form…';
+        await new Promise(done => document.addEventListener('DOMContentLoaded', done, {once:true}));
+        if (!open || mine !== seq) return;
+      }
       // The form can add labels after it opens, for example in a section that loads late.
       labels = findLabels();
       labelMap = new Map();
@@ -531,6 +550,7 @@
       if (location.href !== openedHref || currentUniqueValue() !== openedRecordId) {
         closePanel(false);
       }
+      hidePasswords();
     }, 500);
   }
 
@@ -568,9 +588,9 @@
       if (m.via === 'palette') closePanel(true);
       const closes = open;
       toggle(m.via === 'popup' ? 'popup' : 'keyboard');
-      // The palette still has the focus. It leaves a note where it found it, which only scripts of NowSync can see.
+      // An open palette still has the focus. It leaves a note where it found it, which only scripts of NowSync can see.
       const before = (document as any).nowsyncFocus as HTMLElement|undefined;
-      if (m.via === 'palette' && open && before?.isConnected) previousFocus = before;
+      if (m.via !== 'popup' && open && before?.isConnected) previousFocus = before;
       reply({fields:open || closes});
     } else if (m?.do === 'fields-disconnect') {
       teardown();

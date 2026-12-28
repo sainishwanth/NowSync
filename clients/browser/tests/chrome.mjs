@@ -43,7 +43,7 @@ export class Chrome {
       sendMessage:async(tabId,message,options)=>{
         this.sent.push({tabId,message,...options});
         const tab=this.open.find(t=>t.id===tabId);
-        return message.do==='toggle-palette' && tab?.palette ? {palette:true} : message.do==='toggle-fields' && tab?.fields ? {fields:!tab.noPanel} : undefined;
+        return ['toggle-palette','open-palette'].includes(message.do) && tab?.palette ? tab.keepsFocus ? {problem:'focus_taken'} : {palette:true} : message.do==='toggle-fields' && tab?.fields ? {fields:!tab.noPanel} : undefined;
       },
       reload:async tabId=>{ this.reloaded.push(tabId); }};
     this.scripting={
@@ -110,12 +110,13 @@ export class Chrome {
       return new Response(r.body,{status:r.status,headers:{'content-type':r.type}});
     };
     const page=f=>({location:new URL(f.url),g_form:world==='MAIN'?f.g_form:undefined,g_ck:world==='MAIN'?f.g_ck:undefined});
-    const labels=(frame.labels??[]).map(id=>({id,getAttribute:()=>null}));
+    const labels=(frame.labels??[]).map(id=>({id,getAttribute:()=>frame.types?.[id]??null}));
     const unique={value:frame.unique};
-    const document={getElementById:id=>id==='sys_uniqueValue'?unique:null,
+    const document={readyState:frame.loading?'loading':'complete',getElementById:id=>id==='sys_uniqueValue'?unique:null,
       querySelectorAll:selector=>{
         if (selector.startsWith('iframe')) return tab.children.filter(f=>f.main).map(f=>({contentWindow:page(f)}));
         if (selector.includes('label.')) return labels;
+        if (selector.includes('password')) return (frame.passwordInputs??[]).map(id=>({id}));
         if (selector.includes('sys_uniqueValue')) return frame.duplicateUnique?[unique,{...unique}]:frame.unique?[unique]:[];
         return [];
       }};

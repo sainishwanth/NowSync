@@ -23,6 +23,7 @@ class Element {
   constructor(tag){ this.tagName=String(tag).toUpperCase(); }
   setAttribute(name,value){ this.attributes[name]=String(value); if (name==='id') this.id=String(value); }
   getAttribute(name){ return this.attributes[name]; }
+  hasAttribute(name){ return name in this.attributes; }
   removeAttribute(name){ delete this.attributes[name]; }
   get textContent(){ return this.children.map(child=>typeof child==='string'?child:child.textContent).join(''); }
   set textContent(text){ this.children=[String(text)]; }
@@ -33,7 +34,7 @@ class Element {
     }
   }
   replaceChildren(...items){ this.children=[]; this.append(...items); }
-  attachShadow(){ return this.shadow=new Element('shadow'); }
+  attachShadow(){ this.shadow=new Element('shadow'); this.shadow.host=this; return this.shadow; }
   remove(){
     this.isConnected=false;
     if (this.parent) this.parent.children=this.parent.children.filter(child=>child!==this);
@@ -85,7 +86,8 @@ async function page({top=true}={}) {
   document.readyState='complete';
   document.hasFocus=()=>true;
   document.getElementById=()=>null;
-  document.querySelectorAll=selector=>selector.startsWith('iframe')?frames:[];
+  let walks=0;
+  document.querySelectorAll=selector=>{ if (selector==='*') walks++; return selector.startsWith('iframe')?[...frames]:[]; };
   const window=new Element('window');
   window.document=document;
   window.location=location;
@@ -98,10 +100,13 @@ async function page({top=true}={}) {
   own(window);
   const prior=own(new Element('input'));
   prior.focus();
+  // From outside, a focus inside the closed root looks like a focus on its host. The tests can see the real element.
+  const outside=node=>{ let top=node; while (top?.parent) top=top.parent; return top?.host ?? node; };
+  const seen=new Proxy(document,{get:(target,name)=>name==='activeElement'?outside(target.activeElement):target[name]});
   function inject(){
     runInNewContext(script,{
       chrome:{runtime:chrome.runtime,storage:chrome.storage},
-      queueMicrotask,window,document,location,Element,HTMLElement:Element,Node:Element,
+      queueMicrotask,window,document:seen,location,Element,HTMLElement:Element,Node:Element,
       navigator:{platform:'Linux',clipboard:{writeText:async text=>{ clipboard.push(text); }}},
       setInterval(fn){ intervals.add(fn); return fn; },
       clearInterval(fn){ intervals.delete(fn); },
@@ -129,11 +134,12 @@ async function page({top=true}={}) {
   // The shell with a form or a list in its frame. name is what the worker calls the form.
   function show(id,name){
     const url=new URL(origin+(id?'/incident.do?sys_id='+id:'/syslog_list.do'));
-    frames[0]={contentDocument:{location:url,readyState:'complete',getElementById:()=>id?{value:id}:null}};
+    if (frames[0]) frames[0].isConnected=false;
+    frames[0]={isConnected:true,contentDocument:{location:url,readyState:'complete',getElementById:()=>id?{value:id}:null}};
     form=name;
   }
   const advance=()=>{ for (const fn of intervals) fn(); };
-  return {show,advance,frames,chrome,document,body,location,requests,clipboard,intervals,timeouts,window,prior,host,shadow,input,status,options,open,inject,key,answers,
+  return {setForm(name){ form=name; },walks:()=>walks,show,advance,frames,chrome,document,body,location,requests,clipboard,intervals,timeouts,window,prior,host,shadow,input,status,options,open,inject,key,answers,
     setRows(next){ rows=next; },setFound(next){ found=next; }};
 }
 
@@ -262,7 +268,7 @@ test('a click outside closes and restores focus; a click on a row runs it',async
 });
 
 test('a late reply, navigation, disconnect, a lost origin and an extension reload all remove or ignore it',async()=>{
-  const {open,chrome,host,location,window,intervals,requests,input,inject,key}=await page();
+  const {open,chrome,host,window,intervals,requests,input,inject,key}=await page();
   let release;
   chrome.runtime.sendMessage=async message=>{
     requests.push(message);
@@ -281,11 +287,6 @@ test('a late reply, navigation, disconnect, a lost origin and an extension reloa
   await open();
   window.fire('pagehide');
   assert.equal(host(),undefined);
-  await open();
-  location.href=origin+'/other.do';
-  for (const fn of intervals) fn();
-  assert.equal(host(),undefined);
-  location.href=origin+'/incident.do?sys_id='+ids.record;
   await open();
   chrome.storage.onChanged.emit({origins:{newValue:[origin]}},'local');
   assert.ok(host());
@@ -378,13 +379,272 @@ test('typing in the results goes back to the commands for that text',async()=>{
   assert.match(options()[0].textContent,/Search scripts/);
 });
 
-test('a row of a page that has moved on is not run',async()=>{
-  const {open,location,clipboard,host,key}=await page();
+test('a row of a form that is the top page is not run after its URL has changed',async()=>{
+  for (const act of [p=>p.key('Enter'),p=>p.advance(),p=>p.window.fire('hashchange'),p=>p.window.fire('popstate')]) {
+    const p=await page();
+    p.document.getElementById=()=>({value:ids.record});
+    p.setForm('form 1');
+    await p.open();
+    p.location.href=origin+'/other.do';
+    act(p);
+    await tick();
+    assert.equal(p.clipboard.length,0);
+    assert.equal(p.host(),undefined);
+  }
+});
+
+test('only the URL of the top page changes: the palette stays with its text and choice, and asks again',async()=>{
+  for (const act of [p=>p.advance(),p=>p.window.fire('hashchange'),p=>p.window.fire('popstate')]) for (const name of ['form 1',undefined]) {
+    const p=await page();
+    const {open,show,location,host,input,options,requests,key,clipboard,document}=p;
+    const asked=()=>requests.filter(message=>message.do==='palette-query').length;
+    if (name) show(ids.record,name);
+    await open();
+    input().value='copy';
+    input().fire('input');
+    await tick();
+    key('ArrowDown');
+    const before=asked();
+    location.href=origin+'/shell?target=x';
+    act(p);
+    await tick();
+    assert.ok(host());
+    assert.equal(document.activeElement,input());
+    assert.equal(input().value,'copy');
+    assert.equal(asked(),before+1);
+    assert.equal(options()[1].getAttribute('aria-selected'),'true');
+    act(p);
+    await tick();
+    assert.equal(asked(),before+1,'once');
+    location.href=origin+'/shell?target=y';
+    key('Enter');
+    await tick();
+    assert.equal(clipboard.length,1,'the row is still for the same form');
+  }
+});
+
+test('an answer that comes after only the top URL changed still counts',async()=>{
+  const {open,location,chrome,options,status,setRows,key}=await page();
+  setRows([{group:'Search',title:'Search',find:'Greeting'}]);
   await open();
-  location.href=origin+'/other.do';
+  const answer=Promise.withResolvers();
+  chrome.runtime.sendMessage=()=>answer.promise;
+  key('Enter');
+  location.href=origin+'/shell?target=x';
+  answer.resolve({matches:[{name:'Greeting',kind:'Script Include',scope:'global',open:{}}],notice:'1 script.'});
+  await tick();
+  assert.match(options()[0].textContent,/^Greeting /);
+  assert.equal(status().textContent,'1 script.');
+});
+
+test('asking again neither wipes the result of an action nor stops the closing after a copy',async()=>{
+  const {open,show,location,advance,chrome,status,host,setRows,key,timeouts}=await page();
+  show(ids.record,'form 1');
+  setRows([{group:'This record',title:'Open in editor',run:'editor'}]);
+  await open();
+  const send=chrome.runtime.sendMessage;
+  chrome.runtime.sendMessage=async message=>message.do==='palette-editor'?{status:'Opened in Neovim.'}:send(message);
   key('Enter');
   await tick();
-  assert.equal(clipboard.length,0);
+  location.href=origin+'/shell?target=x';
+  advance();
+  await tick();
+  assert.equal(status().textContent,'Opened in Neovim.');
+  key('Escape');
+  setRows([{group:'This record',title:'Copy sys_id',copy:ids.record}]);
+  await open();
+  key('Enter');
+  await tick();
+  location.href=origin+'/shell?target=y';
+  advance();
+  await tick();
+  assert.equal(status().textContent,'Copied');
+  for (const {fn} of [...timeouts]) fn();
+  assert.equal(host(),undefined);
+});
+
+test('a form that changes while its URL change is looked up closes the palette, and a waiting Enter runs nothing',async()=>{
+  const {open,show,location,advance,chrome,host,key,clipboard}=await page();
+  show(ids.record,'form 1');
+  await open();
+  const answer=Promise.withResolvers();
+  chrome.runtime.sendMessage=()=>answer.promise;
+  location.href=origin+'/shell?target=x';
+  advance();
+  key('Enter');
+  show(ids.other,'form 2');
+  answer.resolve({rows:[{group:'This record',title:'Copy sys_id',copy:ids.other}],form:'form 2'});
+  await tick();
+  assert.equal(host(),undefined);
+  assert.deepEqual(clipboard,[]);
+});
+
+test('a frame that moves while a typed text is looked up is looked up again',async()=>{
+  const {open,show,input,options,requests,chrome,host,advance,key,clipboard}=await page();
+  show(ids.record,'form 1');
+  await open();
+  const answers=[];
+  chrome.runtime.sendMessage=message=>{ requests.push(message); return new Promise(resolve=>answers.push(resolve)); };
+  input().value='copy';
+  input().fire('input');
+  key('Enter');
+  show(ids.other,'form 2');
+  answers[0]({rows:[{group:'This record',title:'Copy sys_id',copy:ids.record}],form:'form 1'});
+  await tick();
+  assert.equal(answers.length,2);
+  assert.deepEqual(clipboard,[],'not from the first answer');
+  assert.equal(requests.at(-1).text,'copy');
+  answers[1]({rows:[{group:'This record',title:'Copy sys_id',copy:ids.other}],form:'form 2'});
+  await tick();
+  advance();
+  assert.ok(host());
+  assert.equal(options().length,1);
+  assert.deepEqual(clipboard,[ids.other]);
+});
+
+test('a page that keeps the focus gets no palette, and one that takes it for good closes it with a reason',async()=>{
+  const {open,answers,host,prior,document,requests,timeouts}=await page();
+  const focus=prior.constructor.prototype.focus;
+  prior.constructor.prototype.focus=function(){ if (this===prior) focus.call(this); }; // the rest is inert
+  try { await open(); } finally { prior.constructor.prototype.focus=focus; }
+  assert.equal(host(),undefined);
+  assert.deepEqual({...answers.at(-1)},{problem:'focus_taken'});
+  assert.equal(document.activeElement,prior);
+  await open();
+  assert.deepEqual({...answers.at(-1)},{palette:true});
+  prior.focus();
+  await tick();
+  prior.addEventListener('blur',()=>prior.focus());
+  prior.constructor.prototype.focus=function(){ if (this===prior) focus.call(this); };
+  try {
+    document.activeElement=prior;
+    for (const {fn} of [...timeouts]) fn();
+    await tick();
+  } finally { prior.constructor.prototype.focus=focus; }
+  assert.equal(host(),undefined);
+  assert.deepEqual({...requests.at(-1)},{do:'palette-lost'});
+});
+
+test('a box that the page removed counts as closed',async()=>{
+  const {open,host,window,document,advance,answers}=await page();
+  await open();
+  host().remove();
+  advance();
+  assert.equal(document.nowsyncFocus,undefined,'nothing of it is left');
+  await open();
+  host().remove();
+  assert.equal(window.fire('keydown',{key:'Escape',target:document.body}).stopped,false,'the page gets its Escape');
+  for (const wait of [()=>{},advance]) {
+    await open();
+    assert.ok(host(),'the next shortcut opens a new one');
+    assert.deepEqual({...answers.at(-1)},{palette:true});
+    host().remove();
+    wait();
+  }
+  await open();
+  assert.ok(host());
+});
+
+test('the page is searched for its frame once, and at most once for each answer without one',async()=>{
+  const {open,show,advance,walks,input}=await page();
+  await open();
+  const type=async()=>{ input().value+='x'; input().fire('input'); await tick(); };
+  let before=walks();
+  await type();
+  assert.equal(walks(),before+1);
+  show(ids.record,'form 1');
+  advance();
+  await tick();
+  before=walks();
+  await type();
+  advance();
+  await type();
+  assert.equal(walks(),before);
+  show(ids.record,'form 1'); // the shell puts in a new frame
+  advance();
+  assert.equal(walks(),before+1);
+});
+
+test('a page that takes long to search is searched less often',async()=>{
+  const {open,document,advance,walks}=await page();
+  await open();
+  const query=document.querySelectorAll;
+  document.querySelectorAll=selector=>{
+    if (selector==='*') { const end=Date.now()+60; while (Date.now()<end); }
+    return query(selector);
+  };
+  const before=walks();
+  for (let i=0;i<6;i++) advance();
+  assert.equal(walks(),before+2);
+});
+
+test('the palette gives way to the fields panel that a shortcut opened, and tells it where the focus was',async()=>{
+  const {open,document,prior,host,key}=await page();
+  await open();
+  assert.equal(document.nowsyncFocus,prior);
+  const panel=document.createElement('div');
+  panel.setAttribute('data-nowsync-panel','1');
+  panel.focus();
+  await tick();
+  assert.equal(host(),undefined);
+  assert.equal(document.activeElement,panel);
+  assert.equal(document.nowsyncFocus,undefined);
+  await open();
+  key('Escape');
+  assert.equal(document.nowsyncFocus,undefined);
+});
+
+test('a key typed right after Enter on Show fields does not keep the palette open',async()=>{
+  const {open,document,input,host,setRows,key}=await page();
+  setRows([{group:'This record',title:'Show fields',run:'fields'}]);
+  await open();
+  key('Enter');
+  input().value='show fieldsx';
+  input().fire('input');
+  const panel=document.createElement('div');
+  panel.setAttribute('data-nowsync-panel','1');
+  panel.focus();
+  await tick();
+  assert.equal(host(),undefined);
+  assert.equal(document.activeElement,panel);
+});
+
+test('the page does not hear the rest of the key that closed the palette, also inside its frame',async()=>{
+  const {open,window,document,prior,key,host}=await page();
+  const frame=new window.constructor('window'), inner=new window.constructor('document');
+  inner.defaultView=frame;
+  inner.activeElement={};
+  for (const at of [window,frame]) {
+    document.activeElement=prior;
+    prior.ownerDocument=at===frame?inner:document;
+    const rest=(type,more)=>at.fire(type,{key:'Escape',target:prior,...more});
+    await open();
+    key('Escape');
+    assert.equal(host(),undefined);
+    const again=rest('keydown',{repeat:true});
+    assert.deepEqual([again.stopped,again.defaultPrevented],[true,true]);
+    assert.equal(at.fire('keydown',{key:'x',target:prior}).stopped,false,'another key');
+    assert.equal(rest('keyup').stopped,true);
+    for (const type of ['keydown','keyup']) assert.equal(rest(type).stopped,false,'the next press belongs to the page');
+    // The key can come up in another tab. Then its next press is a new one too.
+    document.activeElement=prior;
+    await open();
+    key('Escape');
+    for (const type of ['keydown','keyup']) assert.equal(rest(type).stopped,false);
+  }
+  assert.ok([...frame.listeners.values()].every(set=>!set.size),'nothing stays in the frame');
+});
+
+test('open does not close a palette that is already open',async()=>{
+  const {chrome,open,host,input,document}=await page();
+  const ask=()=>{ let answer; chrome.runtime.onMessage.emit({do:'open-palette'},{},reply=>{ answer=reply; }); return answer; };
+  assert.deepEqual({...ask()},{palette:true});
+  await tick();
+  const first=host();
+  assert.deepEqual({...ask()},{palette:true});
+  assert.equal(host(),first);
+  assert.equal(document.activeElement,input());
+  await open();
   assert.equal(host(),undefined);
 });
 
@@ -416,16 +676,17 @@ test('Show fields hands the focus to the panel, or stays open with the reason',a
   await tick();
   assert.match(status().textContent,/Could not identify/);
   assert.equal(document.activeElement,input());
-  assert.equal(document.nowsyncFocus,undefined);
   document.body.focus();
   await tick();
   assert.equal(document.activeElement,input(),'the box holds the focus again');
   reply={};
   key('Enter');
   const panel=document.createElement('input');
+  panel.setAttribute('data-nowsync-panel','1');
   panel.focus();
   await tick();
   assert.equal(host(),undefined);
+  assert.equal(document.nowsyncFocus,undefined);
   assert.equal(document.activeElement,panel,'closing leaves the focus in the panel');
   chrome.runtime.sendMessage=send;
 });
@@ -477,7 +738,7 @@ test('an action names the form that its row was made for',async()=>{
 });
 
 test('a page that takes the focus loses it to the box, and does not hear that',async()=>{
-  const {open,document,window,prior,input,host,timeouts}=await page();
+  const {open,document,window,prior,input,host,timeouts,requests}=await page();
   await open();
   prior.focus();
   await tick();
@@ -495,10 +756,11 @@ test('a page that takes the focus loses it to the box, and does not hear that',a
     await tick();
   }
   assert.ok(taken>0 && taken<500,'a limited number of times for each timer: '+taken);
+  assert.equal(host(),undefined,'and then the palette gives up');
+  assert.equal(requests.at(-1).do,'palette-lost');
   prior.listeners.clear();
-  for (const {fn} of [...timeouts]) fn();
-  await tick();
-  assert.equal(document.activeElement,input());
+  timeouts.clear();
+  await open();
   for (const type of ['focus','focusin']) {
     assert.equal(window.fire(type,{target:host()}).stopped,true,type);
     assert.equal(window.fire(type,{target:prior}).stopped,false,type);

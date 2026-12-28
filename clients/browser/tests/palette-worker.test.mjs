@@ -5,6 +5,7 @@ import {Chrome} from './chrome.mjs';
 import {Service} from './service.mjs';
 import {start} from '../dist/background.js';
 import {supported} from '../dist/contract.js';
+import {globalSet,puts,target} from './switcher.mjs';
 
 function form(table='incident') {
   return {getTableName:()=>table,getUniqueValue:()=>ids.record,isNewRecord:()=>false,modified:false};
@@ -106,15 +107,27 @@ test('a switch that starts during a search does not lose the search',async()=>{
   new Service(chrome);
   start();
   await connect();
-  let switching;
-  instance.before=path=>{
-    if (!switching && path.includes('/sys_script_include?')) switching=ask({do:'switch-set',origin,target:{id:ids.set}});
+  instance.tables.sys_update_set.push({...globalSet});
+  instance.tables.sys_script_include=[{sys_id:ids.record,name:'Greeting',sys_class_name:'sys_script_include',sys_scope:'global','sys_scope.scope':'global'}];
+  // The search answers only after the switch is done.
+  let switched;
+  const execute=chrome.scripting.executeScript;
+  chrome.scripting.executeScript=async options=>{
+    const reply=await execute(options);
+    if (!switched && options.args?.[1]?.includes?.('/sys_script_include?')) {
+      switched=ask({do:'switch-set',origin,target,allowScopeChange:true});
+      await switched;
+    }
+    return reply;
   };
   const found=await ask({do:'palette-find',text:'Greeting'},chrome.sender(tab));
-  assert.ok(switching);
-  await switching;
+  const result=await switched;
+  assert.equal(result.ok,true);
+  assert.equal(result.problem,undefined);
+  assert.equal(puts(instance).length,2,'the scope and the set, once each');
   assert.equal(found.dropped,undefined);
-  assert.ok(found.notice);
+  assert.deepEqual(found.matches.map(match=>match.name),['Greeting']);
+  assert.match(found.notice,/^1 script\./);
 });
 
 test('long text is read whole, never in part',async()=>{
@@ -171,7 +184,7 @@ test('the shortcut and the popup open the palette only while this tab is connect
   assert.deepEqual(chrome.sent.at(-1),{tabId:tab.id,documentId:tab.document,message:{do:'toggle-palette'}});
   chrome.sent.length=0;
   assert.deepEqual(await ask({do:'command-palette',origin,tabId:tab.id}),{});
-  assert.equal(chrome.sent.at(-1).message.do,'toggle-palette');
+  assert.equal(chrome.sent.at(-1).message.do,'open-palette','the button never closes an open one');
   assert.equal((await ask({do:'command-palette',origin:'https://evil.example',tabId:tab.id})).problem,'not_connected');
   const moved=chrome.tab('https://evil.example/incident.do',{active:true});
   assert.equal((await ask({do:'command-palette',origin,tabId:moved.id})).problem,'tab_unavailable');
@@ -182,13 +195,13 @@ test('the first shortcut or click opens the palette in a page that still loads',
   new Service(chrome);
   start();
   await connect();
-  for (const open of [tab=>Promise.all(chrome.commands.onCommand.emit('command-palette',tab)),tab=>ask({do:'command-palette',origin,tabId:tab.id})]) {
+  for (const [message,open] of [['toggle-palette',tab=>Promise.all(chrome.commands.onCommand.emit('command-palette',tab))],['open-palette',tab=>ask({do:'command-palette',origin,tabId:tab.id})]]) {
     // The registered script waits until this page is idle.
     const tab=chrome.tab('/incident.do?sys_id='+ids.record,{active:true,loading:true});
     chrome.sent.length=0;
     await open(tab);
     assert.equal(tab.palette,true);
-    assert.deepEqual(chrome.sent.map(item=>item.message.do),['toggle-palette'],'one click, one message');
+    assert.deepEqual(chrome.sent.map(item=>item.message.do),[message],'one click, one message');
     assert.equal(chrome.badge,'');
   }
 });
@@ -340,11 +353,10 @@ test('a search that finishes after a move or a disconnect is dropped',async()=>{
   new Service(chrome);
   start();
   await connect();
-  instance.before=path=>{ if (path.includes('/sys_script_include?')) tab.url=origin+'/sys_script_include_list.do'; };
+  instance.before=path=>{ if (path.includes('/sys_script_include?')) tab.document='moved'; };
   const moved=await ask({do:'palette-find',text:'Greeting'},chrome.sender(tab));
   assert.equal(moved.dropped,true);
   assert.equal(moved.matches,undefined);
-  tab.url=origin+'/now/workspace/home';
   let saw=false;
   instance.before=path=>{
     if (!saw && path.includes('/sys_script_include?')) {
@@ -357,6 +369,56 @@ test('a search that finishes after a move or a disconnect is dropped',async()=>{
   await tick();
   assert.equal(gone.dropped,true);
   assert.equal(chrome.scripts.size,0);
+});
+
+test('a new URL of the same document does not drop an answer or an action',async()=>{
+  const {instance,tab}=setup('/now/workspace/home');
+  delete tab.g_form;
+  for (const {table} of supported) instance.tables[table]??=[];
+  new Service(chrome);
+  start();
+  await connect();
+  const execute=chrome.scripting.executeScript;
+  let step=0;
+  chrome.scripting.executeScript=options=>{ tab.url=origin+'/now/workspace/home?step='+ ++step; return execute(options); };
+  const sender=chrome.sender(tab);
+  assert.ok((await ask({do:'palette-query',text:''},sender)).rows.length);
+  assert.ok((await ask({do:'palette-find',text:'Greeting'},sender)).notice);
+  assert.deepEqual(await ask({do:'palette-open',kind:'goto',key:'syslog'},sender),{});
+  assert.equal(chrome.created.length,1);
+});
+
+test('a page that keeps or takes the keyboard is named as the reason',async()=>{
+  const {tab}=setup();
+  new Service(chrome);
+  start();
+  await connect();
+  tab.keepsFocus=true;
+  assert.deepEqual(await ask({do:'command-palette',origin,tabId:tab.id}),{problem:'focus_taken'});
+  await Promise.all(chrome.commands.onCommand.emit('command-palette',tab));
+  assert.equal(chrome.badge,'!');
+  assert.match(chrome.title,/keeps the keyboard/);
+  tab.keepsFocus=false;
+  await Promise.all(chrome.commands.onCommand.emit('command-palette',tab));
+  assert.deepEqual([chrome.badge,chrome.title],['','NowSync']);
+  assert.deepEqual(await ask({do:'palette-lost',text:'forged'},chrome.sender(tab)),{});
+  assert.equal(chrome.badge,'!');
+  assert.match(chrome.title,/keeps the keyboard/);
+  assert.doesNotMatch(chrome.title,/forged/);
+});
+
+test('a page that is busy for a while is called busy, at both steps',async()=>{
+  const {tab}=setup();
+  new Service(chrome);
+  start();
+  await connect();
+  const execute=chrome.scripting.executeScript;
+  for (const busy of [options=>options.func,options=>options.files]) {
+    chrome.scripting.executeScript=options=>busy(options) ? new Promise(()=>{}) : execute(options);
+    assert.deepEqual(await ask({do:'command-palette',origin,tabId:tab.id}),{problem:'page_busy'});
+  }
+  await Promise.all(chrome.commands.onCommand.emit('command-palette',tab));
+  assert.equal(chrome.title,'NowSync: The page is busy. Try again.');
 });
 
 test('open in editor uses the inspected record and the saved editor, never the message',async()=>{

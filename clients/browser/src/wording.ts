@@ -54,4 +54,6 @@ export function searchProblem(outcome:string) {
   return outcome === 'not_signed_in' || outcome === 'instance_unavailable' ? message+' If you are signed in, try again from a classic form.' : message;
 }
 export const paletteProblem = (problem?:string)=>problem === 'not_connected' ? advice.not_connected
+  : problem === 'page_busy' ? 'The page is busy. Try again.'
+  : problem === 'focus_taken' ? 'This page keeps the keyboard, for example in an open dialog. Close it and try again.'
   : 'The command palette could not open in this page. Reload the page and try again.';

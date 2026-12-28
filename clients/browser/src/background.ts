@@ -232,16 +232,17 @@ export function start(offers = {needed,optional}) {
   }
 
   // The page that asked for something from the palette, as the browser names it.
-  type Page = {tabId:number; origin:string; documentId:string; href:string};
-  async function topPage(tabId:number, origin:string):Promise<Page|undefined> {
+  type Page = {tabId:number; origin:string; documentId:string};
+  async function topPage(tabId:number, origin:string, late?:()=>void):Promise<Page|undefined> {
     try {
-      const [found] = await within(1500,chrome.scripting.executeScript({target:{tabId},injectImmediately:true,func:()=>location.href}),()=>[]);
-      if (found?.documentId && found.result && new URL(found.result).origin === origin) return {tabId,origin,documentId:found.documentId,href:found.result};
+      const [found] = await within(1500,chrome.scripting.executeScript({target:{tabId},injectImmediately:true,func:()=>location.href}),()=>{ late?.(); return []; });
+      if (found?.documentId && found.result && new URL(found.result).origin === origin) return {tabId,origin,documentId:found.documentId};
     } catch { return; }
   }
-  async function samePage({tabId,origin,documentId,href}:Page) {
+  // A page can change its URL at any time. The palette itself checks that its form is still the same.
+  async function samePage({tabId,origin,documentId}:Page) {
     const now = await topPage(tabId,origin);
-    return origins.has(origin) && now?.documentId === documentId && now.href === href;
+    return origins.has(origin) && now?.documentId === documentId;
   }
   async function askingPage({tab,frameId,documentId,url}:chrome.runtime.MessageSender) {
     if (tab?.id == null || frameId !== 0 || !url) return;
@@ -298,21 +299,32 @@ export function start(offers = {needed,optional}) {
       const choose = ['choose','not_found','not_configured'].includes(last.result?.route ?? '');
       return {status:explain(last)+(choose ? ' The NowSync popup has the list of editors.' : '')};
     }
+    if (m.do === 'palette-lost') {
+      await markPalette(tabId,'focus_taken');
+      return {};
+    }
     return {problem:'not_allowed'};
   }
-  async function openPalette(tabId:number, origin:string) {
+  async function openPalette(tabId:number, origin:string, message:'toggle-palette'|'open-palette'):Promise<{problem?:string}> {
     if (!origins.has(origin)) return {problem:'not_connected'};
-    const page = await topPage(tabId,origin);
-    if (!page) return {problem:'tab_unavailable'};
-    const reply = await tell(tabId,origin,page.documentId,'command-palette.js',{do:'toggle-palette'});
-    return reply?.palette ? {} : {problem:origins.has(origin) ? 'tab_unavailable' : 'not_connected'};
+    let problem = 'tab_unavailable';
+    const late = ()=>{ problem = 'page_busy'; };
+    const page = await topPage(tabId,origin,late);
+    const reply = page && await tell(tabId,origin,page.documentId,'command-palette.js',{do:message},late);
+    if (reply?.palette) return {};
+    return {problem:!origins.has(origin) ? 'not_connected' : reply?.problem === 'focus_taken' ? 'focus_taken' : problem};
+  }
+  // After the shortcut there is no page to tell it in. So the button gets a mark, and its tooltip has the reason.
+  async function markPalette(tabId:number, problem?:string) {
+    await chrome.action.setBadgeText({tabId,text:problem ? '!' : ''});
+    await chrome.action.setTitle({tabId,title:problem ? 'NowSync: '+paletteProblem(problem) : 'NowSync'});
   }
   // tell starts the script first, because the registered one can be missing or still wait for the page. A second copy ends itself.
   // The other script hears the message too, so only the right answer means that it worked.
-  async function tell(tabId:number, origin:string, documentId:string, file:string, message:object) {
+  async function tell(tabId:number, origin:string, documentId:string, file:string, message:object, late?:()=>void) {
     try {
       await within(1500,chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},files:[file],world:'ISOLATED',
-        injectImmediately:true}),()=>{ throw new Refusal('tab_unavailable'); });
+        injectImmediately:true}),()=>{ late?.(); throw new Refusal('tab_unavailable'); });
       if (origins.has(origin)) return await chrome.tabs.sendMessage(tabId,message,{documentId});
     } catch { return; }
   }
@@ -327,19 +339,21 @@ export function start(offers = {needed,optional}) {
       tabOrigin = new URL(sender.tab?.url ?? '').origin;
     } catch { return {problem:'not_connected'}; }
     if (!isOrigin(origin) || origin !== tabOrigin || !origins.has(origin)) return {problem:'not_connected'};
+    // A page that is not read to its end can still get a password field, so it gets no values.
     const current = async () => {
       const form = await formDocument(tabId,origin);
-      if (form && form.frameId === sender.frameId && form.documentId === sender.documentId) return form;
+      if (form && !form.loading && form.frameId === sender.frameId && form.documentId === sender.documentId) return form;
     };
     const form = await current();
     if (!form) return {problem:'no_record'};
     const {record} = form;
     if (!record) return {unsaved:true};
-    const passwords = new Set<string>(Array.isArray(m.passwords) ? m.passwords : []);
+    const passwords = new Set<string>([...form.passwords,...(Array.isArray(m.passwords) ? m.passwords : [])]);
     const fields = await inPage(tabId,origin,fetch=>values(fetch,record.table,record.id,origin,passwords));
     const after = await current();
     if (!origins.has(origin) || after?.record?.table !== record.table || after.record.id !== record.id) return {problem:'no_record'};
-    return {record,fields,readAt:Date.now()};
+    // The form can add a password field during the read.
+    return {record,fields:fields.map(field=>after.passwords.includes(field.name) ? {name:field.name,hidden:true} : field),readAt:Date.now()};
   }
   const showFields = async (tabId:number,origin:string,documentId:string,via:'keyboard'|'popup'|'palette') =>
     (await tell(tabId,origin,documentId,'form-fields.js',{do:'toggle-fields',via}))?.fields === true;
@@ -431,7 +445,7 @@ export function start(offers = {needed,optional}) {
       if (!origins.has(origin) || typeof m.tabId !== 'number') return {problem:'not_connected'};
       return toggleFields(m.tabId,origin,m.via === 'keyboard' ? 'keyboard' : 'popup');
     }
-    if (m.do === 'command-palette') return openPalette(m.tabId,origin);
+    if (m.do === 'command-palette') return openPalette(m.tabId,origin,'open-palette');
     if (m.do === 'pin-set') return sets.pin(origin,m.item);
     if (m.do === 'prune-sets' && Array.isArray(m.closed)) return sets.prune(origin,m.closed);
     if (m.do === 'recover-sets') {
@@ -545,11 +559,8 @@ export function start(offers = {needed,optional}) {
       return;
     }
     if (command === 'command-palette') {
-      const {problem} = await openPalette(tabId,origin);
-      // There is no page to tell it in. So the button gets a mark, and its tooltip has the reason.
-      await chrome.action.setBadgeText({tabId,text:problem ? '!' : ''});
-      await chrome.action.setTitle({tabId,title:problem ? 'NowSync: '+paletteProblem(problem) : 'NowSync'});
-      return;
+      const {problem} = await openPalette(tabId,origin,'toggle-palette');
+      return markPalette(tabId,problem);
     }
     if (command !== 'open-in-editor') return;
     const {record,unsaved} = await editable(tabId,origin);

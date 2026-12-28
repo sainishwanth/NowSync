@@ -627,15 +627,15 @@ try {
    await clickPalette();
  }
  // The debugger cannot press a browser shortcut, so the worker gets its event.
- const shortcut=()=>activeWorker().evaluate(async origin=>{
+ const shortcut=(name='command-palette')=>activeWorker().evaluate(async ({origin,name})=>{
    const [current]=await chrome.tabs.query({active:true,url:origin+'/*'});
-   chrome.commands.onCommand.dispatch('command-palette',current);
- },origin);
+   chrome.commands.onCommand.dispatch(name,current);
+ },{origin,name});
  const pageCdp=await ctx.newCDPSession(tab);
  await pageCdp.send('Emulation.setFocusEmulationEnabled',{enabled:true});
  async function inPalette(fn,marker='data-nowsync-palette') {
    const {root}=await pageCdp.send('DOM.getDocument',{depth:-1,pierce:true});
-   const find=node=>node.attributes?.includes(marker) ? node.shadowRoots[0] : (node.children ?? []).map(find).find(Boolean);
+   const find=node=>node.attributes?.includes(marker) ? node.shadowRoots[0] : [...node.children ?? [],...node.contentDocument ? [node.contentDocument] : []].map(find).find(Boolean);
    const node=find(root);
    if(!node) return;
    const {object}=await pageCdp.send('DOM.resolveNode',{backendNodeId:node.backendNodeId});
@@ -807,8 +807,108 @@ await tab.evaluate(()=>document.activeElement.blur());
 await tab.keyboard.type('g');
 assert.equal(await typedText(),'system log','the box keeps the focus');
 assert.deepEqual(await tab.evaluate(()=>[heard,document.querySelector('#own').value,document.querySelector('iframe').contentDocument.querySelector('input').value]),[[],'','']);
-// A field that never gives up the focus cannot hang the page, and Escape still works.
+// A field that never gives up the focus cannot hang the page. It gets the keyboard, and the button says why.
+const reason=()=>activeWorker().evaluate(async origin=>{
+  const [{id:tabId}]=await chrome.tabs.query({active:true,url:origin+'/*'});
+  return await chrome.action.getBadgeText({tabId})+await chrome.action.getTitle({tabId});
+},origin);
+const refused=()=>until(async()=>/^!NowSync: This page keeps the keyboard/.test(await reason()));
 await tab.evaluate(()=>{const own=document.querySelector('#own');own.onblur=()=>own.focus();own.focus()});
+await closes();
+await refused();
+await shortcut();
+await refused();
+assert.equal(await palettes(),0);
+
+// The page's own modal dialog makes everything else inert, before and after the palette opens.
+const serve=(path,body)=>ctx.route('**'+path,route=>route.fulfill({contentType:'text/html',body:'<!doctype html><body>'+body+'</body>'}));
+await serve('/dialog.do','<dialog><input id="own"></dialog>');
+await tab.goto(origin+'/dialog.do');
+await tab.evaluate(()=>document.querySelector('dialog').showModal());
+await shortcut();
+await refused();
+assert.equal(await palettes(),0);
+await tab.keyboard.type('sys');
+assert.equal(await tab.evaluate(()=>document.querySelector('#own').value),'sys');
+await tab.evaluate(()=>document.querySelector('dialog').close());
+await shortcut();
+await opens();
+assert.equal(await reason(),'NowSync');
+await tab.evaluate(()=>document.querySelector('dialog').showModal());
+await closes();
+await refused();
+
+// The page replaces its body. The next shortcut opens a new palette, and the page has its Escape back.
+await serve('/boot.do','<p>Loading</p>');
+await tab.goto(origin+'/boot.do');
+await shortcut();
+await opens();
+await tab.evaluate(()=>{document.body.innerHTML='<input id="own">';window.heard=[];document.addEventListener('keydown',e=>heard.push(e.key))});
+await tab.keyboard.press('Escape');
+assert.deepEqual(await tab.evaluate(()=>heard),['Escape']);
+await shortcut();
+await opens();
+await tab.keyboard.press('Escape');
+await closes();
+
+// Only the URL of the shell changes. The palette stays, with its text.
+await serve('/polar.do*',`<iframe id="gsft_main" src="/incident.do?sys_id=${sys_id}" style="width:900px;height:600px"></iframe>`);
+await tab.goto(origin+'/polar.do');
+await shortcut();
+await until(async()=>(await paletteRows())[0]==='Copy sys_id');
+await tab.keyboard.type('co');
+await tab.evaluate(()=>history.replaceState(null,'','/polar.do?target=incident'));
+await new Promise(resolve=>setTimeout(resolve,700));
+await tab.evaluate(()=>{location.hash='section'});
+await tab.keyboard.type('py');
+await until(async()=>{const rows=await paletteRows();return rows[0]==='Copy sys_id' && rows.at(-1)==='Search scripts for "copy"'});
+assert.equal(await typedText(),'copy');
+// The rest of the key that closes it is heard neither by the form in the frame nor by its panel.
+const polar=tab.frames().find(f=>f.url().includes('/incident.do'));
+await tab.keyboard.press('Escape');
+await closes();
+await polar.locator('[id="incident.short_description"]').focus();
+await shortcut('show-fields');
+await polar.locator('[data-nowsync-panel]').waitFor({state:'attached'});
+await polar.evaluate(()=>{window.heard=[];for(const type of ['keydown','keyup']) document.addEventListener(type,e=>heard.push(e.key))});
+await shortcut();
+await opens();
+for(let i=0;i<3;i++) await tab.keyboard.down('Escape');
+await tab.keyboard.up('Escape');
+await closes();
+assert.deepEqual(await polar.evaluate(()=>heard),[]);
+assert.equal(await polar.locator('[data-nowsync-panel]').count(),1);
+await tab.keyboard.press('Escape');
+await until(async()=>await polar.locator('[data-nowsync-panel]').count()===0);
+
+// Alt+Shift+F while the palette is open, and a key right after Enter on Show fields. The keyboard goes to the panel.
+for(const path of ['/incident.do?sys_id='+sys_id,'/polar.do']) for(const way of ['shortcut','row']) {
+  await tab.goto(origin+path);
+  const frame=await until(async()=>tab.frames().find(f=>f.url().includes('/incident.do')));
+  await frame.locator('[id="incident.short_description"]').focus();
+  await shortcut();
+  await until(async()=>(await paletteRows())[0]==='Copy sys_id');
+  if(way==='shortcut') await shortcut('show-fields');
+  else {
+    await tab.keyboard.type('show fields');
+    await until(async()=>(await paletteRows())[0]==='Show fields');
+    await tab.keyboard.press('Enter');
+    await tab.keyboard.type('x');
+  }
+  await closes();
+  await tab.keyboard.type('caller');
+  assert.match(await inPalette(function(){return this.querySelector('input').value},'data-nowsync-panel'),/caller$/,path+way);
+  await tab.keyboard.press('Escape');
+  await until(async()=>await frame.locator('[data-nowsync-panel]').count()===0);
+  assert.equal(await frame.evaluate(()=>document.activeElement.id),'incident.short_description','the panel gives the focus back');
+}
+
+// The button in the popup leaves an open palette open.
+await tab.goto(origin+'/boot.do');
+await shortcut();
+await opens();
+await openPalette();
+assert.equal(await palettes(),1);
 await tab.keyboard.press('Escape');
 await closes();
 
@@ -870,6 +970,40 @@ for(late of [false,true]) {
   await tab.keyboard.press('Escape');
   await closes();
 }
+
+// A form of which only the first label has arrived. No value may appear before the password fields are known.
+remote.tables.task_x=[{sys_id,number:'T1',u_note:'later',u_pin:'stored-secret'}];
+await ctx.route('**/task_x.do*',route=>route.fulfill({contentType:'text/html',body:`<!doctype html><body><script>window.g_ck="${token}";
+  window.g_form={getTableName:()=>"task_x",getUniqueValue:()=>"${sys_id}",isNewRecord:()=>false}</script>
+  <input type="hidden" id="sys_uniqueValue" value="${sys_id}"><div id="label.task_x.number"><label>Number</label></div><script src="/slow.js"></script>
+  <div id="label.task_x.u_note"><label>Note</label></div><input id="task_x.u_note" value="later">
+  <div id="label.task_x.u_pin" type="password2"><label>PIN</label></div><input id="task_x.u_pin"></body>`}));
+const panelText=()=>inPalette(function(){return this.querySelector('aside').textContent},'data-nowsync-panel');
+for(const way of ['shortcut','palette']) {
+  finish=undefined;
+  await tab.goto(origin+'/task_x.do?sys_id='+sys_id,{waitUntil:'commit'});
+  await tab.locator('label').first().waitFor();
+  await until(()=>finish);
+  if(way==='shortcut') await shortcut('show-fields');
+  else {
+    await shortcut();
+    await until(async()=>(await paletteRows())[0]==='Copy sys_id');
+    await tab.keyboard.type('show fields');
+    await tab.keyboard.press('Enter');
+  }
+  await until(async()=>/Waiting for the form/.test(await panelText()));
+  calls.length=0;
+  await new Promise(resolve=>setTimeout(resolve,700));
+  assert.equal(await tab.evaluate(()=>document.readyState),'loading');
+  assert.deepEqual(calls,[],'nothing is read yet');
+  finish();
+  await until(async()=>/later/.test(await panelText()));
+  assert.doesNotMatch(await panelText(),/stored-secret/);
+  assert.match(await panelText(),/u_pinPINhidden/);
+  assert.equal(await tab.locator('[data-nowsync-badge]').count(),3);
+  await tab.keyboard.press('Escape');
+}
+console.log('PASS fields panel and palette: half-loaded form with a password field, dialogs, a new body, a new URL, and the keys between palette and panel');
 console.log('PASS command palette: a form that moves, loads or takes the focus, early page shortcuts, long text and the way back to the panel');
  await tab.close();
  const closed=cli('open',origin,sys_id,'--json');

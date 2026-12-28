@@ -22,8 +22,10 @@
   let seen:{parts:unknown[]; loaded:boolean} = {parts:[], loaded:true}; // the page that the rows were made for
   let form:string|undefined; // what the worker calls the form in it, if the rows are for a record
   let previous:HTMLElement|undefined;
-  let lent = false; // the fields panel may take the focus
   let taken = 0; // how often the page has just taken the focus
+  let frames:HTMLIFrameElement[] = []; // the classic frames that were found
+  let held:string|undefined; // a key that was pressed in the palette and is still down
+  let below:Window|undefined; // the frame that gets the rest of that key
 
   function el(tag:string, className = '', ...children:(string|Node)[]) {
     const node = document.createElement(tag);
@@ -42,19 +44,23 @@
   const say = (text:string) => status.replaceChildren(...shown(text));
 
   // look describes the page and its classic frame, where the worker looks for the form too: each document, its URL and its record.
-  // The shell can keep the frame in open shadow roots.
+  // The shell can keep the frame in open shadow roots. That search is slow on a large page, so a known frame is not searched again.
   function look() {
-    const pages:(Document|null)[] = [document], roots:(Document|ShadowRoot)[] = [document];
-    for (const root of roots) {
-      for (const frame of root.querySelectorAll<HTMLIFrameElement>('iframe#gsft_main,iframe[name="gsft_main"]')) pages.push(frame.contentDocument);
-      for (const element of root.querySelectorAll('*')) if (element.shadowRoot) roots.push(element.shadowRoot);
+    if (!frames.length || frames.some(frame => !frame.isConnected)) {
+      frames = [];
+      const roots:(Document|ShadowRoot)[] = [document];
+      for (const root of roots) {
+        frames.push(...root.querySelectorAll<HTMLIFrameElement>('iframe#gsft_main,iframe[name="gsft_main"]'));
+        for (const element of root.querySelectorAll('*')) if (element.shadowRoot) roots.push(element.shadowRoot);
+      }
     }
+    const pages:(Document|null)[] = [document, ...frames.map(frame => frame.contentDocument)];
     return {parts:pages.flatMap(page => [page, page?.location?.href, (page?.getElementById('sys_uniqueValue') as HTMLInputElement|null|undefined)?.value]),
       loaded:pages.every(page => !page || page.readyState === 'complete')};
   }
-  const same = ({parts} = look()) => parts.length === seen.parts.length && parts.every((part, i) => part === seen.parts[i]);
-  // Rows without a record fit any page at this URL.
-  const moved = () => location.href !== seen.parts[1] || form !== undefined && !same();
+  const same = ({parts}:typeof seen, but = -1) => parts.length === seen.parts.length && parts.every((part, i) => part === seen.parts[i] || i === but);
+  // Rows without a record fit any page. The URL of the top page, part 1, counts only if that page is the form: then it has an id, part 2.
+  const moved = (now = look()) => !same(now, seen.parts[2] === undefined ? 1 : -1);
 
   function select(index:number) {
     options[active]?.setAttribute('aria-selected', 'false');
@@ -91,32 +97,40 @@
     select(0);
   }
 
-  // ask closes the palette if the page has moved on, and gives no answer if the turn is over.
+  // ask closes the palette if the form has moved on, and gives no answer if the turn is over.
   async function ask(message:object): Promise<any> {
     const mine = turn;
     // The extension may have been reloaded.
     const reply:any = await (async () => chrome.runtime.sendMessage(message))().catch(() => undefined);
     if (mine !== turn) return;
-    if (moved()) return close(false);
+    if (form !== undefined && moved()) return close(false);
     return !reply || reply.dropped ? {problem:'internal_error'} : reply;
   }
 
-  // A refresh asks again for the same text, because the page got a form. It keeps the row that the user has chosen.
+  // A refresh asks again for the same text, because the page got a form or another URL. It keeps the row that the user has chosen,
+  // the result of an action, and the form that the rows on screen are for.
   async function query(refresh = false, keys:KeyboardEvent[] = []) {
     turn++;
     results = false;
     waiting = keys;
-    seen = look();
-    form = undefined;
-    say('');
+    if (!refresh) {
+      form = undefined;
+      say('');
+    }
     const reply = await ask({do:'palette-query', text:input.value});
     if (!reply) return;
-    if (!same()) return query(refresh, keys);
+    const now = look();
+    if (!same(now)) {
+      seen = now;
+      return query(refresh, keys);
+    }
     waiting = undefined;
     form = reply.form;
     const chosen = refresh && (active || keys.length) ? rows[active]?.title : undefined;
+    const empty = !rows.length;
     draw(reply.rows ?? []);
-    say(!reply.rows ? failed : rows.length ? '' : 'No matching commands');
+    const note = !reply.rows ? failed : rows.length ? '' : 'No matching commands';
+    if (note || empty || !refresh) say(note);
     if (chosen !== undefined) {
       const at = rows.findIndex(row => row.title === chosen);
       if (at < 0) return;
@@ -127,13 +141,13 @@
 
   async function run(row:Row, background:boolean) {
     if (waiting || running === turn) return;
-    if (moved()) return close(false);
+    if (form !== undefined && moved()) return close(false);
     const mine = running = ++turn;
     if (row.copy !== undefined) {
       const copied = await navigator.clipboard.writeText(row.copy).then(() => true, () => false);
       if (mine !== turn) return;
       say(copied ? 'Copied' : 'The browser could not copy this. Try again.');
-      if (copied) setTimeout(() => { if (mine === turn) close(true); }, 700);
+      if (copied) return setTimeout(() => { if (mine === turn) close(true); }, 700);
     } else if (row.find !== undefined) {
       say('Searching…');
       const reply = await ask({do:'palette-find', text:row.find});
@@ -149,16 +163,9 @@
       if (!reply.problem) return close(true);
       say(failed);
     } else if (row.run === 'fields') {
-      // The panel takes the focus when it opens, and gives it back later to where it is noted here.
-      const page = previous?.ownerDocument as any;
-      if (page) page.nowsyncFocus = previous;
-      lent = true;
       const reply = await ask({do:'palette-fields', form});
-      if (page) delete page.nowsyncFocus;
       if (!reply) return;
       if (!reply.status && !reply.problem) return close(false);
-      lent = false;
-      input.focus();
       say(reply.status ?? failed);
     } else {
       say('Opening…');
@@ -186,25 +193,49 @@
   }
 
   // The page can take the focus, for example a form that finishes loading. Then the box takes it back.
-  const hold = () => { if (host && !lent && document.hasFocus() && document.activeElement !== host) input.focus(); };
-  // This happens before the next key. A page that does not give up gets a pause after 50 times, or the two would never stop.
+  // The fields panel may have the focus. It takes it when it opens.
+  const lost = () => host?.isConnected && document.hasFocus() && document.activeElement !== host;
+  function hold() {
+    if (!lost()) return;
+    if (focused()?.hasAttribute('data-nowsync-panel')) close(false);
+    else input.focus();
+  }
+  // This happens before the next key. A page that does not give up wins after 50 times, or the two would never stop.
   function keepFocus() {
     if (++taken > 50) return;
     queueMicrotask(hold);
-    if (taken === 1) setTimeout(() => { taken = 0; hold(); });
+    if (taken === 1) setTimeout(() => {
+      taken = 0;
+      hold();
+      if (!lost()) return;
+      close(false);
+      void ask({do:'palette-lost'});
+    });
+  }
+
+  function release() {
+    for (const name of keys) below?.removeEventListener(name, onKeys, true);
+    held = below = undefined;
   }
 
   function close(restore:boolean) {
     turn++;
+    const page = previous?.ownerDocument as any;
+    if (page) delete page.nowsyncFocus;
+    // The focus goes back into the frame, and so does the rest of a key that is still down.
+    if (held && page?.defaultView && page.defaultView !== window) {
+      below = page.defaultView as Window;
+      for (const name of keys) below.addEventListener(name, onKeys, true);
+    }
     host?.remove();
     // The script stays as long as the page. So let go of the box, the rows and the documents.
     host = input = list = status = undefined!;
     rows = options = [];
     waiting = undefined;
     seen = {parts:[], loaded:true};
+    frames = [];
     if (restore && previous?.isConnected) previous.focus();
     previous = undefined;
-    lent = false;
   }
 
   const css = `
@@ -238,7 +269,10 @@
   }
 
   function openPalette() {
+    release();
     previous = focused();
+    // The fields panel gives the focus back later to where it is noted here.
+    if (previous?.ownerDocument) (previous.ownerDocument as any).nowsyncFocus = previous;
 
     input = el('input') as HTMLInputElement;
     list = el('div');
@@ -271,13 +305,28 @@
     host.attachShadow({mode:'closed'}).append(el('style', '', css), back);
     (document.body ?? document.documentElement).append(host);
     input.focus();
+    if (document.activeElement !== host) input.focus(); // a field can take it back once
+    if (document.activeElement !== host) return close(false); // a dialog of the page can keep it for good
+    seen = look();
     void query();
   }
 
   // On the window, so that the page's own shortcuts do not see these keys.
   const onKeys = (event:KeyboardEvent) => {
-    if (!host || !event.isTrusted || event.target !== host && event.key !== 'Escape') return;
+    if (!event.isTrusted) return;
+    if (host && !host.isConnected) close(false);
+    if (!host || event.target !== host && event.key !== 'Escape') {
+      // The rest of a key that closed the palette is not for the page. A new press is.
+      if (!held || event.key !== held) return;
+      if (event.type === 'keydown' && !event.repeat) return release();
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      if (event.type === 'keyup') release();
+      return;
+    }
     event.stopImmediatePropagation();
+    if (event.type === 'keydown') held = event.key;
+    if (event.type === 'keyup' && event.key === held) held = undefined;
     if (event.type === 'keydown' && !event.isComposing) onKey(event);
   };
   // The fields panel can lie above the palette.
@@ -295,18 +344,25 @@
   };
   const onMessage = (message:any, _sender:unknown, reply:(answer:object) => void) => {
     if (message?.do === 'palette-disconnect') teardown();
-    if (message?.do !== 'toggle-palette') return;
-    if (host) close(true); else openPalette();
+    if (message?.do !== 'toggle-palette' && message?.do !== 'open-palette') return;
+    if (host && !host.isConnected) close(false);
     // The fields script hears this message too. The answer tells the worker that a palette did.
-    reply({palette:true});
+    if (host && message.do === 'toggle-palette') {
+      close(true);
+      return reply({palette:true});
+    }
+    if (host) input.focus(); else openPalette();
+    reply(host ? {palette:true} : {problem:'focus_taken'});
   };
-  const keys = ['keydown', 'keypress', 'keyup'] as const, leaving = ['pagehide', 'beforeunload', 'hashchange', 'popstate'];
+  const keys = ['keydown', 'keypress', 'keyup'] as const, leaving = ['pagehide', 'beforeunload'], changing = ['hashchange', 'popstate'];
   const focusing = ['focus', 'focusin'] as const;
   function teardown() {
     close(false);
+    release();
     for (const name of keys) window.removeEventListener(name, onKeys, true);
     for (const name of focusing) window.removeEventListener(name, onFocus, true);
     for (const name of leaving) window.removeEventListener(name, onLeave);
+    for (const name of changing) window.removeEventListener(name, check);
     document.removeEventListener('pointerdown', onPointer, true);
     clearInterval(watch);
     if (chrome.runtime?.id) {
@@ -316,19 +372,30 @@
     delete (window as any)[guardKey];
   }
 
+  function check() {
+    if (!host) return;
+    if (!host.isConnected) return close(false); // the page replaced its body
+    const now = look();
+    if (form !== undefined && moved(now)) return close(false);
+    if (results || waiting || running === turn) return;
+    if (same(now) && (form !== undefined || seen.loaded || !now.loaded)) return;
+    seen = now;
+    void query(true);
+  }
   // Chrome leaves this script running after an extension reload. A workspace changes its URL without an event,
   // and a form in the frame can change or get ready later.
+  let rest = 0; // how often to skip the check after a slow one, so that it takes at most about 5 % of the time
   const watch = setInterval(() => {
     if (!chrome.runtime?.id) return teardown();
-    if (!host) return;
-    if (moved()) return close(false);
-    if (form !== undefined || results || waiting || running === turn) return;
-    const now = look();
-    if (!same(now) || now.loaded && !seen.loaded) void query(true);
+    if (rest-- > 0) return;
+    const began = Date.now();
+    check();
+    rest = Math.floor((Date.now() - began) / 25);
   }, 500);
   for (const name of keys) window.addEventListener(name, onKeys, true);
   for (const name of focusing) window.addEventListener(name, onFocus, true);
   for (const name of leaving) window.addEventListener(name, onLeave);
+  for (const name of changing) window.addEventListener(name, check);
   document.addEventListener('pointerdown', onPointer, true);
   chrome.runtime.onMessage.addListener(onMessage);
   chrome.storage.onChanged.addListener(onStorage);

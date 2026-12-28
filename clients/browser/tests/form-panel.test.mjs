@@ -21,6 +21,7 @@ class Element {
   append(...items){this.children.push(...items);for(const i of items) if(typeof i!=='string') i.parent=this}
   remove(){this.parent.children=this.parent.children.filter(c=>c!==this)}
   replaceChildren(...items){this.children=[];this.append(...items)}
+  replaceWith(node){this.parent.children=this.parent.children.map(c=>c===this?node:c);node.parent=this.parent}
   attachShadow(){return this.shadow=new Element('shadow')}
   nodeType=1;
   className='';
@@ -417,6 +418,11 @@ test('Show fields answers whether it worked, and keeps where the palette found t
   window.document.fire('keydown',{key:'Escape'});
   assert.equal(root(),undefined);
   assert.equal(focused,1);
+  assert.equal(ask('keyboard'),true,'opened by its shortcut over an open palette');
+  await tick();
+  window.document.fire('keydown',{key:'Escape'});
+  assert.equal(focused,2);
+  delete window.document.nowsyncFocus;
   assert.equal(ask('keyboard'),true,'opened');
   assert.equal(ask('keyboard'),true,'closed, as asked');
   labels.length=0;
@@ -433,4 +439,43 @@ test('the panel can give the focus back to its own control',async()=>{
   button.isConnected=false; // for example after Refresh
   body.children[0].focus();
   assert.deepEqual(focused,['BUTTON','INPUT']);
+});
+
+test('a form that still loads is read once it is complete, with its password fields',async()=>{
+  const {dbl,root,labels,addLabel,window,requests,reply}=await panel({name:{}});
+  const {document}=window;
+  document.readyState='loading';
+  await dbl();
+  assert.ok(announced(root()).includes('Waiting for the form…'));
+  root().click('Refresh');await tick();
+  assert.deepEqual(requests,[]);
+  addLabel('note');addLabel('pin','password2');
+  reply.fields.push({name:'note',value:'later'},{name:'pin',value:'private'});
+  document.readyState='interactive';document.fire('DOMContentLoaded');await tick();
+  assert.equal(requests.length,1);
+  assert.deepEqual([...requests[0].passwords],['pin']);
+  assert.ok(labels.every(label=>label.children.some(c=>c.shadow)),'every label is marked');
+  assert.doesNotMatch(root().textContent,/private/);
+  assert.deepEqual(columnsShown(root()),['name','note','pin']);
+});
+test('a panel that was closed while the form loaded reads nothing',async()=>{
+  const {dbl,root,window,requests}=await panel();
+  window.document.readyState='loading';
+  await dbl();await dbl();
+  window.document.fire('DOMContentLoaded');await tick();
+  assert.equal(root(),undefined);
+  assert.deepEqual(requests,[]);
+});
+test('a password field that the form adds after the read hides its value again',async()=>{
+  const {dbl,root,reply,addLabel,controls,advance}=await panel({name:{}});
+  reply.fields.push({name:'pin',value:'private'},{name:'code',value:'private'});
+  await dbl();
+  const [first]=root().all('LI');
+  addLabel('pin','password2');
+  controls['incident.code']={type:'password',value:'typed',tagName:'INPUT'};
+  advance();
+  assert.doesNotMatch(everything(root()),/private|typed/);
+  type(root(),'private');assert.deepEqual(columnsShown(root()),[]);
+  type(root(),'');assert.deepEqual(columnsShown(root()),['name','pin','code']);
+  assert.equal(root().all('LI')[0],first,'other rows stay');
 });
