@@ -1,7 +1,7 @@
 // Reads through a signed-in tab. README.md lists every request.
 import type {FieldValue,Instance,ProviderCaptureParams,ProviderCaptureResult,ProviderListParams,ProviderListResult,ProviderReadParams,ProviderReadResult,ProviderScopeParams,ProviderScopeResult,ProviderUpdateParams,ProviderUpdateResult,ProviderUpdatesParams,ProviderUpdatesResult,Scope,UpdateEntry,UpdateSet,User} from '../../../contracts/v1/types.js';
-import {Refusal,isLabel,isRecordId,outcomeOf,within} from './contract.js';
-import {mark,unmark} from './marker.js';
+import {Refusal,isLabel,isRecordId,within} from './contract.js';
+import {isDefinite,mark,unmark} from './marker.js';
 import {get,put,send,type Reply} from './page.js';
 
 const maxReply = 8 << 20; // the largest message to the service
@@ -53,11 +53,16 @@ async function request(tabId:number, documentId:string, origin:string, path:stri
   switch (reply?.kind) {
     case 'reply':
       if (typeof reply.status !== 'number' || typeof reply.type !== 'string' || typeof reply.body !== 'string') break;
-      if (reply.body.length > maxReply || new TextEncoder().encode(reply.body).length > maxReply) throw new Refusal('too_large');
+      if (reply.body.length > maxReply || new TextEncoder().encode(reply.body).length > maxReply) {
+        if (isDefinite(reply)) throw new Refusal('too_large');
+        break;
+      }
       return reply;
     // The API itself never redirects. Sign-in and single sign-on do.
     case 'redirect': throw new Refusal('not_signed_in');
-    case 'large': throw new Refusal('too_large');
+    case 'large':
+      if (typeof reply.status === 'number' && isDefinite(reply)) throw new Refusal('too_large');
+      break;
     case 'timeout': throw new Refusal('timeout');
     case 'unsent': throw new Unsent();
     case 'network': break;
@@ -339,12 +344,10 @@ export async function update(p:ProviderUpdateParams, connected = ()=>true): Prom
     let reply;
     try { reply = await fetch(`/api/now/table/${p.table}/${p.recordId}`, body); }
     catch (e) {
-      // A redirect to sign-in and a reply over the size limit are answers too.
-      if (e instanceof Unsent || ['not_signed_in','too_large'].includes(outcomeOf(e))) await unmark(p.origin);
+      if (isDefinite(e)) await unmark(p.origin);
       throw e;
     }
-    // A proxy can answer 5xx while the instance still works on the request.
-    if (reply.status < 500) await unmark(p.origin);
+    if (isDefinite(reply)) await unmark(p.origin);
     let answer:any;
     try { answer = JSON.parse(reply.body); } catch { throw new Refusal('instance_unavailable'); }
     const row = answer?.result;

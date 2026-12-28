@@ -376,9 +376,9 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
   }
 
   // landed is the pair that the worker has just found after a write without an answer. It does not say who chose it.
-  async function refreshSets({known,landed}:{known?:Known; landed?:PickerCurrent} = {}) {
+  async function refreshSets({known,landed,historyFailed}:{known?:Known; landed?:PickerCurrent; historyFailed?:boolean} = {}) {
     clearActions();
-    statusEl.textContent = !landed ? '' : nowIn(landed) + (recovery?.historyFailed ? ' Could not save switch history.' : '');
+    statusEl.textContent = !landed ? '' : nowIn(landed) + (historyFailed ? ' Could not save switch history.' : '');
     const selected = await list.load(landed,{known});
     if (!live() || busy || !selected) return;
     current = selected;
@@ -387,23 +387,35 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
     statusEl.textContent = nowIn(selected);
     await offerReturn(undo.previous,undo.current,undo.ok);
   }
+  async function show(rec?:SwitchResult, known?:Known) {
+    if (!live()) return;
+    if (rec?.problem === 'unknown') return unknownResult(rec.until,known);
+    reloadListBtn.disabled = false;
+    const held = rec?.problem === 'pending' ? notKnown(rec.until,rec.current)
+      : rec?.problem === 'switch_in_progress' ? 'A switch is still running, so this can change. Refresh to check.'
+      : rec?.problem === 'push_in_progress' ? 'A push is still running. Refresh to check.' : '';
+    if (held) {
+      clearActions();
+      wait();
+      statusEl.textContent = held;
+      current = await list.load(rec?.current,{known});
+      return;
+    }
+    await refreshSets({known,landed:rec?.current,historyFailed:rec?.historyFailed});
+  }
+  let reloadTurn = 0;
+  reloadListBtn.onclick = async () => {
+    if (!live() || busy) return;
+    const turn = ++reloadTurn;
+    const reply = await send({do:'recover-sets',origin}).catch(()=>undefined);
+    if (!live() || busy || turn !== reloadTurn) return;
+    if (!reply || reply.problem === 'not_connected') return void connection();
+    await show(reply.recovery);
+  };
   // Without access to the picker, what the worker has just read about the session is shown instead.
   const set = instance?.updateSet, scope = instance?.scope;
   const known = set && scope && {pair:{setId:set.id,setName:set.name,scopeId:scope.id,scopeName:scope.name},isDefault:set.isDefault};
-  if (recovery?.problem === 'unknown') return unknownResult(recovery.until,known);
-  reloadListBtn.disabled = false;
-  const held = recovery?.problem === 'pending' ? notKnown(recovery.until,recovery.current)
-    : recovery?.problem === 'switch_in_progress' ? 'A switch is still running, so this can change. Refresh to check.'
-    : recovery?.problem === 'push_in_progress' ? 'A push is still running. Refresh to check.' : '';
-  if (held) {
-    clearActions();
-    wait();
-    statusEl.textContent = held;
-    current = await list.load(recovery?.current,{known});
-    return;
-  }
-  reloadListBtn.onclick = () => refreshSets();
-  await refreshSets({known,landed:recovery?.current});
+  await show(recovery,known);
 }
 const moved = 'The page changed. Refresh NowSync.';
 

@@ -1,4 +1,5 @@
 import {isLabel,isRecordId} from './contract.js';
+import {forgetUnverified} from './marker.js';
 import {pruneSaved,recordRecent,togglePin,type PickerCurrent,type SavedSet,type SavedSets,type SwitchResult} from './updatesets.js';
 
 // Local history uses display names. Undo needs the scope ID instead, even if a scope is renamed.
@@ -35,6 +36,7 @@ export function history(origins:Set<string>) {
       const all = await allSets();
       if (!change) {
         await forgetUndo(origin);
+        await forgetUnverified(origin);
         if (!(origin in all)) return;
         delete all[origin];
       } else {

@@ -664,3 +664,31 @@ for (const phase of ['push','updateset']) test('a marker from the future does no
   assert.equal((await service.ask('provider.update',push)).result.revision,'8');
   assert.equal(marker(),undefined);
 });
+
+const huge='a'.repeat((8<<20)+1);
+for (const kind of ['application','updateset','PATCH']) {
+  for (const status of [502,504,200,403]) {
+    const kept=status>=500;
+    test(`oversized ${status} to ${kind} ${kept?'blocks':'does not block'} the next push and switch`,async()=>{
+      const {instance}=setup();
+      const service=await connected();
+      instance.before=(p,m)=>{
+        if (kind==='PATCH' ? m==='PATCH' : m==='PUT' && p.endsWith('/'+kind)) {
+          return {status,type:'text/plain',body:huge};
+        }
+      };
+      if (kind==='PATCH') {
+        assert.equal((await service.ask('provider.update',push)).error.data.outcome,'instance_unavailable');
+      } else {
+        await ask(change);
+      }
+      instance.before=()=>{};
+      assert.equal(Boolean(marker()),kept);
+      const nextPush=await service.ask('provider.update',push);
+      if (kept) assert.equal(nextPush.error?.data.outcome,'provider_unavailable');
+      else if (kind!=='updateset') assert.equal(nextPush.result?.revision,'8');
+      const nextSwitch=await ask(change);
+      assert.equal(nextSwitch.problem==='pending',kept);
+    });
+  }
+}

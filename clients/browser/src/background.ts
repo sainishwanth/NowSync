@@ -3,7 +3,7 @@ import {descriptor,fieldsOf,isOrigin,isRecordId,outcomeOf,Refusal,supports} from
 import {formDocument,inspect} from './inspect.js';
 import {values} from './lookup.js';
 import type {Look} from './page.js';
-import {pendingWrite,readMarker} from './marker.js';
+import {forgetUnverified,pendingWrite,readMarker,readUnverified} from './marker.js';
 import {capture,identity,inPage,names,read,scope,update,updates} from './provider.js';
 import {Session} from './session.js';
 import {forgetUndo,history,lastSwitch} from './set-history.js';
@@ -251,14 +251,17 @@ export function start(offers = {needed,optional}) {
     return work;
   }
   async function recover(origin:string):Promise<SwitchResult|undefined> {
-    const marker = await readMarker(origin);
     const running = writing.get(origin);
     if (running) return {ok:false,problem:running+'_in_progress'};
-    if (!marker) return;
+    const marker = await readMarker(origin);
+    const unverified = marker ? undefined : await readUnverified(origin);
+    const active = writing.get(origin);
+    if (active) return {ok:false,problem:active+'_in_progress'};
+    if (!marker && !unverified) return;
     writing.set(origin,'switch');
     try {
       // Only a switch can make Undo wrong. A late push does not change the selection.
-      if (marker.phase !== 'push') await forgetUndo(origin);
+      if (marker ? marker.phase !== 'push' : Boolean(unverified)) await forgetUndo(origin);
       const res = await recoverSwitch(origin);
       if (res && !res.problem) await remember(origin,res);
       return res;
@@ -310,6 +313,10 @@ export function start(offers = {needed,optional}) {
     }
     if (m.do === 'pin-set') return sets.pin(origin,m.item);
     if (m.do === 'prune-sets' && Array.isArray(m.closed)) return sets.prune(origin,m.closed);
+    if (m.do === 'recover-sets') {
+      if (!origins.has(origin)) return {problem:'not_connected'};
+      return {recovery:await recovery(origin)};
+    }
     if (m.do === 'switch-set') {
       if (!origins.has(origin)) return {ok:false,problem:'not_connected'};
       const active = writing.get(origin);
@@ -324,6 +331,7 @@ export function start(offers = {needed,optional}) {
           || undo.previous.sys_id !== m.target.id || undo.previous.scope !== m.target.scopeId)) {
           return {ok:false,reason:'changed'};
         }
+        await forgetUnverified(origin);
         // Even a new Connect must not let a disconnected switch go on.
         const connected = ()=>!disconnected.has(origin);
         const res = await switchUpdateSet(origin,m.target,m.allowScopeChange,undo?.current,connected);

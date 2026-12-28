@@ -128,17 +128,21 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
       + (skipped ? ` Left out ${skipped} unreadable ${skipped === 1 ? 'row' : 'rows'}.` : '');
   }
 
-  async function search(id:number) {
-    if (!active(id)) return;
+  async function search(id:number):Promise<boolean> {
+    if (!active(id)) return false;
     const text = filter.value.trim();
     // An empty box is a fresh unfiltered read, including off-page pins.
-    if (!text) return void await load(current,{typing:true});
+    if (!text) { await load(current,{typing:true}); return false; }
     try {
       const result = await inPage(tabId,origin,fetch=>listUpdateSets(fetch,current?.scopeId,text));
-      if (!active(id)) return;
+      if (!active(id)) return false;
       page = result;
       render();
-    } catch (e) { if (active(id)) failure(e); }
+      return false;
+    } catch (e) {
+      if (active(id)) failure(e);
+      return outcomeOf(e) === 'invalid_params';
+    }
   }
   // The rows on screen can never prove that they are all, so typing always asks the instance.
   filter.oninput = ()=>{
@@ -159,7 +163,7 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
     const id = ++turn;
     filter.disabled = switching || !typing;
     note.textContent = 'Loading update sets…';
-    let readCurrent = false, hidden:PairIds|undefined;
+    let readCurrent = false, hidden:PairIds|undefined, keepFilter = typing;
     try {
       const selected = verified ?? await inPage(tabId,origin,currentPicker).catch(e=>{
         if (!(e instanceof PickerError) || !e.hidden) throw e;
@@ -187,7 +191,7 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
       byId = new Map(extra.sets.map(s=>[s.id,s]));
       missing = extra.missing;
       page = full;
-      if (filter.value.trim()) await search(id);
+      if (filter.value.trim()) keepFilter ||= await search(id);
       else render();
       return selected;
     } catch (e) {
@@ -197,7 +201,7 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
       byId.clear();
       failure(e);
       return readCurrent ? current : undefined;
-    } finally { if (active(id)) filter.disabled = switching || !page && !typing; }
+    } finally { if (active(id)) filter.disabled = switching || !page && !keepFilter; }
   }
   clear();
   filter.value = '';

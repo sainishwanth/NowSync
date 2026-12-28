@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed four review findings in the browser extension: oversized 5xx replies to a PUT or PATCH now keep the 120-second write marker (oversized replies below 500 stay definite); **↻ Sets** now checks with the worker for a running or unclear write and shows the held state; a switch whose writes got definite answers but whose final check failed now keeps a non-blocking 10-minute session record so the next verified read can still offer **Undo** or **Go back**; and **↻ Sets** after an invalid search keeps the search box editable.
+
 - The popup searches update sets on the instance. It checks Default, pins and recent sets beyond the first 200 rows. Undo survives closing the popup. It stops if the selection changed. For 10 minutes after a switch without an answer, the popup still offers the way back. It no longer offers an Undo that it could not save. It says when a push or switch is still running. Disconnect clears saved sets. It stops a switch before its next write, and a push before it is sent. Reload asks again if edits could be lost. If the picker is not allowed, the popup still shows the current set. The Default warning also works for a set whose name cannot be shown.
 
 - Pushes and switches now exclude each other on the same instance. After a write without a definite answer, no push or switch starts there for 120 seconds. A refused push causes no wait, and a page that wakes up late sends nothing. The switcher checks the scope between writes. It never resumes an interrupted switch. The session scope now comes from the current update set, even when the application preference is stale. The popup hides switches into unavailable scopes and handles long set names.

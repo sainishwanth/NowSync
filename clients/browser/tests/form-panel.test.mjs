@@ -235,8 +235,23 @@ test('dragging the left edge resizes the panel; a click or the page does not',as
   fire('pointermove',500);assert.equal(aside.style.width,'380px');
   fire('pointerdown',622,{button:2});fire('pointermove',500);assert.equal(aside.style.width,'380px');
   fire('pointerdown',622,{isTrusted:false});fire('pointermove',500);assert.equal(aside.style.width,'380px');
-  fire('pointerdown',622);fire('pointermove',500);assert.equal(aside.style.width,'502px');
+  fire('pointerdown',622);
+  fire('pointermove',500,{isTrusted:false});assert.equal(aside.style.width,'380px');
+  fire('pointermove',500);assert.equal(aside.style.width,'502px');
   assert.deepEqual(chrome.storage.local.data,{origins:[origin]},'no stored setting');
+});
+test('Refresh ignores a second click while a read is still running',async()=>{
+  const {dbl,root,chrome,requests,reply}=await panel();await dbl();
+  assert.equal(requests.length,1);
+  let release;
+  chrome.runtime.sendMessage=async m=>{requests.push(m);return new Promise(r=>release=r)};
+  root().click('Refresh');
+  root().click('Refresh');
+  assert.equal(requests.length,2);
+  release(reply);await tick();
+  root().click('Refresh');
+  assert.equal(requests.length,3);
+  release(reply);await tick();
 });
 test('filtering hides rows and never builds them again',async()=>{
   const {dbl,root}=await panel({one:{value:'Apple'},two:{value:''}});await dbl();

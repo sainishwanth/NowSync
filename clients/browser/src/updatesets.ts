@@ -1,7 +1,7 @@
 // Reads and switches ServiceNow update sets and application scopes via concoursepicker.
 // No DOM here. README.md lists every request.
 import {Refusal,isLabel,isRecordId,outcomeOf} from './contract.js';
-import {lastWrite,mark,pendingWrite,unmark} from './marker.js';
+import {forgetUnverified,isDefinite,lastUnverified,lastWrite,mark,pendingWrite,saveUnverified,unmark} from './marker.js';
 import {inTab,result,table as path,type Fetch,type Row} from './provider.js';
 
 export type PickerCurrent = {
@@ -154,18 +154,21 @@ export async function listUpdateSets(fetch:Fetch, currentScopeId?:string, search
 // Nobody can know whether the late switch or the user chose it. ok only says that it is the exact target.
 export async function recoverSwitch(origin:string):Promise<SwitchResult|undefined> {
   const last = await lastWrite(origin);
-  if (!last) return;
-  const {marker,until} = last;
+  const record = last ? last.marker : await lastUnverified(origin);
+  if (!record) return;
+  const until = last?.until;
   let current:PickerCurrent;
   try { current = await inTab(origin,5000,currentPicker); }
   catch { return until ? {ok:false,problem:'unknown',until} : undefined; }
-  const inScope = marker.phase !== 'push' && current.scopeId === marker.scopeId;
-  const ok = inScope && current.setId === marker.target;
+  const sw = 'target' in record ? record : undefined;
+  const inScope = Boolean(sw && current.scopeId === sw.scopeId);
+  const ok = inScope && current.setId === sw?.target;
   // Another set proves nothing yet: the write can still arrive.
   if (until && !ok) return {ok,problem:'pending',current,until};
-  await unmark(origin);
-  if (!inScope || !marker.previous) return;
-  const {previous} = marker;
+  if (last) await unmark(origin);
+  else await forgetUnverified(origin);
+  if (!inScope || !sw?.previous) return;
+  const {previous} = sw;
   if (current.scopeId !== previous.scopeId || current.setId !== previous.setId) return {ok,current,previous};
 }
 
@@ -174,7 +177,7 @@ async function putPicker(fetch:Fetch, phase:'application'|'updateset', body:{app
   if (reply.status === 401) throw new Refusal('not_signed_in');
   if (reply.status === 403) throw new PickerError(phase === 'application' ? 'scope_denied' : 'access_denied');
   // A proxy can give up while the instance still works on the request.
-  if (reply.status >= 500) throw new Refusal('instance_unavailable');
+  if (!isDefinite(reply)) throw new Refusal('instance_unavailable');
   if (reply.status !== 200 || !/^application\/json(?:;|$)/i.test(reply.type)) throw new Refusal('invalid_reply');
   let parsed:any;
   try { parsed = JSON.parse(reply.body); } catch { throw new Refusal('invalid_reply'); }
@@ -213,6 +216,7 @@ export async function switchUpdateSet(origin:string, target:SwitchTarget, allowS
       if (!isLabel(row.name)) throw new Refusal('invalid_reply');
       // Every PUT goes through here: first the marker, then the request, once.
       const write = async (phase:'application'|'updateset', body:{app_id:string}|{name:string;sysId:string}) => {
+        await forgetUnverified(origin);
         await mark(origin,{phase,target:target.id,scopeId:target.scopeId,previous:previous!});
         // Disconnect can come at any time. Nothing may wait between this check and the request.
         if (!connected()) {
@@ -222,7 +226,7 @@ export async function switchUpdateSet(origin:string, target:SwitchTarget, allowS
         begun.sent = true;
         try { await putPicker(fetch,phase,body); }
         catch (e) {
-          late = ['timeout','tab_unavailable','instance_unavailable'].includes(outcomeOf(e));
+          late = !isDefinite(e);
           throw e;
         } finally { if (!late) await unmark(origin); }
       };
@@ -259,6 +263,10 @@ export async function switchUpdateSet(origin:string, target:SwitchTarget, allowS
   try {
     current = await inTab(origin, 5000, fetch => currentPicker(fetch));
   } catch (e) {
+    if (begun.sent && !late && previous && connected()) {
+      await saveUnverified(origin,{target:target.id,scopeId:target.scopeId,previous});
+      if (!connected()) await forgetUnverified(origin);
+    }
     return {ok:false, problem:begun.sent ? 'unknown' : outcomeOf(e), until:await waitUntil(), previous};
   }
 

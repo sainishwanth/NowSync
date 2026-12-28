@@ -723,3 +723,141 @@ test('inspect does not believe a page that says clean and unsaved',async()=>{
   assert.equal((await claim({clean:true})).clean,undefined);
   assert.equal((await claim({clean:true,unsaved:false})).clean,true);
 });
+
+// ↻ Sets during a running or unclear write
+
+test('Sets refresh during a running push shows held state and disables switches',async()=>{
+  const {service}=await setup();
+  const el=await popup();
+  const release=hold();
+  const running=service.ask('provider.update',push);
+  await wait(15);
+  await reload(el);
+  assert.match(el['set-status'].textContent,/^A push is still running.*Refresh/);
+  assert.ok(switches(el).length && switches(el).every(b=>b.disabled));
+  assert.deepEqual(el['set-actions'].all('button'),[]);
+  release();
+  assert.equal((await running).result.revision,'8');
+  await reload(el);
+  await wait(15);
+  assert.equal(el['set-status'].textContent,'');
+  assert.equal(switchTo(el,'Zulu').disabled,false);
+});
+
+test('Sets refresh during a running switch shows held state and disables switches',async()=>{
+  await setup();
+  const el=await popup();
+  const release=hold();
+  const running=ask({do:'switch-set',target});
+  await wait(15);
+  await reload(el);
+  assert.match(el['set-status'].textContent,/^A switch is still running.*Refresh/);
+  assert.ok(switches(el).length && switches(el).every(b=>b.disabled));
+  assert.deepEqual(el['set-actions'].all('button'),[]);
+  release();
+  await running;
+});
+
+test('Sets refresh after an unclear write elsewhere shows not known yet with the time and disables switches',async()=>{
+  const {instance}=await setup();
+  const el=await popup();
+  late(instance,'application');
+  const res=await ask({do:'switch-set',target});
+  assert.equal(res.problem,'pending');
+  await reload(el);
+  assert.match(el['set-status'].textContent,/not known yet.*wait until/);
+  assert.ok(el['set-status'].textContent.includes(new Date(res.until).toLocaleTimeString()));
+  assert.ok(switches(el).length && switches(el).every(b=>b.disabled));
+  assert.deepEqual(el['set-actions'].all('button'),[]);
+});
+
+// Definite writes whose read-back failed
+
+for (const fail of ['timeout','503']) test('definite PUTs followed by failed read-back ('+fail+') reconcile on next verified read without blocking writes',async()=>{
+  const {instance,service}=await setup();
+  instance.before=p=>p.endsWith('/current') && puts(instance).length===2
+    ? (fail==='timeout' ? {timeout:true} : {status:503,type:'text/plain',body:'down'}) : undefined;
+  const res=await ask({do:'switch-set',target});
+  assert.equal(res.ok,false);
+  assert.equal(res.problem,'unknown');
+  assert.equal(res.until,undefined);
+  assert.equal(session()[markerKey],undefined);
+  instance.before=()=>{};
+  // The unverified record must not block a push.
+  instance.tables.sys_user_preference[0].value=ids.set;
+  assert.equal((await service.ask('provider.update',push)).result?.revision,'8');
+  instance.tables.sys_user_preference[0].value=target.id;
+  const beforePuts=puts(instance).length;
+  const el=await popup();
+  assert.equal(puts(instance).length,beforePuts,'never repeats a write');
+  assert.match(el['set-status'].textContent,now('Zulu, Global','Undo'));
+  assert.doesNotMatch(el['set-status'].textContent,/arrived|interrupted|you chose/i);
+  assert.deepEqual(stored()?.recent,[saved(globalSet)]);
+  await button(el,'Undo').onclick();
+  assert.equal(el['set-current'].textContent,'Greeting work · Acme App');
+});
+
+test('sign-out after entering target scope reconciles to Go back once signed back in, without recent',async()=>{
+  const {instance}=await setup();
+  instance.before=p=>{ if (p.endsWith('/updateset')) instance.signedIn=false; };
+  const res=await ask({do:'switch-set',target});
+  assert.equal(res.ok,false);
+  assert.equal(res.problem,'unknown');
+  assert.equal(session()[markerKey],undefined);
+  instance.before=()=>{};
+  instance.signedIn=true;
+  const beforePuts=puts(instance).length;
+  const el=await popup();
+  assert.equal(puts(instance).length,beforePuts);
+  assert.equal(el['set-current'].textContent,'Default · Global');
+  assert.match(el['set-warning'].textContent,/^Default:/);
+  assert.match(el['set-status'].textContent,now('Default, Global','Go back'));
+  assert.equal(button(el,'Undo'),undefined);
+  assert.deepEqual(stored()?.recent ?? [],[]);
+  await button(el,'Go back').onclick();
+  assert.equal(el['set-current'].textContent,'Greeting work · Acme App');
+});
+
+test('unverified read-back record expires after 10 minutes and is removed by Disconnect or a new switch',async t=>{
+  const {instance,rows}=await setup();
+  rows.push({...local});
+  const failReadback=async()=>{
+    const base=puts(instance).length;
+    instance.before=p=>p.endsWith('/current') && puts(instance).length===base+2 ? {timeout:true} : undefined;
+    assert.equal((await ask({do:'switch-set',target})).problem,'unknown');
+    instance.before=()=>{};
+  };
+  await failReadback();
+  const el=await later(t,600);
+  assert.equal(el['set-status'].textContent,'');
+  assert.equal(button(el,'Undo'),undefined);
+  assert.deepEqual(stored()?.recent ?? [],[]);
+  t.mock.restoreAll();
+
+  instance.tables.sys_user_preference[0].value=ids.set;
+  await failReadback();
+  await ask({do:'disconnect'});
+  assert.deepEqual(session(),{});
+
+  chrome.granted.add(origin+'/*');
+  await ask({do:'connect'});
+  instance.tables.sys_user_preference[0].value=ids.set;
+  await failReadback();
+  assert.equal((await ask({do:'switch-set',target:{id:local.sys_id,name:local.name,scopeId:ids.scope,scopeName:'Acme App'}})).ok,true);
+  assert.deepEqual(Object.keys(session()),[undoKey]);
+});
+
+// Invalid search + ↻ Sets
+
+test('Sets refresh after an invalid search keeps the search box editable',async()=>{
+  await setup();
+  const el=await popup();
+  await type(el,'^');
+  assert.match(el['set-note'].textContent,/80 characters.*\^/);
+  assert.equal(el['set-filter'].disabled,false);
+  await reload(el);
+  assert.match(el['set-note'].textContent,/80 characters.*\^/);
+  assert.equal(el['set-filter'].disabled,false);
+  await type(el,'Zulu');
+  assert.deepEqual(list(el),['Zulu']);
+});

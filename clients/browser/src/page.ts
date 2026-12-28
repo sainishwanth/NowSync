@@ -1,6 +1,6 @@
 // Chrome serializes these functions into the page's own world. Keep everything they need inside them.
 // The page can change what they return, so the caller checks it again.
-export type Reply = {kind:'reply'; status:number; type:string; body:string} | {kind:'gone'|'redirect'|'large'|'network'|'timeout'|'unsent'};
+export type Reply = {kind:'reply'; status:number; type:string; body:string} | {kind:'large'; status:number} | {kind:'gone'|'redirect'|'network'|'timeout'|'unsent'};
 export type Look = {servicenow:boolean; unsaved:boolean; clean?:boolean; newRecord?:boolean; record?:{table:string; id:string}};
 type Page = Window & {
   g_ck?: unknown;
@@ -41,7 +41,7 @@ export async function get(origin:string, path:string, limit:number, ms:number): 
       size += value.length;
       if (size > limit) {
         void reader.cancel();
-        return {kind:'large'};
+        return {kind:'large', status:response.status};
       }
       body += decoder.decode(value,{stream:true});
     }
@@ -88,7 +88,7 @@ export async function send(origin:string, path:string, body:string, limit:number
       size += value.length;
       if (size > limit) {
         void reader.cancel();
-        return {kind:'large'};
+        return {kind:'large', status:response.status};
       }
       text += decoder.decode(value,{stream:true});
     }
@@ -133,7 +133,7 @@ export async function put(origin:string, path:string, body:string, limit:number,
       size += value.length;
       if (size > limit) {
         void reader.cancel();
-        return {kind:'large'};
+        return {kind:'large', status:response.status};
       }
       text += decoder.decode(value,{stream:true});
     }

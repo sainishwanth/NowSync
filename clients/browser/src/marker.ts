@@ -1,15 +1,26 @@
 // A write whose answer is late can still reach the instance. Session storage keeps one marker per origin
 // for it, so that no other write starts meanwhile. A marker says "wait". It never continues a write.
-import {Refusal} from './contract.js';
+import {outcomeOf,Refusal} from './contract.js';
 import type {PickerCurrent} from './updatesets.js';
 
 const settling = 120000; // the same time as in internal/service/push.go
 const telling = 600000; // later, nobody can say whether the switch or the user chose the current set
-// previous is the pair before the switch, so that a late switch can still be undone.
-type Write = {phase:'application'|'updateset'; target:string; scopeId:string; previous:PickerCurrent} | {phase:'push'};
+// previous is the pair before the switch, so that a late or unverified switch can still be undone.
+export type SwitchRecord = {target:string; scopeId:string; previous:PickerCurrent};
+type Write = ({phase:'application'|'updateset'} & SwitchRecord) | {phase:'push'};
 // earlier is the marker of a switch before this push. The push must not remove it.
 type Marker = Write & {origin:string; time:number; earlier?:Marker};
+type Unverified = SwitchRecord & {origin:string; time:number};
 const key = (origin:string) => 'switch:'+origin;
+const unverifiedKey = (origin:string) => 'unverified:'+origin;
+
+// A write still has no definite answer after a timeout, a lost tab, a network failure, or a 5xx reply (of any size).
+export function isDefinite(result:{status:number}|unknown): boolean {
+  if (result && typeof result === 'object' && 'status' in result && typeof result.status === 'number') {
+    return result.status >= 100 && result.status < 500;
+  }
+  return !['timeout','tab_unavailable','instance_unavailable'].includes(outcomeOf(result));
+}
 
 // Await this right before the request. Without a marker nothing may be sent.
 export async function mark(origin:string, write:Write) {
@@ -49,4 +60,28 @@ export async function lastWrite(origin:string, marker?:Marker):Promise<{marker:M
 // pendingWrite returns the time until which no other write may start. Hold the lock here too.
 export async function pendingWrite(origin:string) {
   return (await lastWrite(origin))?.until;
+}
+
+// After definite writes whose read-back failed. Blocks nothing; expires after 10 minutes.
+export async function saveUnverified(origin:string, record:SwitchRecord) {
+  try {
+    await chrome.storage.session.set({[unverifiedKey(origin)]:{origin,...record,time:Date.now()}});
+  } catch { /* best effort: the writes already finished */ }
+}
+
+export async function forgetUnverified(origin:string) {
+  try { await chrome.storage.session.remove(unverifiedKey(origin)); }
+  catch { /* it expires */ }
+}
+
+export async function readUnverified(origin:string) {
+  return (await chrome.storage.session.get(unverifiedKey(origin)))[unverifiedKey(origin)] as Unverified|undefined;
+}
+
+export async function lastUnverified(origin:string):Promise<Unverified|undefined> {
+  const record = await readUnverified(origin);
+  if (!record) return;
+  const age = Date.now() - record.time;
+  if (age >= 0 && age < telling) return record;
+  await forgetUnverified(origin);
 }
