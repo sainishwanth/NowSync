@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sainishwanth/NowSync/internal/domain"
 	p "github.com/sainishwanth/NowSync/internal/protocol"
@@ -58,6 +59,38 @@ func target(t *testing.T) domain.Target {
 		t.Fatal(err)
 	}
 	return target
+}
+
+// The monotonic clock stops while the computer sleeps. A time that has it would
+// make a report from before the night look new in the morning.
+func TestObservationTimeCountsSleep(t *testing.T) {
+	b, _ := setup(t, signed)
+	for _, step := range []struct {
+		name   string
+		report func()
+	}{
+		{"registration", func() {}},
+		{"new choice", func() {
+			if !b.Choose(b.Instance()) {
+				t.Fatal("choice refused")
+			}
+		}},
+		{"identity reply", func() {
+			if _, err := b.Describe(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		step.report()
+		_, at := b.Observation()
+		if time.Since(at) > time.Minute {
+			t.Error(step.name, "did not reset the age")
+		}
+		if at != at.Round(0) {
+			t.Error(step.name, "uses the monotonic clock")
+		}
+		b.observed = time.Time{}
+	}
 }
 
 func TestFetch(t *testing.T) {

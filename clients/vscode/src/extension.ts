@@ -3,11 +3,11 @@ import * as vscode from 'vscode';
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
 import { StringDecoder } from 'string_decoder';
 import { editorHandlers, greet, type OpenRequest } from './client';
-import { describe, type EditorContext } from './context';
+import { describe, lastKnown, type EditorContext } from './context';
 import { offerResolve, resolveActive } from './conflict';
 import type { Difference, Resolved } from './contract';
-import { binaryPath, fileState, realFile, reloadPath, sameFile, statusText, workspaceOverrode } from './decisions';
-import { plain } from './messages';
+import { binaryPath, fileState, realFile, reloadPath, sameFile, workspaceOverrode } from './decisions';
+import { outcomeOf, plain } from './messages';
 import { findProgram } from './program';
 import { push, reconcile } from './push';
 import { history, report } from './reading';
@@ -18,6 +18,11 @@ import { Versions } from './versions';
 
 // By the path that the service named, with the real path at that time.
 const tracked = new Map<string, { request: OpenRequest; real: string | undefined }>();
+// Origins that a browser last called production. Only a connected browser can take that back.
+const production = new Set<string>();
+function reported(origin: string, flag: boolean) {
+  if (flag) production.add(origin); else production.delete(origin);
+}
 const versions = new Versions();
 // The peer exists from the start of the process, the link only after the greeting.
 let current: Peer | undefined;
@@ -117,7 +122,6 @@ function connected(next: typeof link) {
   link = next;
   selection++;
   snapshot = undefined;
-  tracked.clear();
   if (next) void resolveActiveFile();
   void vscode.commands.executeCommand('setContext', 'nowsync.connected', next != null);
   paint();
@@ -179,6 +183,8 @@ async function start() {
     throw error;
   }
   if (mine !== generation) return;
+  // Files stay known while the connection is away, but only for the same workspace.
+  if (root !== hello.root) tracked.clear();
   root = hello.root;
   connected({ peer, enabled: hello.enabled });
   if (stderr.trim()) void vscode.window.showWarningMessage('NowSync: ' + stderr.trim().split('\n').pop());
@@ -201,6 +207,7 @@ async function open(request: OpenRequest): Promise<{ opened: boolean }> {
   const doc = existing.find(doc => doc.isDirty) ?? existing[0] ?? await vscode.workspace.openTextDocument(vscode.Uri.file(request.path));
   await vscode.window.showTextDocument(doc, { preview: false });
   tracked.set(request.path, { request, real: realFile(request.path) });
+  reported(request.origin, request.production);
   if (selected() === request) void readContext(request.origin);
   files.refresh();
   return { opened: true };
@@ -279,12 +286,12 @@ async function resolveActiveFile() {
   try {
     const result = await session.ask<Resolved>('workspace.resolve', { path: doc.uri.fsPath }, wait.quick);
     if (turn !== selection || previous !== record(doc.uri.fsPath)) return;
-    const request = { ...result, localChanges: result.state !== 'synced', production: previous?.production ?? false };
+    const request = { ...result, localChanges: result.state !== 'synced', production: production.has(result.origin) };
     tracked.set(result.path, { request, real });
     void readContext(result.origin);
-  } catch {
-    // Unrelated files inside the workspace are normal.
-    if (turn === selection && previous && previous === record(doc.uri.fsPath)) {
+  } catch (error) {
+    // Unrelated files inside the workspace are normal. Any other failure says nothing about the file.
+    if (outcomeOf(error) === 'not_in_workspace' && turn === selection && previous && previous === record(doc.uri.fsPath)) {
       tracked.delete(previous.path);
       paint();
     }
@@ -320,6 +327,8 @@ async function readContext(origin: string) {
     const value = await session.ask<EditorContext>('editor.context', { origin }, wait.quick);
     if (reading !== ticket || selection !== turn || value.origin !== origin || selected()?.origin !== origin) return;
     snapshot = { value, since: Date.now() };
+    // Without a browser the service answers false, which means unknown.
+    if (value.connected) reported(origin, value.production);
     paint();
   } catch {
     // The file and its actions still work if context is unavailable.
@@ -328,11 +337,13 @@ async function readContext(origin: string) {
 
 function paint() {
   const known = selected();
+  const last = !!known && production.has(known.origin);
   const dirty = !!known && (vscode.window.activeTextEditor!.document.isDirty || known.localChanges);
-  bar.command = known ? 'nowsync.actions' : undefined;
-  const view = known && snapshot && snapshot.value.origin === known.origin ? describe(snapshot.value, Date.now() - snapshot.since) : undefined;
-  bar.backgroundColor = view?.warning || (!view && known?.production) ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
-  bar.tooltip = view?.tooltip ?? (known ? 'Context unavailable. Click for record actions.' : undefined);
-  bar.text = view ? 'NowSync: ' + view.text + (dirty ? ' (differs)' : '') :
-    statusText({ connected: link != null, production: known?.production === true, dirty, origin: known?.origin });
+  bar.command = link && known ? 'nowsync.actions' : undefined;
+  const view = link && known ? describe(known.origin, snapshot?.value.origin === known.origin ? snapshot.value : undefined,
+    Date.now() - (snapshot?.since ?? 0), last) : undefined;
+  bar.backgroundColor = (view ? view.warning : last) ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
+  bar.tooltip = view?.tooltip;
+  bar.text = 'NowSync: ' + (view ? view.text + (dirty ? ' (differs)' : '') :
+    link ? 'connected' : 'not connected' + (last ? ` · ! ${lastKnown}` : ''));
 }

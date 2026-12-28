@@ -12,7 +12,7 @@ test('an open request shows the file and names the instance', async t => {
   const reply = await w.service.ask('editor.open', openRequest());
   assert.deepEqual(reply.result, { opened: true });
   assert.equal(w.api.window.activeTextEditor.document.uri.path, greeting);
-  assert.equal(w.bar.text, 'NowSync: ' + origin);
+  assert.equal(w.bar.text, 'NowSync: acmedev · context unavailable');
 });
 
 test('Save As leaves the copy untracked and resolves Push only against the copy', async t => {
@@ -27,7 +27,7 @@ test('Save As leaves the copy untracked and resolves Push only against the copy'
   assert.equal(w.service.calls('edit.stage').length, 0);
   assert.match(w.said('error')[0], /does not belong/);
   await w.open(greeting);
-  assert.equal(w.bar.text, 'NowSync: ' + origin);
+  assert.equal(w.bar.text, 'NowSync: acmedev · context unavailable');
 });
 
 test('a refresh reloads the file when it is still active', async t => {
@@ -134,7 +134,7 @@ test('an open request reuses the document behind a link and tracks it', async t 
   w.type(at.folder, 'typed');
   await w.service.ask('editor.open', openRequest(at.real));
   assert.equal(w.documents.length, 1);
-  assert.equal(w.bar.text, 'NowSync: ' + origin + ' (differs from instance)');
+  assert.equal(w.bar.text, 'NowSync: acmedev · context unavailable (differs)');
 });
 
 test('a refresh does not revert the same file opened under another path', async t => {
@@ -255,4 +255,18 @@ test('record links and status follow a file opened from disk', async t => {
   assert.equal(w.clipboard, openRequest().recordId);
   await w.run('nowsync.openBrowser');
   assert.equal(w.external, url);
+});
+
+test('a record address that is not a ServiceNow one is never opened or copied', async t => {
+  let bad;
+  const w = await launch(t, { answers: { 'workspace.resolve': ({ path }) => resolvedFile(path, bad) } });
+  await w.open(other);
+  for (bad of [{ origin: 'http://acmedev.service-now.com' }, { origin: 'https://acmedev.service-now.com.example.com' },
+    { table: 'a/../b' }, { recordId: '1'.repeat(31) + '&' }]) {
+    for (const command of ['openBrowser', 'copyLink', 'copySysId']) await w.run('nowsync.' + command);
+    assert.deepEqual(w.said('error').splice(-3), Array(3).fill('Invalid record address.'));
+  }
+  assert.equal(w.external, undefined);
+  assert.equal(w.clipboard, undefined);
+  w.service.invalid = undefined; // the bad answers were meant to break the contract
 });

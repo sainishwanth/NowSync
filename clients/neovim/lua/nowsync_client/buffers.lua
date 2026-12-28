@@ -33,7 +33,9 @@ function M.statusline()
   if not record then return '' end
   local state = vim.bo[buf].modified and 'unsaved' or record.state
   local text = 'NowSync ' .. state
-  if connection.status.state ~= 'connected' then return text .. ' (offline)' end
+  if connection.status.state ~= 'connected' then
+    return text .. ' (offline)' .. (record.origin and context.last(record.origin) or '')
+  end
   return record.origin and text .. ' · ' .. context.status(record.origin) or text
 end
 
@@ -341,6 +343,7 @@ end
 local function open(p, reply)
   if not show(p.path) then return reply({ opened = false }) end
   p.state = p.localChanges and 'modified' or 'synced'
+  context.reported(p.origin, p.production)
   track(api.nvim_get_current_buf(), p)
   reply({ opened = true })
 end

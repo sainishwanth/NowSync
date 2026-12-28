@@ -162,7 +162,7 @@ is and makes the text on the instance its new base, so that you can push it.
 Keep remote replaces the file and saves your text in the history. Closing the
 comparison changes nothing.
 
-The status line keeps the file state and adds the last browser report, for example `NowSync synced · acmedev · Global · Greeting work · 2m ago`. It warns about Default, a closed set or production. `?` means unknown. If browsers differ, check the accounts and sets. If the browser is not connected, connect it for this instance.
+The status line keeps the file state and adds the last browser report, for example `NowSync synced · acmedev · Global · Greeting work · 2m ago`. It warns about Default, a closed set or production. `?` means unknown. `Default?` means the browser did not say whether the set is Default. `production (last known)` stays when the browser or the service is no longer connected. If browsers differ, check the accounts and sets. If the browser is not connected, connect it for this instance. `context unavailable` means that the service is older or did not answer.
 
 `:NowSyncLocal context` shows the user, set state, push setting and any not-production mark. This does not read the instance. Push checks again. An older service still shows file status.
 

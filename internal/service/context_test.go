@@ -3,10 +3,40 @@ package service
 import (
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/sainishwanth/NowSync/internal/config"
 	p "github.com/sainishwanth/NowSync/internal/protocol"
+	"github.com/sainishwanth/NowSync/internal/providers/browser"
 )
+
+// Whichever browser registered first, the oldest report counts for the age and
+// one browser that says production is enough.
+func TestContextAgeAndProductionOfSeveralBrowsers(t *testing.T) {
+	for _, production := range [][]bool{{true, false}, {false, true}} {
+		h := hubFor(t)
+		synctest.Test(t, func(t *testing.T) {
+			for _, flag := range production {
+				provider := browser.New(nil, "c", p.Instance{Origin: origin, Production: flag})
+				h.registrations = append(h.registrations, registration{provider: provider})
+				time.Sleep(time.Minute)
+			}
+			age := func(want uint32) {
+				t.Helper()
+				r, err := (&member{hub: h}).editorContext(origin)
+				if err != nil || r.AgeSeconds == nil || *r.AgeSeconds != want || !r.Production {
+					t.Fatalf("%+v %v, want age %d", r, err, want)
+				}
+			}
+			age(120)
+			first := h.registrations[0].provider
+			first.Choose(first.Instance())
+			time.Sleep(time.Second)
+			age(61)
+		})
+	}
+}
 
 func TestEditorContext(t *testing.T) {
 	h := hubFor(t)

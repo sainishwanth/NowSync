@@ -160,7 +160,7 @@ Keep counting in the editor. Show the age, or say the browser is not connected.
 
 - If the browsers agree, show `user` and, when known, `scope` and `updateSet` (including `state` and optional `isDefault`). Missing does not mean false.
 - When accounts or answers differ, `ambiguous` is true. No user, scope or set is chosen. Those fields and the age are absent when disconnected.
-- `production` is true if any registered browser says so. No browser means unknown, not clearance. `pushEnabled` and optional `notProductionSince` come from local settings. A mark does not change the reported production flag.
+- `production` is true if any registered browser says so. No browser means unknown, not clearance: keep showing an earlier production warning as last known. `pushEnabled` and optional `notProductionSince` come from local settings. A mark does not change the reported production flag.
 - The first query for an origin also subscribes that connection if it negotiated `context.changed`. The service checks its cache and local settings once a second. Changes may be combined. The event has an ID but the service does not wait for the reply. Query again on reconnect. Old clients get no event. With an older service, keep file status and omit context.
 
 This is a display only. Push still checks the instance and settings itself.

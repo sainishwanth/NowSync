@@ -349,7 +349,7 @@ If you restore the pre-push text after sending a change, refresh treats the rest
 
 ### Check where you are
 
-Look for `acmedev · Global · Greeting work · 2m ago`. The age tells you when the browser last reported the scope and update set. NowSync does not contact the instance for this display. `?` means unknown. If you see **Default**, **closed** or **production**, check the instance before you push. Change sets in ServiceNow, not in the editor. Push still runs its own checks.
+Look for `acmedev · Global · Greeting work · 2m ago`. The age tells you when the browser last reported the scope and update set. NowSync does not contact the instance for this display. `?` means unknown. `Default?` means the browser did not say whether the set is Default. If you see **Default**, **closed** or **production**, check the instance before you push. **production (last known)** stays when the browser or the service is no longer connected. Change sets in ServiceNow, not in the editor. Push still runs its own checks.
 
 - **Browser not connected**: connect the browser for this instance. **Browsers differ**: check the signed-in accounts, scopes and sets. NowSync does not pick one for you.
 - In VS Code, hover over the status to see the user, set state, production flag, any not-production mark and the push setting. Click for Compare, Push and the record commands.
@@ -359,7 +359,7 @@ Look for `acmedev · Global · Greeting work · 2m ago`. The age tells you when 
 vim.opt.statusline:append(" %{v:lua.require'nowsync_client'.statusline()}")
 ```
 
-With an older service you still see file status. Update the program and reconnect for context.
+With an older service you still see file status and **context unavailable**. Update the program and reconnect for context. The same words appear when the service did not answer.
 
 ## Diff
 

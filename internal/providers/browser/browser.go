@@ -28,8 +28,10 @@ type Provider struct {
 	observed   time.Time
 }
 
+// New stores the wall clock only, here and below: the monotonic one stops while
+// the computer sleeps, and an old report would then look new.
 func New(peer Caller, connection string, i p.Instance) *Provider {
-	return &Provider{peer: peer, connection: connection, instance: i, observed: time.Now()}
+	return &Provider{peer: peer, connection: connection, instance: i, observed: time.Now().Round(0)}
 }
 
 // Instance is what the browser last said about its session.
@@ -58,7 +60,7 @@ func (b *Provider) Choose(i p.Instance) bool {
 		return false
 	}
 	b.instance = i
-	b.observed = time.Now()
+	b.observed = time.Now().Round(0)
 	return true
 }
 
@@ -88,7 +90,7 @@ func (b *Provider) Describe(ctx context.Context) (domain.Identity, error) {
 	}
 	b.mu.Lock()
 	b.instance = now
-	b.observed = time.Now()
+	b.observed = time.Now().Round(0)
 	b.mu.Unlock()
 	return b.identity(now), nil
 }
