@@ -6,6 +6,7 @@ import type {Look} from './page.js';
 import {pendingWrite,readMarker} from './marker.js';
 import {capture,identity,inPage,names,read,scope,update,updates} from './provider.js';
 import {Session} from './session.js';
+import {forgetUndo,history,lastSwitch} from './set-history.js';
 import {recoverSwitch,switchUpdateSet} from './updatesets.js';
 
 // Without a needed operation the service is too old. Without an optional one only that operation is off.
@@ -23,9 +24,12 @@ async function editable(tabId:number, origin:string):Promise<Look> {
 
 export function start(offers = {needed,optional}) {
   const origins = new Set<string>();
+  const sets = history(origins);
   const registered = new Map<string,Instance>();
   // Claim an origin before the first await. Never queue a write behind another one.
   const writing = new Map<string,'push'|'switch'>();
+  // Origins that were disconnected since their last switch began.
+  const disconnected = new Set<string>();
   let session:Session|undefined, host = 'connecting';
 
   async function syncContentScripts() {
@@ -231,9 +235,16 @@ export function start(offers = {needed,optional}) {
     return {};
   }
   async function recovery(origin:string) {
-    if (!await readMarker(origin) || writing.has(origin)) return;
+    const marker = await readMarker(origin);
+    if (!marker || writing.has(origin)) return;
     writing.set(origin,'switch');
-    try { return await recoverSwitch(origin); }
+    try {
+      // Only a switch can make Undo wrong. A late push does not change the selection.
+      if (marker.phase !== 'push') await forgetUndo(origin);
+      const res = await recoverSwitch(origin);
+      if (res?.ok) await sets.remember(origin,res).catch(()=>{ res.historyFailed = true; });
+      return res;
+    }
     finally { writing.delete(origin); }
   }
   async function handle(m:any) {
@@ -279,15 +290,29 @@ export function start(offers = {needed,optional}) {
       if (!origins.has(origin) || typeof m.tabId !== 'number') return {problem:'not_connected'};
       return toggleFields(m.tabId,origin,m.via === 'keyboard' ? 'keyboard' : 'popup');
     }
+    if (m.do === 'pin-set') return sets.pin(origin,m.item);
+    if (m.do === 'prune-sets' && Array.isArray(m.closed)) return sets.prune(origin,m.closed);
     if (m.do === 'switch-set') {
       if (!origins.has(origin)) return {ok:false,problem:'not_connected'};
       const active = writing.get(origin);
       if (active) return {ok:false,problem:active+'_in_progress'};
       writing.set(origin,'switch');
+      disconnected.delete(origin);
       try {
         const pending = await pendingWrite(origin);
         if (pending) return {ok:false,problem:'pending',until:pending.until};
-        const res = await switchUpdateSet(origin,m.target,m.allowScopeChange);
+        const undo = m.expected && await lastSwitch(origin);
+        if (m.expected && (!undo || undo.current.sys_id !== m.expected.sys_id || undo.current.scope !== m.expected.scope
+          || undo.previous.sys_id !== m.target.id || undo.previous.scope !== m.target.scopeId)) {
+          return {ok:false,reason:'changed'};
+        }
+        // Even a new Connect must not let a disconnected switch go on.
+        const connected = ()=>!disconnected.has(origin);
+        const res = await switchUpdateSet(origin,m.target,m.allowScopeChange,undo?.current,connected);
+        // The previous set is gone or has moved, or the selection changed. This Undo can never work.
+        if (undo && res.reason) await forgetUndo(origin).catch(()=>{});
+        // A storage failure cannot change the verified result of a write.
+        await sets.remember(origin,res).catch(()=>{ res.historyFailed = true; });
         // Re-register the instance so the service sees the new update set and scope.
         await refresh(origin).catch(()=>{});
         return res;
@@ -314,6 +339,8 @@ export function start(offers = {needed,optional}) {
   // v1 has no unregister. Closing the port withdraws all registrations.
   async function forget(origin:string) {
     if (!origins.delete(origin)) return;
+    disconnected.add(origin);
+    await sets.forget(origin);
     await chrome.storage.session.remove(origin);
     session?.close();
     reset();
@@ -325,7 +352,12 @@ export function start(offers = {needed,optional}) {
   }
   const ready = chrome.storage.local.get('origins').then(async saved=>{
     for (const origin of Array.isArray(saved.origins) ? saved.origins : []) {
-      if (isOrigin(origin) && await chrome.permissions.contains(permission(origin))) origins.add(origin);
+      if (!isOrigin(origin)) continue;
+      if (await chrome.permissions.contains(permission(origin))) origins.add(origin);
+      else {
+        await sets.forget(origin);
+        await chrome.storage.session.remove(origin);
+      }
     }
     // Revocation can wake a stopped worker. Its in-memory set never contained the lost origin.
     if (Array.isArray(saved.origins) && saved.origins.length !== origins.size) {

@@ -113,7 +113,8 @@ export class Instance {
     const query=url.searchParams.get('sysparm_query').split('^'), terms=query.filter(term=>!term.startsWith('ORDERBY'));
     const matchTerm=(row,term)=>{
       if (term==='sys_id=javascript:gs.getUserID()') return row.sys_id===this.user.sys_id;
-      const [,name,op,value]=term.match(/^([\w.]+?)(=|LIKE|IN)(.*)$/);
+      const [,name,op,value]=term.match(/^([\w.]+?)(!=|=|LIKE|IN)(.*)$/);
+      if (op==='!=') return row[name]!==value;
       if (op==='LIKE') return String(row[name] ?? '').includes(value);
       return op==='='?row[name]===value:value.split(',').includes(row[name]);
     };

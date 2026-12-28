@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The popup searches update sets on the instance. It checks Default, pins and recent sets beyond the first 200 rows. Undo survives closing the popup. It stops if the selection changed. A switch that arrives late still gets its Undo. Disconnect clears saved sets and stops a switch before its next write. Reload asks again if edits could be lost. If the picker is not allowed, the popup still shows the current set.
+
 - Pushes and switches now exclude each other on the same instance. After a write without a definite answer, no push or switch starts there for 120 seconds, and a page that wakes up late sends nothing. The switcher checks the scope between writes. It never resumes an interrupted switch. The session scope now comes from the current update set, even when the application preference is stale. The popup hides switches into unavailable scopes and handles long set names.
 
 - The fields panel checks the record and frame before and after reading. It hides password values and marks unreadable fields. A password field that is not on the form is hidden only if its name contains `password`, `passwd` or `secret`, or ends in `_token`. The popup list uses only this name rule. **Changed** skips differences in display format and line endings. The panel closes when site access ends or the extension reloads.

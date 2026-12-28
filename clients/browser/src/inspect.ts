@@ -9,6 +9,7 @@ export async function inspect(tabId:number, origin:string):Promise<Look> {
     const page = item?.result, r = page?.record;
     return {servicenow:page?.servicenow === true,unsaved:page?.unsaved === true,
       ...(page?.newRecord === true && {newRecord:true}),
+      ...(page?.clean === true && page.unsaved === false && {clean:true}),
       ...(r && typeof r.table === 'string' && /^[a-z0-9_]{1,80}$/.test(r.table) && isRecordId(r.id) && {record:{table:r.table,id:r.id}})};
   } catch { return {servicenow:false,unsaved:false}; }
 }
