@@ -77,7 +77,7 @@ A bare name is looked up in the absolute folders of `exec-path' only."
     ("provider_disconnected" . "the browser disconnected during the request. Try again")
     ("provider_outdated" . "the browser extension does not know this operation. Update it")
     ("provider_read_only" . "the connected browser extension cannot push. Update it")
-    ("provider_unavailable" . "no browser is connected to this instance. Open the instance and connect it with the NowSync extension")
+    ("provider_unavailable" . "no browser is connected to this instance (open it in your browser and connect it with the NowSync extension), or an update set switch or an earlier push is not finished; wait two minutes or open the NowSync popup to check")
     ("push_disabled" . "push is off for this instance. To allow it run nowsync push enable")
     ("queue_full" . "the local queue is full. List its jobs with nowsync-queue, save a text with nowsync job export and make room with nowsync job discard")
     ("scope_not_found" . "no scope with this name is visible. Check the technical name and your roles")

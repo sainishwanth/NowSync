@@ -1,6 +1,6 @@
 // Chrome serializes these functions into the page's own world. Keep everything they need inside them.
 // The page can change what they return, so the caller checks it again.
-export type Reply = {kind:'reply'; status:number; type:string; body:string} | {kind:'gone'|'redirect'|'large'|'network'|'timeout'};
+export type Reply = {kind:'reply'; status:number; type:string; body:string} | {kind:'gone'|'redirect'|'large'|'network'|'timeout'|'unsent'};
 export type Look = {servicenow:boolean; unsaved:boolean; newRecord?:boolean; record?:{table:string; id:string}};
 type Page = Window & {
   g_ck?: unknown;
@@ -52,7 +52,8 @@ export async function get(origin:string, path:string, limit:number, ms:number): 
 }
 
 // send performs one PATCH. The caller must not try it again: a lost reply can mean that the instance saved it.
-export async function send(origin:string, path:string, body:string, limit:number, ms:number): Promise<Reply> {
+// A busy page can run this function late. So end is a point in time, and nothing is sent after it.
+export async function send(origin:string, path:string, body:string, limit:number, end:number): Promise<Reply> {
   if (window.location.origin !== origin) return {kind:'gone'};
   let token = (window as Page).g_ck;
   for (let i = 0; !token && i < window.frames.length; i++) {
@@ -70,10 +71,12 @@ export async function send(origin:string, path:string, body:string, limit:number
   }
   const headers:Record<string,string> = {Accept:'application/json', 'Content-Type':'application/json'};
   if (typeof token === 'string' && token) headers['X-UserToken'] = token;
+  const left = end - Date.now();
+  if (left <= 0) return {kind:'unsent'};
   try {
     const response = await window.fetch(origin + path, {
       method:'PATCH', headers, body, mode:'same-origin', credentials:'same-origin', redirect:'manual',
-      cache:'no-store', referrerPolicy:'no-referrer', signal:AbortSignal.timeout(ms)
+      cache:'no-store', referrerPolicy:'no-referrer', signal:AbortSignal.timeout(left)
     });
     if (response.type === 'opaqueredirect') return {kind:'redirect'};
     const decoder = new TextDecoder('utf-8',{fatal:true});
@@ -95,8 +98,8 @@ export async function send(origin:string, path:string, body:string, limit:number
   }
 }
 
-// put performs one PUT. The caller must not try it again: a lost reply can mean that the instance saved it.
-export async function put(origin:string, path:string, body:string, limit:number, ms:number): Promise<Reply> {
+// put performs one PUT, with the same two rules as send.
+export async function put(origin:string, path:string, body:string, limit:number, end:number): Promise<Reply> {
   if (window.location.origin !== origin) return {kind:'gone'};
   let token = (window as Page).g_ck;
   for (let i = 0; !token && i < window.frames.length; i++) {
@@ -113,10 +116,12 @@ export async function put(origin:string, path:string, body:string, limit:number,
   }
   const headers:Record<string,string> = {Accept:'application/json', 'Content-Type':'application/json'};
   if (typeof token === 'string' && token) headers['X-UserToken'] = token;
+  const left = end - Date.now();
+  if (left <= 0) return {kind:'unsent'};
   try {
     const response = await window.fetch(origin + path, {
       method:'PUT', headers, body, mode:'same-origin', credentials:'same-origin', redirect:'manual',
-      cache:'no-store', referrerPolicy:'no-referrer', signal:AbortSignal.timeout(ms)
+      cache:'no-store', referrerPolicy:'no-referrer', signal:AbortSignal.timeout(left)
     });
     if (response.type === 'opaqueredirect') return {kind:'redirect'};
     const decoder = new TextDecoder('utf-8',{fatal:true});

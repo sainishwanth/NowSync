@@ -21,7 +21,7 @@ From the page, without an API call, it reads whether the page is a ServiceNow fo
 From the instance, same-origin JSON only:
 
 - Who is signed in: one `sys_user` row, fields `sys_id`, `name`, and `user_name`. The name kept for display is `name`, or `user_name` if `name` is missing.
-- The current update set and application scope, from `sys_user_preference`, then `sys_update_set` (`sys_id`, `name`, `state`, `is_default`) and `sys_scope` (`sys_id`, `name`). `global` needs no second read.
+- The current update set and application scope, from `sys_user_preference`, then `sys_update_set` (`sys_id`, `name`, `state`, `is_default`, `application`) and `sys_scope` (`sys_id`, `name`). The set's application takes priority over the scope preference. `global` needs no second read.
 - The property `glide.installation.production`, field `value` only, as a hint. A personal developer instance whose host is `dev` plus at least five digits on `service-now.com` is not treated as production.
 - One supported field of one saved record: `sys_id`, `name`, that field, `sys_scope`, `sys_scope.scope`, `sys_mod_count`, `sys_updated_on`, and `sys_updated_by`. The [field tables](USER_GUIDE.md#what-it-does) list the fields that can be read and which of them can also be pushed. Any other table or field is refused.
 - For a pull of one scope: the scope row, a count of records by table, then record names (`sys_id`, `name`, class, scope) and each supported field as above. The user is read again before and after.
@@ -41,7 +41,9 @@ The results and values stay in the popup. They are not sent to the background wo
 
 On a connected instance, **Fields on the form** registers a content script for connected origins only and removes it on Disconnect. When you double-click a classic form, press Alt+Shift+F, or click **Show fields**, it makes one GET of the open record with `sysparm_display_value=all` and `sysparm_exclude_reference_link=false` (so same-origin reference links can name the target table). The form sends the names of password fields, not their contents. The worker drops their values from the reply. It also drops values for names containing `password`, `passwd` or `secret`, or ending in `_token`. It checks the document and record again before replying to that frame. It keeps nothing. Disconnecting, losing site access or reloading the extension removes the panel. Values never go to the local program, storage, logs, or error text.
 
-On a connected instance, the **Update set switcher** reads `/api/now/ui/concoursepicker/current` and in-progress rows of `sys_update_set`. When you click to switch, it re-reads the target set, sends at most one `PUT /api/now/ui/concoursepicker/application` (when changing scope) and one `PUT /api/now/ui/concoursepicker/updateset`, and then reads `concoursepicker/current` to verify.
+On a connected instance, the **Update set switcher** reads the current selection, the available applications and in-progress rows of `sys_update_set`. A click checks the target again. It can send one application PUT and one update set PUT. It reads the current selection after each change. Entering a scope can create a Default set there.
+
+Before each PUT and before the PATCH of a push, session storage records a marker: the origin, the kind of write and the time, and for a switch also the target set and scope IDs. A definite answer removes it. Otherwise it stops new pushes and switches on that origin for 120 seconds, or until a read shows the target of the switch. The next check after that removes it. Opening the popup only reads the current selection. It never repeats the write. The marker also goes when the browser session ends or the extension reloads.
 
 Example origin used in this document: `https://acmedev.service-now.com`.
 
@@ -121,7 +123,7 @@ The only network requests in the program are made by a page you have open, to th
 Those requests are:
 
 - GET `/api/now/table/...` for the reads listed above, with `sysparm_exclude_reference_link=true` (or `false` for Fields on the form), and `sysparm_display_value=false`, or `all` for Show field names and values and Fields on the form.
-- GET `/api/now/ui/concoursepicker/current`, and on an update set switch at most one PUT `/api/now/ui/concoursepicker/application` and one PUT `/api/now/ui/concoursepicker/updateset`.
+- GET `/api/now/ui/concoursepicker/application` and `/api/now/ui/concoursepicker/current`. A switch sends at most one PUT `/api/now/ui/concoursepicker/application` and one PUT `/api/now/ui/concoursepicker/updateset`.
 - GET `/api/now/stats/sys_metadata` and GET `/api/now/stats/sys_update_xml` for a pull or a report.
 - One PATCH `/api/now/table/{table}/{sys_id}` when you push, after you review it. The body is that one field and nothing else. It is not sent again, including if the page closes after the request. If that answer is lost, or the service stops during the send, the outcome is unknown until checked. For 120 seconds after the send, an unchanged record does not prove that the update failed. The field is still not sent again. Push stays off until you run `nowsync push enable` for a host of the form `https://name.service-now.com`. An instance treated as production is not pushed.
 

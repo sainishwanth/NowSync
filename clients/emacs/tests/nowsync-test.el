@@ -34,6 +34,8 @@
      (unwind-protect (progn ,@body) (delete-directory ,name t))))
 
 (ert-deftest nowsync-explains-every-outcome ()
+  (should (string-match-p "update set switch.*earlier push.*two minutes.*NowSync popup"
+                          (nowsync--explain '((outcome . "provider_unavailable")))))
   (let* ((schema (with-temp-buffer (insert-file-contents (concat nowsync-test--repo "contracts/v1/schema.json")) (nowsync--parse (encode-coding-string (buffer-string) 'utf-8))))
          (outcomes (alist-get 'enum (alist-get 'Outcome (alist-get '$defs schema)))))
     (should (> (length outcomes) 30))

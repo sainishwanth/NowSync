@@ -1,6 +1,7 @@
 // Reads and switches ServiceNow update sets and application scopes via concoursepicker.
 // No DOM here. README.md lists every request.
 import {Refusal,isLabel,isRecordId,outcomeOf} from './contract.js';
+import {mark,pendingWrite,unmark} from './marker.js';
 import {inTab,result,table as path,type Fetch,type Row} from './provider.js';
 
 export type PickerCurrent = {
@@ -16,6 +17,7 @@ export type SwitchResult = {
   ok:boolean;
   reason?:'missing'|'not_in_progress'|'scope_mismatch';
   problem?:string;
+  until?:number; // no push or switch starts before this time
   scopeChanged?:boolean;
   current?:PickerCurrent;
   previous?:PickerCurrent;
@@ -24,7 +26,7 @@ export type SavedSet = {sys_id:string; name:string; scope:string};
 export type SavedSets = {pinned:SavedSet[]; recent:SavedSet[]};
 
 export class PickerError extends Error {
-  constructor(readonly outcome:'access_denied') { super(outcome); }
+  constructor(readonly outcome:'access_denied'|'scope_denied') { super(outcome); }
 }
 
 const setFields = 'sys_id,name,application,application.name,application.scope,is_default,state,parent,parent.name,sys_updated_on';
@@ -45,10 +47,21 @@ export async function currentPicker(fetch:Fetch): Promise<PickerCurrent> {
   const set = r && typeof r === 'object' && !Array.isArray(r) ? r.currentUpdateSet as Record<string,unknown>|null|undefined : undefined;
   const app = r && typeof r === 'object' && !Array.isArray(r) ? r.currentApplication as Record<string,unknown>|null|undefined : undefined;
   if (!set || typeof set !== 'object' || !app || typeof app !== 'object') throw new Refusal('invalid_reply');
-  if (!isRecordId(set.sysId) || !isLabel(set.name) || !isScopeId(app.sysId) || !isLabel(app.name)) throw new Refusal('invalid_reply');
-  const scope = app.scopeName !== undefined ? (isLabel(app.scopeName) ? app.scopeName : undefined) : undefined;
-  if (app.scopeName !== undefined && scope === undefined) throw new Refusal('invalid_reply');
-  return {scopeId:app.sysId, scopeName:app.name, ...(scope && {scope}), setId:set.sysId, setName:set.name};
+  if (!isRecordId(set.sysId) || typeof set.name !== 'string' || !isScopeId(app.sysId) || !isLabel(app.name) || !isLabel(app.scopeName)) throw new Refusal('invalid_reply');
+  const suffix = ` [${app.name}]`;
+  const setName = set.name.endsWith(suffix) ? set.name.slice(0,-suffix.length) : set.name;
+  if (!isLabel(setName)) throw new Refusal('invalid_reply');
+  return {scopeId:app.sysId, scopeName:app.name, scope:app.scopeName, setId:set.sysId, setName};
+}
+
+export async function pickerScopes(fetch:Fetch):Promise<Set<string>> {
+  const got = await result(fetch, '/api/now/ui/concoursepicker/application');
+  const apps = 'value' in got ? got.value as Row|null : null;
+  if (!Array.isArray(apps?.list)) throw new Refusal('invalid_reply');
+  // One odd entry must not hide the others. A list without any scope ID is not usable.
+  const ids = apps.list.map(app => app?.sysId).filter(isScopeId);
+  if (!ids.length) throw new Refusal('invalid_reply');
+  return new Set(ids);
 }
 
 function parseSetRow(row:Row|null): UpdateSetItem {
@@ -92,34 +105,42 @@ export async function listUpdateSets(fetch:Fetch, currentScopeId?:string, search
   return {sets:items, more};
 }
 
-// Isolated in one function because PUT /api/now/ui/concoursepicker/application was not checked live.
-// Callers must never trust its answer; always verify with currentPicker() afterwards.
-async function putApplication(fetch:Fetch, appId:string): Promise<void> {
-  const reply = await fetch('/api/now/ui/concoursepicker/application', JSON.stringify({app_id:appId}), 'PUT');
-  if (reply.status === 401) throw new Refusal('not_signed_in');
-  if (reply.status === 403) throw new PickerError('access_denied');
-  if (reply.status !== 200 || !/application\/json/i.test(reply.type)) throw new Refusal('instance_unavailable');
-  let parsed:any;
-  try { parsed = JSON.parse(reply.body); } catch { throw new Refusal('invalid_reply'); }
-  if (parsed?.error || parsed?.status === 'failure') throw new Refusal('instance_unavailable');
+// After an interruption this only reads. A marker is a warning, never an instruction to finish the switch.
+export async function recoverSwitch(origin:string):Promise<SwitchResult|undefined> {
+  const pending = await pendingWrite(origin);
+  if (!pending) return;
+  const {marker,until} = pending;
+  try {
+    const current = await inTab(origin,5000,currentPicker);
+    if (marker.phase !== 'push' && current.setId === marker.target && current.scopeId === marker.scopeId) {
+      await unmark(origin);
+      return {ok:false,current};
+    }
+    // Another set proves nothing: the write can still arrive.
+    return {ok:false,problem:'pending',current,until};
+  } catch { return {ok:false,problem:'unknown',until}; }
 }
 
-async function putUpdateSet(fetch:Fetch, name:string, scopeName:string, sysId:string): Promise<void> {
-  const reply = await fetch('/api/now/ui/concoursepicker/updateset', JSON.stringify({name:`${name} [${scopeName}]`, sysId}), 'PUT');
+async function putPicker(fetch:Fetch, phase:'application'|'updateset', body:{app_id:string}|{name:string;sysId:string}) {
+  const reply = await fetch('/api/now/ui/concoursepicker/'+phase, JSON.stringify(body), 'PUT');
   if (reply.status === 401) throw new Refusal('not_signed_in');
-  if (reply.status === 403) throw new PickerError('access_denied');
-  if (reply.status !== 200 || !/application\/json/i.test(reply.type)) throw new Refusal('instance_unavailable');
+  if (reply.status === 403) throw new PickerError(phase === 'application' ? 'scope_denied' : 'access_denied');
+  // A proxy can give up while the instance still works on the request.
+  if (reply.status >= 500) throw new Refusal('instance_unavailable');
+  if (reply.status !== 200 || !/^application\/json(?:;|$)/i.test(reply.type)) throw new Refusal('invalid_reply');
   let parsed:any;
   try { parsed = JSON.parse(reply.body); } catch { throw new Refusal('invalid_reply'); }
-  if (parsed?.result?.success !== true) throw new Refusal('invalid_reply');
+  if (parsed?.error || parsed?.status === 'failure') throw new Refusal('invalid_reply');
+  if ('app_id' in body ? parsed?.result?.app_id !== body.app_id : parsed?.result?.success !== true) throw new Refusal('invalid_reply');
 }
 
 // switchUpdateSet re-reads the target, sends each PUT at most once, and verifies by reading currentPicker.
-export async function switchUpdateSet(origin:string, target:SwitchTarget): Promise<SwitchResult> {
+export async function switchUpdateSet(origin:string, target:SwitchTarget, allowScopeChange?:boolean): Promise<SwitchResult> {
   if (!isRecordId(target.id) || !isLabel(target.name) || !isScopeId(target.scopeId) || !isLabel(target.scopeName)) {
     return {ok:false, problem:'invalid_params'};
   }
   const begun = {sent:false};
+  let late = false; // a PUT has no definite answer and can still arrive
   let previous:PickerCurrent|undefined;
   let writeProblem:string|undefined;
 
@@ -138,15 +159,33 @@ export async function switchUpdateSet(origin:string, target:SwitchTarget): Promi
       if (!row || typeof row !== 'object' || Array.isArray(row) || row.sys_id !== target.id) throw new Refusal('invalid_reply');
       if (row.state !== 'in progress') throw {reason:'not_in_progress'};
       if (row.application !== target.scopeId) throw {reason:'scope_mismatch'};
-      const liveName = isLabel(row.name) ? row.name : target.name;
-      const liveScopeName = isLabel(row['application.name']) ? row['application.name'] : target.scopeName;
-
-      // Mark sent right before the first mutating PUT so inTab never retries a write in another tab.
-      begun.sent = true;
-      if (previous.scopeId !== target.scopeId) {
-        await putApplication(fetch, target.scopeId);
+      if (!isLabel(row.name)) throw new Refusal('invalid_reply');
+      // Every PUT goes through here: first the marker, then the request, once.
+      const write = async (phase:'application'|'updateset', body:{app_id:string}|{name:string;sysId:string}) => {
+        await mark(origin,{phase,target:target.id,scopeId:target.scopeId});
+        begun.sent = true;
+        try { await putPicker(fetch,phase,body); }
+        catch (e) {
+          late = ['timeout','tab_unavailable','instance_unavailable'].includes(outcomeOf(e));
+          throw e;
+        } finally { if (!late) await unmark(origin); }
+      };
+      // Handle errors here, before inTab turns any post-dispatch error into instance_unavailable.
+      try {
+        let selected = previous;
+        if (previous.scopeId !== target.scopeId) {
+          const offered = allowScopeChange ?? (await pickerScopes(fetch)).has(target.scopeId);
+          if (!offered) throw new PickerError('scope_denied');
+          await write('application',{app_id:target.scopeId});
+          selected = await currentPicker(fetch);
+          if (selected.scopeId !== target.scopeId) return;
+        }
+        if (selected.setId === target.id) return;
+        await write('updateset',{name:`${row.name} [${selected.scopeName}]`,sysId:target.id});
+      } catch (e) {
+        if (!begun.sent) throw e;
+        writeProblem = e instanceof PickerError ? e.outcome : outcomeOf(e);
       }
-      await putUpdateSet(fetch, liveName, liveScopeName, target.id);
     }, begun);
   } catch (e:any) {
     if (e && typeof e === 'object' && 'reason' in e) {
@@ -157,20 +196,23 @@ export async function switchUpdateSet(origin:string, target:SwitchTarget): Promi
     if (!begun.sent) return {ok:false, problem:writeProblem, previous};
   }
 
+  const waitUntil = async () => (await pendingWrite(origin).catch(()=>undefined))?.until;
   // Always verify what is actually current on the instance (never trust PUT status alone; also recovers from lost reply).
   let current:PickerCurrent|undefined;
   try {
     current = await inTab(origin, 5000, fetch => currentPicker(fetch));
   } catch (e) {
-    const problem = writeProblem ?? (e instanceof PickerError ? e.outcome : outcomeOf(e));
-    return {ok:false, problem, previous};
+    return {ok:false, problem:begun.sent ? 'unknown' : outcomeOf(e), until:await waitUntil(), previous};
   }
 
+  const scopeChanged = previous?.scopeId !== current.scopeId;
   if (current.scopeId === target.scopeId && current.setId === target.id) {
+    if (late) await unmark(origin);
     return {ok:true, current, previous};
   }
-  const scopeChanged = Boolean(previous && current.scopeId === target.scopeId && current.scopeId !== previous.scopeId);
-  return {ok:false, ...(writeProblem && {problem:writeProblem}), ...(scopeChanged && {scopeChanged}), current, previous};
+  // An early read can still show the old set while a late request is on its way.
+  if (late) return {ok:false, problem:'pending', until:await waitUntil(), scopeChanged, current, previous};
+  return {ok:false, problem:writeProblem, scopeChanged, current, previous};
 }
 
 // Helpers for per-instance pinned & last 5 recent sets stored in chrome.storage.local (sys_id, name, scope only).

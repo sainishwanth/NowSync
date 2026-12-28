@@ -1,11 +1,17 @@
 // Reads through a signed-in tab. README.md lists every request.
 import type {FieldValue,Instance,ProviderCaptureParams,ProviderCaptureResult,ProviderListParams,ProviderListResult,ProviderReadParams,ProviderReadResult,ProviderScopeParams,ProviderScopeResult,ProviderUpdateParams,ProviderUpdateResult,ProviderUpdatesParams,ProviderUpdatesResult,Scope,UpdateEntry,UpdateSet,User} from '../../../contracts/v1/types.js';
 import {Refusal,isLabel,isRecordId,within} from './contract.js';
+import {mark,unmark} from './marker.js';
 import {get,put,send,type Reply} from './page.js';
 
 const maxReply = 8 << 20; // the largest message to the service
 // The service waits 5 s for an identity and 20 s for a read. Answer before that.
 const identityTime = 4500, readTime = 18000, tabTime = 1000;
+
+// The time was over before the write could start, so it certainly was not sent.
+class Unsent extends Refusal {
+  constructor() { super('provider_unavailable'); }
+}
 
 export type Row = Record<string,unknown>;
 export type Fetch = (path:string, body?:string, method?:'PATCH'|'PUT') => Promise<Reply & {kind:'reply'}>;
@@ -28,16 +34,16 @@ export async function currentDocument(tabId:number, origin:string) {
 
 async function request(tabId:number, documentId:string, origin:string, path:string, end:number, body?:string, method?:'PATCH'|'PUT'): Promise<Reply & {kind:'reply'}> {
   const left = end - Date.now();
-  if (left <= 0) throw new Refusal('timeout');
+  if (left <= 0) throw body === undefined ? new Refusal('timeout') : new Unsent();
   let reply:Reply|null|undefined;
   try {
     let script;
     if (body === undefined) {
       script = chrome.scripting.executeScript({target:{tabId, documentIds:[documentId]}, world:'MAIN', injectImmediately:true, func:get, args:[origin, path, maxReply, left]});
     } else if (method === 'PUT') {
-      script = chrome.scripting.executeScript({target:{tabId, documentIds:[documentId]}, world:'MAIN', injectImmediately:true, func:put, args:[origin, path, body, maxReply, left]});
+      script = chrome.scripting.executeScript({target:{tabId, documentIds:[documentId]}, world:'MAIN', injectImmediately:true, func:put, args:[origin, path, body, maxReply, end]});
     } else {
-      script = chrome.scripting.executeScript({target:{tabId, documentIds:[documentId]}, world:'MAIN', injectImmediately:true, func:send, args:[origin, path, body, maxReply, left]});
+      script = chrome.scripting.executeScript({target:{tabId, documentIds:[documentId]}, world:'MAIN', injectImmediately:true, func:send, args:[origin, path, body, maxReply, end]});
     }
     const [injection] = await within(left + 200, script, () => { throw new Refusal('timeout'); });
     reply = injection?.result;
@@ -53,6 +59,7 @@ async function request(tabId:number, documentId:string, origin:string, path:stri
     case 'redirect': throw new Refusal('not_signed_in');
     case 'large': throw new Refusal('too_large');
     case 'timeout': throw new Refusal('timeout');
+    case 'unsent': throw new Unsent();
     case 'network': break;
     default: throw new Refusal('tab_unavailable');
   }
@@ -73,7 +80,7 @@ export async function inTab<T>(origin:string, time:number, work:(fetch:Fetch) =>
         return await work((path, body, method) => request(tab.id!, documentId, origin, path, end, body, method));
       } catch (e) {
         // Once the update has been handed to the instance, another try could save it twice.
-        if (begun?.sent) throw new Refusal('instance_unavailable');
+        if (begun?.sent && !(e instanceof Unsent)) throw new Refusal('instance_unavailable');
         if (!(e instanceof Refusal) || e.outcome !== 'not_signed_in' && e.outcome !== 'tab_unavailable') throw e;
         if (e.outcome === 'not_signed_in') problem = e;
       }
@@ -136,13 +143,14 @@ export async function signedIn(fetch:Fetch): Promise<User> {
 // Optional context that cannot be read is unknown. It never stops the work.
 const optional = <T>(work:Promise<T>) => work.catch(() => undefined);
 
-async function updateSet(fetch:Fetch, id:unknown): Promise<UpdateSet|undefined> {
+async function updateSet(fetch:Fetch, id:unknown): Promise<{set:UpdateSet; application:unknown}|undefined> {
   if (!isRecordId(id)) return;
-  const got = await record(fetch, 'sys_update_set', id, 'sys_id,name,state,is_default');
+  const got = await record(fetch, 'sys_update_set', id, 'sys_id,name,state,is_default,application');
   if (!('row' in got) || !isLabel(got.row.name) || !isLabel(got.row.state)) return;
   // Left out when it cannot be read. The service then holds the push.
   const isDefault = got.row.is_default === 'true' ? true : got.row.is_default === 'false' ? false : undefined;
-  return {id, name:got.row.name, state:got.row.state, ...(isDefault !== undefined && {isDefault})};
+  const set = {id, name:got.row.name, state:got.row.state, ...(isDefault !== undefined && {isDefault})};
+  return {set, application:got.row.application};
 }
 
 async function sessionScope(fetch:Fetch, id:unknown): Promise<Scope|undefined> {
@@ -179,9 +187,11 @@ export async function identity(origin:string): Promise<Instance> {
     // Without a saved choice the session works in global. An empty list proves nothing: access rules may have hidden the rows.
     const chosen = preferences?.some(p => p.name === 'sys_update_set') && preferences.every(p => p.name === 'sys_update_set')
       ? 'global' : preference('apps.current_app');
-    const [set,scope] = await Promise.all([
-      optional(updateSet(fetch, preference('sys_update_set'))), optional(sessionScope(fetch, chosen))]);
-    return {origin, user, ...(scope && {scope}), ...(set && {updateSet:set}), production:isProduction(origin, properties)};
+    // apps.current_app can still name the old scope after the picker has switched.
+    const current = await optional(updateSet(fetch, preference('sys_update_set')));
+    const application = current?.application;
+    const scope = await optional(sessionScope(fetch, application === 'global' || isRecordId(application) ? application : chosen));
+    return {origin, user, ...(scope && {scope}), ...(current && {updateSet:current.set}), production:isProduction(origin, properties)};
   });
 }
 
@@ -299,12 +309,12 @@ const stamp =/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/;
 const counted = (v:unknown) => typeof v === 'string' && /^[0-9]{1,10}$/.test(v) ? v : undefined;
 
 // update sends one PATCH and never repeats it. A failure before that request is a refusal.
-// A failure afterwards is unknown, because the instance may already have saved.
+// A failure afterwards is unknown, because the instance may already have saved. Then the marker stays.
 export async function update(p:ProviderUpdateParams): Promise<ProviderUpdateResult> {
   const begun = {sent:false};
   return inTab(p.origin, readTime, async fetch => {
     const user = await signedIn(fetch);
-    const set = await updateSet(fetch, p.updateSetId);
+    const set = (await updateSet(fetch, p.updateSetId))?.set;
     // The same rule as in the service, applied again right before the request.
     if (!set || set.isDefault !== false || set.name.trim().toLowerCase() === 'default') throw new Refusal('update_rejected');
     const got = await record(fetch, p.table, p.recordId, 'sys_id,sys_mod_count,sys_scope');
@@ -315,8 +325,14 @@ export async function update(p:ProviderUpdateParams): Promise<ProviderUpdateResu
     let body:string;
     try { body = JSON.stringify({[p.field]:p.text}); }
     catch { throw new Refusal('update_rejected'); }
+    await mark(p.origin, {phase:'push'});
     begun.sent = true;
-    const reply = await fetch(`/api/now/table/${p.table}/${p.recordId}`, body);
+    let reply;
+    try { reply = await fetch(`/api/now/table/${p.table}/${p.recordId}`, body); }
+    catch (e) {
+      if (e instanceof Unsent) await unmark(p.origin);
+      throw e;
+    }
     let answer:any;
     try { answer = JSON.parse(reply.body); } catch { throw new Refusal('instance_unavailable'); }
     const row = answer?.result;
@@ -324,6 +340,7 @@ export async function update(p:ProviderUpdateParams): Promise<ProviderUpdateResu
     const updatedOn = typeof row?.sys_updated_on === 'string' ? row.sys_updated_on : '';
     const updatedBy = typeof row?.sys_updated_by === 'string' ? row.sys_updated_by : '';
     if (reply.status !== 200 || row?.sys_id !== p.recordId || !revision || !stamp.test(updatedOn) || !isLabel(updatedBy)) throw new Refusal('instance_unavailable');
+    await unmark(p.origin);
     return {origin:p.origin, table:p.table, recordId:p.recordId, revision, updatedOn, updatedBy};
   }, begun);
 }

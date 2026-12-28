@@ -376,7 +376,8 @@ try {
  sessionId=await attach(await until(findPopup));
  await until(()=>evaluate("!document.querySelector('#switcher').hidden && [...document.querySelectorAll('#set-list li')].some(li=>li.textContent.includes('Global work') && li.textContent.includes('Switch to Global and this set'))"));
  await evaluate("[...document.querySelectorAll('#set-list li')].find(li=>li.textContent.includes('Global work')).querySelectorAll('button')[1].click()");
- await until(()=>evaluate("/Now in Global work \\[Global\\], Global\\./.test(document.querySelector('#set-status').textContent)"));
+ await until(()=>evaluate("document.querySelector('#set-status').textContent.startsWith('Now in Global work, Global.')"));
+ assert.equal(await evaluate("document.querySelector('#set-current').textContent"),'Global work · Global');
  assert.ok(await evaluate("[...document.querySelectorAll('#set-actions button')].some(b=>b.textContent==='Undo')"),'Undo offered');
  assert.ok(await evaluate("[...document.querySelectorAll('#set-actions button')].some(b=>b.textContent==='Reload active tab')"),'Reload offered');
  assert.match(await evaluate("document.querySelector('#set-status').textContent"),/keep the old scope until they are reloaded/);

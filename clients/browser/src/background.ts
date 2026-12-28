@@ -3,9 +3,10 @@ import {descriptor,fieldsOf,isOrigin,isRecordId,outcomeOf,Refusal,supports} from
 import {formDocument,inspect} from './inspect.js';
 import {values} from './lookup.js';
 import type {Look} from './page.js';
+import {pendingWrite,readMarker} from './marker.js';
 import {capture,identity,inPage,names,read,scope,update,updates} from './provider.js';
 import {Session} from './session.js';
-import {switchUpdateSet} from './updatesets.js';
+import {recoverSwitch,switchUpdateSet} from './updatesets.js';
 
 // Without a needed operation the service is too old. Without an optional one only that operation is off.
 const needed = ['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','provider.updates','field.open'];
@@ -23,7 +24,8 @@ async function editable(tabId:number, origin:string):Promise<Look> {
 export function start(offers = {needed,optional}) {
   const origins = new Set<string>();
   const registered = new Map<string,Instance>();
-  const switching = new Set<string>();
+  // Claim an origin before the first await. Never queue a write behind another one.
+  const writing = new Map<string,'push'|'switch'>();
   let session:Session|undefined, host = 'connecting';
 
   async function syncContentScripts() {
@@ -143,7 +145,12 @@ export function start(offers = {needed,optional}) {
       const field = descriptor(p.table,p.field);
       if (!field) throw new Refusal('unsupported_field');
       if (!field.writable) throw new Refusal('field_read_only');
-      return update(p);
+      if (writing.has(p.origin)) throw new Refusal('provider_unavailable');
+      writing.set(p.origin,'push');
+      try {
+        if (await pendingWrite(p.origin).catch(()=>true)) throw new Refusal('provider_unavailable');
+        return await update(p);
+      } finally { writing.delete(p.origin); }
     }
     if (method === 'provider.capture') {
       if (!fieldsOf(p.table).length) throw new Refusal('unsupported_field');
@@ -223,6 +230,12 @@ export function start(offers = {needed,optional}) {
     await chrome.tabs.sendMessage(tabId,{do:'toggle-fields',via},{documentId:form.documentId}).catch(()=>{});
     return {};
   }
+  async function recovery(origin:string) {
+    if (!await readMarker(origin) || writing.has(origin)) return;
+    writing.set(origin,'switch');
+    try { return await recoverSwitch(origin); }
+    finally { writing.delete(origin); }
+  }
   async function handle(m:any) {
     if (m.do === 'editor') {
       await chrome.storage.local.set({editor:targets.includes(m.editor) ? m.editor : ''});
@@ -242,7 +255,8 @@ export function start(offers = {needed,optional}) {
       await chrome.action.setBadgeText({tabId:m.tabId,text:''});
       const saved = (await chrome.storage.session.get(origin))[origin] as {tabId:number,id?:string,last:unknown}|undefined;
       const last = saved?.tabId === m.tabId && saved?.id === page.record?.id ? saved?.last : undefined;
-      const state = {origin,connected,look:page,last,editor:await chosenEditor(),doubleClick:await doubleClickEnabled()};
+      const state = {origin,connected,look:page,last,editor:await chosenEditor(),doubleClick:await doubleClickEnabled(),
+        recovery:connected ? await recovery(origin) : undefined};
       if (!connected) {
         if (new URL(m.url).pathname === '/login.do') return {...state,problem:'not_signed_in'};
         return state;
@@ -267,14 +281,17 @@ export function start(offers = {needed,optional}) {
     }
     if (m.do === 'switch-set') {
       if (!origins.has(origin)) return {ok:false,problem:'not_connected'};
-      if (switching.has(origin)) return {ok:false,problem:'switch_in_progress'};
-      switching.add(origin);
+      const active = writing.get(origin);
+      if (active) return {ok:false,problem:active+'_in_progress'};
+      writing.set(origin,'switch');
       try {
-        const res = await switchUpdateSet(origin,m.target);
+        const pending = await pendingWrite(origin);
+        if (pending) return {ok:false,problem:'pending',until:pending.until};
+        const res = await switchUpdateSet(origin,m.target,m.allowScopeChange);
         // Re-register the instance so the service sees the new update set and scope.
         await refresh(origin).catch(()=>{});
         return res;
-      } finally { switching.delete(origin); }
+      } finally { writing.delete(origin); }
     }
     if (m.do === 'expect') {
       await chrome.storage.session.set({expected:origin});

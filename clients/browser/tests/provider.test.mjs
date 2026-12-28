@@ -18,7 +18,7 @@ test('identity: user, session scope, update set and production hint',async()=>{
   assert.deepEqual(remote.calls.map(decodeURIComponent).toSorted(),[
     api+'sys_properties?sysparm_query=name=glide.installation.production&sysparm_limit=2&sysparm_fields=value'+raw,
     api+'sys_scope/'+ids.scope+'?sysparm_fields=sys_id,name'+raw,
-    api+'sys_update_set/'+ids.set+'?sysparm_fields=sys_id,name,state,is_default'+raw,
+    api+'sys_update_set/'+ids.set+'?sysparm_fields=sys_id,name,state,is_default,application'+raw,
     api+'sys_user?sysparm_query=sys_id=javascript:gs.getUserID()&sysparm_limit=2&sysparm_fields=sys_id,name,user_name'+raw,
     api+`sys_user_preference?sysparm_query=user=${ids.user}^nameINsys_update_set,apps.current_app&sysparm_limit=10&sysparm_fields=name,value`+raw,
   ]);
@@ -36,12 +36,28 @@ test('identity: an unreadable default flag is left out, not guessed',async()=>{
   remote.hidden.add('sys_update_set.is_default');
   assert.deepEqual((await identity(origin)).updateSet,known);
 });
+test('identity: a hidden, empty or invalid set application falls back to the preference',async()=>{
+  for (const application of [undefined,'','invalid']) {
+    remote.tables.sys_update_set[0].application=application;
+    assert.equal((await identity(origin)).scope?.id,ids.scope);
+  }
+});
+
+test('identity: the set wins over a stale application preference without picker access',async()=>{
+  remote.denied.add('concoursepicker');
+  remote.tables.sys_user_preference[1].value='global';
+  assert.deepEqual((await identity(origin)).scope,{id:ids.scope,name:'Acme App'});
+  remote.denied.add('sys_update_set');
+  assert.deepEqual((await identity(origin)).scope,{id:'global',name:'Global'});
+});
 test('identity: the global scope needs no lookup',async()=>{
+  remote.tables.sys_update_set[0].application='global';
   remote.tables.sys_user_preference[1].value='global';
   assert.deepEqual((await identity(origin)).scope,{id:'global',name:'Global'});
   assert.ok(!remote.calls.some(c=>c.includes('/sys_scope/')));
 });
-test('identity: a user who never chose an application works in global',async()=>{
+test('identity: without a readable set, a user who never chose an application works in global',async()=>{
+  remote.denied.add('sys_update_set');
   remote.tables.sys_user_preference=remote.tables.sys_user_preference.filter(p=>p.name!=='apps.current_app');
   assert.deepEqual((await identity(origin)).scope,{id:'global',name:'Global'});
   remote.tables.sys_user_preference.push({name:'apps.current_app',value:'',user:ids.user});

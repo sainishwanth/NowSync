@@ -60,14 +60,26 @@ This works on classic forms, directly and inside `iframe#gsft_main`. Workspace p
 
 On a connected instance, the popup shows your current scope and update set and lists in-progress sets across readable scopes (up to 200; typing searches on the instance when more exist). A default set shows a clear warning.
 
-You can pin sets with a star. NowSync also remembers the last 5 sets you switched to per instance. Switching across scopes changes the application first and then the update set, re-checks the target first, sends each write once, and verifies by reading what is current afterwards. After a switch, NowSync offers **Undo** (or **Go back** if only the scope changed) and **Reload active tab** (with a warning if the form has unsaved edits). ServiceNow restricts its picker to administrators by default.
+You can pin sets with a star. NowSync remembers the last 5 sets you switched to per instance. It offers only scopes that the picker allows. If that list is unavailable, you can still switch within the current scope. By default, ServiceNow lets only administrators use its picker.
+
+A push and a switch never overlap in this extension while answers arrive in time. Try again after the first finishes. Entering a scope selects the last set used there. On a first visit, ServiceNow selects Default and can create it if missing. NowSync checks the scope before selecting another set. It skips that step if the target is already current. It checks both IDs before reporting success.
+
+Before each write (scope change, set change or push) NowSync stores a marker for that instance in session storage. If it cannot store the marker, it sends nothing. A definite answer removes the marker. Without one, for example after a timeout, a 5xx answer to a set or scope change, or a stopped worker, no push and no switch starts for 120 seconds after the write began. The popup then shows the last read set, "not known yet" and the time when the wait ends. A switch ends the wait earlier when a read shows its target scope and set. After 120 seconds the marker no longer counts, even if nobody can read the picker. A page that wakes up after the 18-second limit sends nothing.
+
+Some cases are not covered:
+
+- Another tab, another browser or ServiceNow's own picker can still switch between the last check and the write.
+- An instance can finish a write after more than 120 seconds.
+- Reloading the extension or closing the browser clears session storage, and the marker with it.
+
+Use **Undo** after success or **Go back** if an incomplete switch changed either choice. **Reload active tab** warns about unsaved edits. After a late reply or a stopped worker, NowSync only reads. It never repeats a write.
 
 ## What it reads
 
 Same-origin GETs to `/api/now/table` unless noted, with `sysparm_display_value=false` (unless noted) and `sysparm_exclude_reference_link=true`. Lists use `sysparm_limit` 2 unless noted.
 
 - Who is signed in: `sys_user` where `sys_id=javascript:gs.getUserID()`, fields `sys_id,name,user_name`. Exactly one row is accepted.
-- Current update set and scope: `sys_user_preference` where `user={id}^nameINsys_update_set,apps.current_app` (limit 10, fields `name,value`). Then `sys_update_set/{id}` (`sys_id,name,state,is_default`) and `sys_scope/{id}` (`sys_id,name`). `global` needs no second read. When the update set is saved but no application is, the scope is global. An empty answer leaves both unknown.
+- Current update set and scope: `sys_user_preference` where `user={id}^nameINsys_update_set,apps.current_app` (limit 10, fields `name,value`). Then `sys_update_set/{id}` (`sys_id,name,state,is_default,application`). The set's `application` gives the scope. Only without a readable set does NowSync use `apps.current_app`. In that case a saved set preference alone means Global. An empty answer leaves both unknown. For a non-global scope it reads `sys_scope/{id}` (`sys_id,name`).
 - Production hint: `sys_properties` where `name=glide.installation.production`, field `value`. A personal developer instance (`dev` and at least five digits on `service-now.com`) is never treated as production, because it ships with this property set to `true`. For every other host `true` or `false` wins. If the read fails, for example with a timeout or a server error, the host is treated as production until a later read succeeds. If the user may not read the property or it is not there, a host that looks like a developer, test or UAT instance is not treated as production, and any other host is.
 - The saved script: `/{table}/{sys_id}` with `sys_id`, `name`, the requested field, and `sys_scope,sys_scope.scope,sys_mod_count,sys_updated_on,sys_updated_by`. The user is read again afterwards; a different user is refused.
 - Immediately before a push, the current update set: `sys_user_preference` where `user={id}^name=sys_update_set` (limit 10, fields `name,value`). One value is required, and it must be the reviewed set. Anything else sends nothing.
@@ -79,7 +91,9 @@ Same-origin GETs to `/api/now/table` unless noted, with `sysparm_display_value=f
 - For a search in the popup, per supported table: `/{table}` where `sys_class_name={table}^nameLIKE{text}`, ordered by `name`, fields `sys_id,name,sys_class_name,sys_scope,sys_scope.scope`, limit 51, at most four at a time. The user is read before and after.
 - For Show field names and values in the popup: one `/{table}/{sys_id}` with `sysparm_display_value=all` and no field list, so the instance returns every field that the account may read. The user is read before and after.
 - For Fields on the form: one `/{table}/{sys_id}` with `sysparm_display_value=all` and `sysparm_exclude_reference_link=false` (so reference links can name the target table on the same origin), and no field list. The user is read before and after. Never reads `sys_dictionary`.
-- For the update set switcher: `GET /api/now/ui/concoursepicker/current` for current scope and set; `GET /api/now/table/sys_update_set` where `state=in progress` (fields `sys_id,name,application,application.name,application.scope,is_default,state,parent,parent.name,sys_updated_on`, limit 201, plus `nameLIKE`/`application.nameLIKE`/`application.scopeLIKE` when searching); `GET /api/now/table/sys_update_set/{id}` before switching; at most one `PUT /api/now/ui/concoursepicker/application` (`{"app_id":...}`) when changing scope; at most one `PUT /api/now/ui/concoursepicker/updateset` (`{"name":"<name> [<scope>]","sysId":...}`); then `GET /api/now/ui/concoursepicker/current` to verify.
+- The switcher reads `GET /api/now/ui/concoursepicker/application` once when the popup opens. It reads `GET /api/now/ui/concoursepicker/current` for the current scope and set, including during recovery.
+- The list uses `GET /api/now/table/sys_update_set` where `state=in progress` (fields `sys_id,name,application,application.name,application.scope,is_default,state,parent,parent.name,sys_updated_on`, limit 201, plus `nameLIKE`/`application.nameLIKE`/`application.scopeLIKE` when searching). Before a switch, `GET /api/now/table/sys_update_set/{id}` checks the target with the same fields.
+- A scope change sends one `PUT /api/now/ui/concoursepicker/application` (`{"app_id":...}`). The reply must name that scope. A fresh `GET /api/now/ui/concoursepicker/current` must confirm it. If necessary, one `PUT /api/now/ui/concoursepicker/updateset` selects the set (`{"name":"<name> [<scope>]","sysId":...}`). A final `GET /api/now/ui/concoursepicker/current` verifies both choices. The worker then reads the session again for registration.
 
 The toolbar preview of a Script Include is a separate GET of `sys_script_include/{sys_id}` with `sys_id,name,script,sys_scope,sys_scope.name,sys_mod_count,sys_updated_on,sys_updated_by,active`.
 

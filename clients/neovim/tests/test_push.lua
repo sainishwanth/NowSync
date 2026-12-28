@@ -179,7 +179,7 @@ test('cancels when the review fails', function(t)
   local fake, s = edited(t)
   fake.answers['edit.review'] = function() return nil, 'provider_unavailable' end
   vim.cmd('NowSyncLocal push')
-  t.note('no browser is connected.*Nothing was pushed')
+  t.note('no browser is connected.*update set switch.*earlier push.*two minutes.*NowSync popup.*Nothing was pushed')
   t.eq({ jobId = '4' }, s:next('edit.cancel'))
   t.eq(1, #vim.api.nvim_list_tabpages())
 end)

@@ -293,7 +293,7 @@ func TestDoctorProblems(t *testing.T) {
 func TestRefusedCommands(t *testing.T) {
 	bin := binary(t)
 	rootFor(t)
-	if out := tool(t, bin, 9, "open", origin+"/", sysID); !strings.Contains(out, "no browser is connected") {
+	if out := tool(t, bin, 9, "open", origin+"/", sysID); !strings.Contains(out, "no browser is connected") || !strings.Contains(out, "earlier push") || !strings.Contains(out, "NowSync popup") {
 		t.Fatal(out)
 	}
 	tool(t, bin, 2, "open", origin, "short")
