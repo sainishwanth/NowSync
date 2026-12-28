@@ -54,14 +54,15 @@ async function request(tabId:number, documentId:string, origin:string, path:stri
     case 'reply':
       if (typeof reply.status !== 'number' || typeof reply.type !== 'string' || typeof reply.body !== 'string') break;
       if (reply.body.length > maxReply || new TextEncoder().encode(reply.body).length > maxReply) {
-        if (isDefinite(reply)) throw new Refusal('too_large');
+        // The status only matters for a write: it tells whether the write can still arrive.
+        if (body === undefined || isDefinite(reply)) throw new Refusal('too_large');
         break;
       }
       return reply;
     // The API itself never redirects. Sign-in and single sign-on do.
     case 'redirect': throw new Refusal('not_signed_in');
     case 'large':
-      if (typeof reply.status === 'number' && isDefinite(reply)) throw new Refusal('too_large');
+      if (body === undefined || typeof reply.status === 'number' && isDefinite(reply)) throw new Refusal('too_large');
       break;
     case 'timeout': throw new Refusal('timeout');
     case 'unsent': throw new Unsent();

@@ -1,7 +1,7 @@
 // Reads and switches ServiceNow update sets and application scopes via concoursepicker.
 // No DOM here. README.md lists every request.
 import {Refusal,isLabel,isRecordId,outcomeOf} from './contract.js';
-import {forgetUnverified,isDefinite,lastUnverified,lastWrite,mark,pendingWrite,saveUnverified,unmark} from './marker.js';
+import {forgetUnverified,isDefinite,lastWrite,mark,pendingWrite,saveUnverified,unmark,type lastUnverified} from './marker.js';
 import {inTab,result,table as path,type Fetch,type Row} from './provider.js';
 
 export type PickerCurrent = {
@@ -152,21 +152,24 @@ export async function listUpdateSets(fetch:Fetch, currentScopeId?:string, search
 // After an interruption this only reads. A marker is a warning, never an instruction to finish the switch.
 // Once the wait is over, a pair in the target scope that differs from the one before is reported, so that the user can go back.
 // Nobody can know whether the late switch or the user chose it. ok only says that it is the exact target.
-export async function recoverSwitch(origin:string):Promise<SwitchResult|undefined> {
-  const last = await lastWrite(origin);
-  const record = last ? last.marker : await lastUnverified(origin);
-  if (!record) return;
-  const until = last?.until;
+// find is lastWrite, and then the caller holds the lock, or lastUnverified. The caller removes the unverified record.
+// 'unread' means that there is something to check, but this read could not tell.
+export async function recoverSwitch(origin:string, find:typeof lastWrite|typeof lastUnverified):Promise<SwitchResult|undefined> {
+  const before = await find(origin);
+  if (!before) return;
   let current:PickerCurrent;
   try { current = await inTab(origin,5000,currentPicker); }
-  catch { return until ? {ok:false,problem:'unknown',until} : undefined; }
-  const sw = 'target' in record ? record : undefined;
+  catch { return before.until ? {ok:false,problem:'unknown',until:before.until} : {ok:false,problem:'unread'}; }
+  // The read takes time. By now the record can be too old, removed or replaced.
+  const last = await find(origin);
+  if (last?.marker.time !== before.marker.time) return {ok:false,problem:'unread'};
+  const {marker,until} = last;
+  const sw = 'target' in marker ? marker : undefined;
   const inScope = Boolean(sw && current.scopeId === sw.scopeId);
   const ok = inScope && current.setId === sw?.target;
   // Another set proves nothing yet: the write can still arrive.
   if (until && !ok) return {ok,problem:'pending',current,until};
-  if (last) await unmark(origin);
-  else await forgetUnverified(origin);
+  if (find === lastWrite) await unmark(origin);
   if (!inScope || !sw?.previous) return;
   const {previous} = sw;
   if (current.scopeId !== previous.scopeId || current.setId !== previous.setId) return {ok,current,previous};

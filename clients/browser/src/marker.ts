@@ -62,7 +62,7 @@ export async function pendingWrite(origin:string) {
   return (await lastWrite(origin))?.until;
 }
 
-// After definite writes whose read-back failed. Blocks nothing; expires after 10 minutes.
+// After definite writes whose read-back failed. Blocks nothing. Ignored after 10 minutes, and removed by the next check.
 export async function saveUnverified(origin:string, record:SwitchRecord) {
   try {
     await chrome.storage.session.set({[unverifiedKey(origin)]:{origin,...record,time:Date.now()}});
@@ -74,14 +74,11 @@ export async function forgetUnverified(origin:string) {
   catch { /* it expires */ }
 }
 
-export async function readUnverified(origin:string) {
-  return (await chrome.storage.session.get(unverifiedKey(origin)))[unverifiedKey(origin)] as Unverified|undefined;
-}
-
-export async function lastUnverified(origin:string):Promise<Unverified|undefined> {
-  const record = await readUnverified(origin);
-  if (!record) return;
-  const age = Date.now() - record.time;
-  if (age >= 0 && age < telling) return record;
+// lastUnverified answers like lastWrite, but never with a time to wait for. It needs no lock.
+export async function lastUnverified(origin:string):Promise<{marker:Unverified; until?:undefined}|undefined> {
+  const marker = (await chrome.storage.session.get(unverifiedKey(origin)))[unverifiedKey(origin)] as Unverified|undefined;
+  if (!marker) return;
+  const age = Date.now() - marker.time;
+  if (age >= 0 && age < telling) return {marker};
   await forgetUnverified(origin);
 }

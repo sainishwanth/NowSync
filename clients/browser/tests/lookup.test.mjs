@@ -205,6 +205,7 @@ test('values: denied, missing, changed user and too large show nothing',async()=
     ['identity_changed',i=>{ i.user={...i.user,sys_id:ids.other}; }],
     ['not_signed_in',i=>{ i.signedIn=false; }],
     ['too_large',()=>reply({result:{x:{value:'x'.repeat(8<<20),display_value:''}}})],
+    ['too_large',()=>({status:504,type:'application/json',body:JSON.stringify({result:{x:{value:'x'.repeat(8<<20),display_value:''}}})})],
     ['invalid_reply',()=>reply({result:{sys_id:{value:ids.other,display_value:ids.other},secret:{value:'s',display_value:'s'}}})],
     ['invalid_reply',()=>reply({result:{sys_id:'not a pair'}})],
     ['invalid_reply',()=>reply({result:{sys_id:{value:null,display_value:'x'}}})],

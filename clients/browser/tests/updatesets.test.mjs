@@ -530,7 +530,8 @@ for (const method of ['PATCH','PUT']) {
     assert.equal(writes(instance).length,1);
     instance.denied.add('concoursepicker');
     now++;
-    if (method==='PUT') assert.equal((await stateFor(tab)).recovery,undefined);
+    // The wait is over: the worker only reports that it could not read, without a time.
+    if (method==='PUT') assert.deepEqual((await stateFor(tab)).recovery,{ok:false,problem:'unread'});
     assert.equal((await next.ask('provider.update',push)).result.revision,'8');
     // A switch marker no longer blocks, but it can still explain the current set. A push does not remove it.
     assert.equal(marker()?.phase,method==='PUT'?'application':undefined);

@@ -9,7 +9,7 @@ import {event} from './chrome.mjs';
 import {ask,button,globalSet,list,many,popup,puts,reload,saved,setup,target,type} from './switcher.mjs';
 
 const picker='/api/now/ui/concoursepicker/';
-const markerKey='switch:'+origin, undoKey='undo:'+origin;
+const markerKey='switch:'+origin, undoKey='undo:'+origin, unverifiedKey='unverified:'+origin;
 const session=()=>chrome.storage.session.data;
 const stored=()=>chrome.storage.local.data.updateSets?.[origin];
 const previous={sys_id:ids.set,name:'Greeting work',scope:ids.scope,scopeName:'Acme App'};
@@ -333,6 +333,10 @@ for (const isDefault of ['true','false']) test('without picker access the popup 
   assert.match(el['set-warning'].textContent,isDefault==='true'?/will not push/:/^$/);
   assert.match(el['set-note'].textContent,/administrators/);
   assert.equal(button(el,'Undo'),undefined);
+  await reload(el);
+  assert.equal(el['set-current'].textContent,'Greeting work · Acme App');
+  assert.equal(el['set-warning'].hidden,isDefault==='false');
+  instance.signedIn=false;
   await reload(el);
   assert.equal(el['set-current'].textContent,'','a later failed read shows nothing old');
 });
@@ -790,6 +794,7 @@ for (const fail of ['timeout','503']) test('definite PUTs followed by failed rea
   const beforePuts=puts(instance).length;
   const el=await popup();
   assert.equal(puts(instance).length,beforePuts,'never repeats a write');
+  assert.equal(session()[unverifiedKey],undefined);
   assert.match(el['set-status'].textContent,now('Zulu, Global','Undo'));
   assert.doesNotMatch(el['set-status'].textContent,/arrived|interrupted|you chose/i);
   assert.deepEqual(stored()?.recent,[saved(globalSet)]);
@@ -809,6 +814,7 @@ test('sign-out after entering target scope reconciles to Go back once signed bac
   const beforePuts=puts(instance).length;
   const el=await popup();
   assert.equal(puts(instance).length,beforePuts);
+  assert.equal(session()[unverifiedKey],undefined);
   assert.equal(el['set-current'].textContent,'Default · Global');
   assert.match(el['set-warning'].textContent,/^Default:/);
   assert.match(el['set-status'].textContent,now('Default, Global','Go back'));
@@ -860,4 +866,280 @@ test('Sets refresh after an invalid search keeps the search box editable',async(
   assert.equal(el['set-filter'].disabled,false);
   await type(el,'Zulu');
   assert.deepEqual(list(el),['Zulu']);
+});
+
+// Item 1: unverified recovery without write lock
+
+test('unverified recovery reads without holding the write lock and saves nothing if a write started meanwhile',async()=>{
+  const same={id:local.sys_id,name:local.name,scopeId:ids.scope,scopeName:'Acme App'};
+  async function startUnverified() {
+    const ctx=await setup();
+    ctx.rows.push({...local});
+    ctx.instance.before=p=>p.endsWith('/current') && puts(ctx.instance).length ? {timeout:true} : undefined;
+    assert.equal((await ask({do:'switch-set',target:same})).problem,'unknown');
+    ctx.instance.before=()=>{};
+    assert.ok(session()[unverifiedKey]);
+    return ctx;
+  }
+  // Concurrent push succeeds while unverified recovery is reading; recovery then saves nothing.
+  {
+    const {service}=await startUnverified();
+    const entered=Promise.withResolvers(), gate=Promise.withResolvers();
+    after(p=>p?.endsWith('/current'),()=>{ entered.resolve(); return gate.promise; });
+    const pending=ask({do:'recover-sets'});
+    await entered.promise;
+    const pushed=await service.ask('provider.update',{...push,updateSetId:local.sys_id});
+    assert.equal(pushed.result?.revision,'8');
+    gate.resolve();
+    const reply=await pending;
+    assert.deepEqual(reply.recovery,{ok:false,problem:'unread'});
+    assert.equal(session()[undoKey],undefined);
+    assert.deepEqual(stored()?.recent ?? [],[]);
+    // A push does not change the selection, so the next check can still use the record.
+    assert.equal((await ask({do:'recover-sets'})).recovery.ok,true);
+    assert.equal(session()[undoKey].current.sys_id,local.sys_id);
+  }
+  // Concurrent switch succeeds while unverified recovery is reading; recovery saves nothing over it.
+  {
+    await startUnverified();
+    const entered=Promise.withResolvers(), gate=Promise.withResolvers();
+    let held=false;
+    after(p=>{
+      if (!held && p?.endsWith('/current')) { held=true; return true; }
+      return false;
+    },()=>{ entered.resolve(); return gate.promise; });
+    const pending=ask({do:'recover-sets'});
+    await entered.promise;
+    const sw=await ask({do:'switch-set',target});
+    assert.equal(sw.ok,true);
+    gate.resolve();
+    const reply=await pending;
+    assert.deepEqual(reply.recovery,{ok:false,problem:'unread'});
+    assert.equal(session()[undoKey].current.sys_id,target.id);
+    assert.deepEqual(stored()?.recent,[saved(globalSet)]);
+  }
+  // Stored unverified record replaced mid-read: recovery saves nothing.
+  {
+    await startUnverified();
+    const entered=Promise.withResolvers(), gate=Promise.withResolvers();
+    after(p=>p?.endsWith('/current'),()=>{ entered.resolve(); return gate.promise; });
+    const pending=ask({do:'recover-sets'});
+    await entered.promise;
+    session()[unverifiedKey]={...session()[unverifiedKey],time:session()[unverifiedKey].time-1};
+    gate.resolve();
+    const reply=await pending;
+    assert.deepEqual(reply.recovery,{ok:false,problem:'unread'});
+    assert.ok(session()[unverifiedKey],'the new record stays');
+    assert.equal(session()[undoKey],undefined);
+    assert.deepEqual(stored()?.recent ?? [],[]);
+  }
+});
+
+test('a push that starts while recovery waits in the history queue keeps the recent entry out until the next check',async()=>{
+  const {instance,rows,service}=await setup();
+  rows.push({...local});
+  instance.before=p=>p.endsWith('/current') && puts(instance).length ? {timeout:true} : undefined;
+  await ask({do:'switch-set',target:{id:local.sys_id,name:local.name,scopeId:ids.scope,scopeName:'Acme App'}});
+  instance.before=()=>{};
+  const gate=Promise.withResolvers(), set=chrome.storage.local.set;
+  chrome.storage.local.set=async values=>{ await gate.promise; return set(values); };
+  const pin=ask({do:'pin-set',item:saved(globalSet)});
+  const pending=ask({do:'recover-sets'});
+  await wait(20);
+  assert.equal((await service.ask('provider.update',{...push,updateSetId:local.sys_id})).result?.revision,'8');
+  gate.resolve();
+  await pin;
+  assert.equal((await pending).recovery.problem,'unread');
+  assert.deepEqual(stored().recent,[]);
+  assert.equal((await ask({do:'recover-sets'})).recovery.ok,true);
+  assert.deepEqual(stored().recent,[saved(local)]);
+});
+
+test('a popup whose check was overtaken by a push still offers Undo',async()=>{
+  const {instance,rows,service}=await setup();
+  rows.push({...local});
+  instance.before=p=>p.endsWith('/current') && puts(instance).length ? {timeout:true} : undefined;
+  await ask({do:'switch-set',target:{id:local.sys_id,name:local.name,scopeId:ids.scope,scopeName:'Acme App'}});
+  instance.before=()=>{};
+  const gate=Promise.withResolvers();
+  after(p=>p?.endsWith('/current'),()=>gate.promise);
+  const el=await popup();
+  assert.equal((await service.ask('provider.update',{...push,updateSetId:local.sys_id})).result?.revision,'8');
+  gate.resolve();
+  await wait(30);
+  assert.ok(button(el,'Undo'));
+  assert.equal(session()[unverifiedKey],undefined);
+});
+
+// Item 2: late recovery read after Disconnect+reconnect or crossing 10-minute expiry
+
+for (const kind of ['unverified','marker']) for (const reconnect of [true,false]) test(`late ${kind} recovery read after Disconnect${reconnect?' and reconnect':''} restores neither Undo nor recent`,async()=>{
+  const {instance,rows}=await setup();
+  rows.push({...local});
+  const same={id:local.sys_id,name:local.name,scopeId:ids.scope,scopeName:'Acme App'};
+  if (kind==='unverified') {
+    instance.before=p=>p.endsWith('/current') && puts(instance).length ? {timeout:true} : undefined;
+    assert.equal((await ask({do:'switch-set',target:same})).problem,'unknown');
+    instance.before=()=>{};
+  } else {
+    const land=late(instance,'updateset');
+    assert.equal((await ask({do:'switch-set',target:same})).problem,'pending');
+    land();
+  }
+  const entered=Promise.withResolvers(), gate=Promise.withResolvers();
+  after(p=>p?.endsWith('/current'),()=>{ entered.resolve(); return gate.promise; });
+  const pending=ask({do:'recover-sets'});
+  await entered.promise;
+  await ask({do:'disconnect'});
+  assert.equal(session()[undoKey],undefined);
+  if (reconnect) {
+    chrome.granted.add(origin+'/*');
+    await ask({do:'connect'});
+  }
+  gate.resolve();
+  await pending;
+  assert.equal(session()[undoKey],undefined);
+  assert.deepEqual(stored()?.recent ?? [],[]);
+  if (reconnect) assert.equal(button(await popup(),'Undo'),undefined);
+});
+
+for (const kind of ['unverified','marker']) test(`${kind} recovery read crossing the 10-minute limit mid-read saves neither Undo nor recent`,async t=>{
+  const {instance,rows}=await setup();
+  rows.push({...local});
+  const same={id:local.sys_id,name:local.name,scopeId:ids.scope,scopeName:'Acme App'};
+  if (kind==='unverified') {
+    instance.before=p=>p.endsWith('/current') && puts(instance).length ? {timeout:true} : undefined;
+    assert.equal((await ask({do:'switch-set',target:same})).problem,'unknown');
+    instance.before=()=>{};
+  } else {
+    const land=late(instance,'updateset');
+    assert.equal((await ask({do:'switch-set',target:same})).problem,'pending');
+    land();
+  }
+  const key=kind==='unverified' ? unverifiedKey : markerKey;
+  const start=session()[key].time;
+  let clock=start+599900;
+  t.mock.method(Date,'now',()=>clock);
+  const entered=Promise.withResolvers(), gate=Promise.withResolvers();
+  after(p=>p?.endsWith('/current'),()=>{ entered.resolve(); return gate.promise; });
+  const pending=ask({do:'recover-sets'});
+  await entered.promise;
+  clock=start+600100;
+  gate.resolve();
+  await pending;
+  assert.equal(session()[key],undefined);
+  assert.equal(session()[undoKey],undefined);
+  assert.deepEqual(stored()?.recent ?? [],[]);
+});
+
+// Item 3: ↻ Sets without picker access
+
+test('Sets refresh without picker access reads fresh current set and Default warning, never shows stale pair',async()=>{
+  const {instance,rows}=await setup();
+  rows.push({...local,is_default:'false'});
+  rows[0].is_default='true';
+  instance.denied.add('concoursepicker');
+  const el=await popup();
+  assert.equal(el['set-current'].textContent,'Greeting work · Acme App');
+  assert.match(el['set-warning'].textContent,/^Default:/);
+  assert.deepEqual(list(el),[]);
+
+  // Change current set on the instance; ↻ Sets must read it freshly.
+  instance.tables.sys_user_preference[0].value=local.sys_id;
+  await reload(el);
+  assert.equal(el['set-current'].textContent,'Same scope · Acme App');
+  assert.equal(el['set-warning'].hidden,true);
+  assert.deepEqual(list(el),[]);
+
+  // When session read also fails, never keep the old pair.
+  instance.denied.add('sys_update_set');
+  await reload(el);
+  assert.equal(el['set-current'].textContent,'');
+  assert.equal(el['set-warning'].hidden,true);
+  assert.deepEqual(list(el),[]);
+});
+
+test('Sets refresh after an unclear write without picker access still shows fresh current set and Default warning',async()=>{
+  const {instance,rows}=await setup();
+  rows[0].is_default='true';
+  const el=await popup();
+  late(instance,'application');
+  assert.equal((await ask({do:'switch-set',target})).problem,'pending');
+  instance.denied.add('concoursepicker');
+  await reload(el);
+  assert.equal(el['set-current'].textContent,'Greeting work · Acme App');
+  assert.match(el['set-warning'].textContent,/^Default:/);
+  assert.match(el['set-status'].textContent,/not known yet/);
+  assert.deepEqual(list(el),[]);
+});
+
+// Item 4: search-specific read failure keeps search box editable
+
+test('Sets refresh after a search-specific failure keeps the search box editable, but lost access disables it',async()=>{
+  const {instance}=await setup();
+  const el=await popup();
+  instance.before=p=>p.includes('nameLIKE') ? {status:503,type:'text/plain',body:'down'} : undefined;
+  await type(el,'Alpha');
+  assert.equal(el['set-filter'].disabled,false);
+  await reload(el);
+  assert.equal(el['set-filter'].disabled,false);
+  await type(el,'Zulu');
+  assert.equal(el['set-filter'].disabled,false);
+  instance.before=()=>{};
+  await reload(el);
+  assert.deepEqual(list(el),['Zulu']);
+
+  // Losing access disables the search box.
+  instance.denied.add('sys_update_set');
+  await reload(el);
+  assert.equal(el['set-filter'].disabled,true);
+  instance.denied.clear();
+  instance.before=p=>p.includes('nameLIKE') ? {status:403,type:'application/json',body:'{}'} : undefined;
+  await reload(el);
+  assert.equal(el['set-filter'].disabled,true);
+});
+
+test('Undo with a failing search text keeps the search box editable',async()=>{
+  const {instance}=await setup();
+  await ask({do:'switch-set',target});
+  const el=await popup();
+  instance.before=p=>p.includes('nameLIKE') ? {status:503,type:'text/plain',body:'down'} : undefined;
+  await type(el,'Alpha');
+  await button(el,'Undo').onclick();
+  assert.equal(el['set-current'].textContent,'Greeting work · Acme App');
+  assert.equal(el['set-filter'].disabled,false);
+});
+
+// Item 5: failed worker recovery read followed by good popup read retries once
+
+test('failed worker recovery read followed by successful popup read retries recovery once and shows Undo',async()=>{
+  const {instance,rows}=await setup();
+  rows.push({...local});
+  const same={id:local.sys_id,name:local.name,scopeId:ids.scope,scopeName:'Acme App'};
+  instance.before=p=>p.endsWith('/current') && puts(instance).length ? {timeout:true} : undefined;
+  assert.equal((await ask({do:'switch-set',target:same})).problem,'unknown');
+  let reads=0;
+  instance.before=p=>p.endsWith('/current') && ++reads===1 ? {status:503,type:'text/plain',body:'down'} : undefined;
+  const el=await popup();
+  assert.equal(el['set-current'].textContent,'Same scope · Acme App');
+  assert.ok(button(el,'Undo'));
+  assert.equal(session()[unverifiedKey],undefined);
+  assert.deepEqual(stored()?.recent,[saved(local)]);
+});
+
+test('failed worker recovery read retries at most once when the retry also fails',async()=>{
+  const {instance,rows}=await setup();
+  rows.push({...local});
+  const same={id:local.sys_id,name:local.name,scopeId:ids.scope,scopeName:'Acme App'};
+  instance.before=p=>p.endsWith('/current') && puts(instance).length ? {timeout:true} : undefined;
+  assert.equal((await ask({do:'switch-set',target:same})).problem,'unknown');
+  let reads=0;
+  // 1st (worker state): 503, 2nd (popup list.load): 200, 3rd (worker retry): 503 -> must stop!
+  instance.before=p=>p.endsWith('/current') && ++reads!==2 ? {status:503,type:'text/plain',body:'down'} : undefined;
+  const el=await popup();
+  await wait(20);
+  assert.equal(reads,3);
+  assert.equal(el['set-current'].textContent,'Same scope · Acme App');
+  assert.equal(button(el,'Undo'),undefined);
+  assert.ok(session()[unverifiedKey]);
 });

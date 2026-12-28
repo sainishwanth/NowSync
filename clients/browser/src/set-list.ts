@@ -26,6 +26,8 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
   let scopes:Set<string>|undefined;
   // held: an earlier write can still arrive, so no row may switch.
   let page:Page|undefined, switching = false, held = false;
+  // searchable: the base list could be read, so typing makes sense even if the last search failed.
+  let searchable = false;
   let turn = 0, timer:ReturnType<typeof setTimeout>|undefined;
   const active = (id:number)=>live() && id === turn;
 
@@ -59,6 +61,7 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
     byId.clear();
     header();
     note.textContent = '';
+    searchable = false;
     filter.disabled = true;
   }
   function failure(e:unknown) {
@@ -128,20 +131,21 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
       + (skipped ? ` Left out ${skipped} unreadable ${skipped === 1 ? 'row' : 'rows'}.` : '');
   }
 
+  // search returns false if the access is lost. After any other failure another text can still work.
   async function search(id:number):Promise<boolean> {
     if (!active(id)) return false;
     const text = filter.value.trim();
     // An empty box is a fresh unfiltered read, including off-page pins.
-    if (!text) { await load(current,{typing:true}); return false; }
+    if (!text) { await load(current,{typing:true}); return true; }
     try {
       const result = await inPage(tabId,origin,fetch=>listUpdateSets(fetch,current?.scopeId,text));
       if (!active(id)) return false;
       page = result;
       render();
-      return false;
+      return true;
     } catch (e) {
       if (active(id)) failure(e);
-      return outcomeOf(e) === 'invalid_params';
+      return !(e instanceof PickerError) && outcomeOf(e) !== 'not_signed_in';
     }
   }
   // The rows on screen can never prove that they are all, so typing always asks the instance.
@@ -161,9 +165,10 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
   async function load(verified?:PickerCurrent,{typing = false,known}:{typing?:boolean; known?:Known} = {}) {
     clearTimeout(timer);
     const id = ++turn;
+    searchable = typing;
     filter.disabled = switching || !typing;
     note.textContent = 'Loading update sets…';
-    let readCurrent = false, hidden:PairIds|undefined, keepFilter = typing;
+    let readCurrent = false, hidden:PairIds|undefined;
     try {
       const selected = verified ?? await inPage(tabId,origin,currentPicker).catch(e=>{
         if (!(e instanceof PickerError) || !e.hidden) throw e;
@@ -191,8 +196,9 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
       byId = new Map(extra.sets.map(s=>[s.id,s]));
       missing = extra.missing;
       page = full;
-      if (filter.value.trim()) keepFilter ||= await search(id);
-      else render();
+      searchable = true;
+      if (!filter.value.trim()) render();
+      else if (!await search(id) && active(id)) searchable = false;
       return selected;
     } catch (e) {
       if (!active(id)) return;
@@ -201,13 +207,13 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
       byId.clear();
       failure(e);
       return readCurrent ? current : undefined;
-    } finally { if (active(id)) filter.disabled = switching || !page && !keepFilter; }
+    } finally { if (active(id)) filter.disabled = switching || !searchable; }
   }
   clear();
   filter.value = '';
   return {load,header,showFlag,clear,hold() { held = true; },busy(value:boolean) {
     switching = value;
     if (value) clear();
-    else { filter.disabled = !page; render(); }
+    else { filter.disabled = !searchable; render(); }
   }};
 }

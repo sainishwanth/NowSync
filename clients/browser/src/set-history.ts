@@ -31,7 +31,7 @@ export async function loadSavedSets(origin:string) {
 // not network requests. A popup closing cannot cancel an accepted change.
 export function history(origins:Set<string>) {
   let pending = Promise.resolve();
-  function edit(origin:string,change?:(entry:SavedSets)=>SavedSets) {
+  function edit(origin:string,change?:(entry:SavedSets)=>SavedSets,same = ()=>true) {
     const work = pending.then(async()=>{
       const all = await allSets();
       if (!change) {
@@ -40,7 +40,7 @@ export function history(origins:Set<string>) {
         if (!(origin in all)) return;
         delete all[origin];
       } else {
-        if (!origins.has(origin)) return;
+        if (!origins.has(origin) || !same()) return;
         all[origin] = change(saved(all[origin]));
       }
       await chrome.storage.local.set({updateSets:all});
@@ -56,13 +56,14 @@ export function history(origins:Set<string>) {
       const keep = [...s.pinned,...s.recent].map(item=>item.sys_id).filter(id=>!closed.includes(id));
       return pruneSaved(s,new Set(keep));
     }),
-    async remember(origin:string,{current,previous,ok,problem}:SwitchResult) {
-      if (!origins.has(origin)) return;
+    // same becomes false when this result is out of date, for example after Disconnect. Then nothing is kept.
+    async remember(origin:string,{current,previous,ok,problem}:SwitchResult,same:()=>boolean) {
+      if (!same()) return;
       if (problem === 'pending' || problem === 'unknown') return forgetUndo(origin);
       if (!current || !previous || matches(pair(previous),current)) return;
       await chrome.storage.session.set({[key(origin)]:{current:pair(current),previous:pair(previous),ok}});
-      if (!origins.has(origin)) return forgetUndo(origin);
-      if (ok) await edit(origin,s=>recordRecent(s,{...pair(current),scope:current.scopeName}));
+      if (!same()) return forgetUndo(origin);
+      if (ok) await edit(origin,s=>recordRecent(s,{...pair(current),scope:current.scopeName}),same);
     }
   };
 }

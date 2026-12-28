@@ -209,6 +209,10 @@ async function connection() {
   };
 }
 
+// What the worker has just read about the session. It needs no access to the picker.
+function knownPair({updateSet:set,scope}:Partial<Instance> = {}):Known|undefined {
+  return set && scope && {pair:{setId:set.id,setName:set.name,scopeId:scope.id,scopeName:scope.name},isDefault:set.isDefault};
+}
 let switcherTurn = 0;
 async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult, instance?:Instance) {
   if (typeof document.createElement !== 'function') return;
@@ -376,12 +380,19 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
   }
 
   // landed is the pair that the worker has just found after a write without an answer. It does not say who chose it.
-  async function refreshSets({known,landed,historyFailed}:{known?:Known; landed?:PickerCurrent; historyFailed?:boolean} = {}) {
+  async function refreshSets(rec?:SwitchResult, known?:Known) {
+    const landed = rec?.current;
     clearActions();
-    statusEl.textContent = !landed ? '' : nowIn(landed) + (historyFailed ? ' Could not save switch history.' : '');
+    statusEl.textContent = !landed ? '' : nowIn(landed) + (rec?.historyFailed ? ' Could not save switch history.' : '');
     const selected = await list.load(landed,{known});
     if (!live() || busy || !selected) return;
     current = selected;
+    // The worker could not tell, but this popup has just read the pair. Ask the worker once more, or Undo could be missing.
+    if (rec?.problem === 'unread') {
+      const reply = await send({do:'recover-sets',origin}).catch(()=>undefined);
+      if (!live() || busy || current !== selected) return;
+      if (reply?.recovery && reply.recovery.problem !== 'unread') return show(reply.recovery,knownPair(reply.instance));
+    }
     const undo = await lastSwitch(origin).catch(()=>undefined);
     if (!live() || busy || current !== selected || !undo || !matches(undo.current,selected)) return;
     statusEl.textContent = nowIn(selected);
@@ -401,7 +412,7 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
       current = await list.load(rec?.current,{known});
       return;
     }
-    await refreshSets({known,landed:rec?.current,historyFailed:rec?.historyFailed});
+    await refreshSets(rec,known);
   }
   let reloadTurn = 0;
   reloadListBtn.onclick = async () => {
@@ -410,12 +421,9 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
     const reply = await send({do:'recover-sets',origin}).catch(()=>undefined);
     if (!live() || busy || turn !== reloadTurn) return;
     if (!reply || reply.problem === 'not_connected') return void connection();
-    await show(reply.recovery);
+    await show(reply.recovery,knownPair(reply.instance));
   };
-  // Without access to the picker, what the worker has just read about the session is shown instead.
-  const set = instance?.updateSet, scope = instance?.scope;
-  const known = set && scope && {pair:{setId:set.id,setName:set.name,scopeId:scope.id,scopeName:scope.name},isDefault:set.isDefault};
-  await show(recovery,known);
+  await show(recovery,knownPair(instance));
 }
 const moved = 'The page changed. Refresh NowSync.';
 

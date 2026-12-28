@@ -3,7 +3,7 @@ import {descriptor,fieldsOf,isOrigin,isRecordId,outcomeOf,Refusal,supports} from
 import {formDocument,inspect} from './inspect.js';
 import {values} from './lookup.js';
 import type {Look} from './page.js';
-import {forgetUnverified,pendingWrite,readMarker,readUnverified} from './marker.js';
+import {forgetUnverified,lastUnverified,lastWrite,pendingWrite,readMarker} from './marker.js';
 import {capture,identity,inPage,names,read,scope,update,updates} from './provider.js';
 import {Session} from './session.js';
 import {forgetUndo,history,lastSwitch} from './set-history.js';
@@ -28,8 +28,24 @@ export function start(offers = {needed,optional}) {
   const registered = new Map<string,Instance>();
   // Claim an origin before the first await. Never queue a write behind another one.
   const writing = new Map<string,'push'|'switch'>();
-  // Origins that were disconnected since their last write began.
-  const disconnected = new Set<string>();
+  // Counts the started writes and the Disconnects of each origin.
+  const changes = new Map<string,number>();
+  const changed = (origin:string) => { changes.set(origin,(changes.get(origin) ?? 0) + 1); };
+  // unchanged returns a check for later: no write has started and no Disconnect has come since now. A new Connect hides neither.
+  function unchanged(origin:string) {
+    const count = changes.get(origin);
+    return ()=>changes.get(origin) === count;
+  }
+  // begin claims the origin. Its check fails only after Disconnect, because no other write can start meanwhile.
+  function begin(origin:string, kind:'push'|'switch') {
+    writing.set(origin,kind);
+    changed(origin);
+    return unchanged(origin);
+  }
+  function running(origin:string):SwitchResult|undefined {
+    const kind = writing.get(origin);
+    return kind && {ok:false,problem:kind+'_in_progress'};
+  }
   let session:Session|undefined, host = 'connecting';
 
   async function syncContentScripts() {
@@ -150,11 +166,10 @@ export function start(offers = {needed,optional}) {
       if (!field) throw new Refusal('unsupported_field');
       if (!field.writable) throw new Refusal('field_read_only');
       if (writing.has(p.origin)) throw new Refusal('provider_unavailable');
-      writing.set(p.origin,'push');
-      disconnected.delete(p.origin);
+      const connected = begin(p.origin,'push');
       try {
         if (await pendingWrite(p.origin).catch(()=>true)) throw new Refusal('provider_unavailable');
-        return await update(p,()=>!disconnected.has(p.origin));
+        return await update(p,connected);
       } finally { writing.delete(p.origin); }
     }
     if (method === 'provider.capture') {
@@ -236,8 +251,8 @@ export function start(offers = {needed,optional}) {
     return {};
   }
   // Without a saved Undo there is none. An older one would lead somewhere else.
-  async function remember(origin:string,res:SwitchResult) {
-    try { await sets.remember(origin,res); }
+  async function remember(origin:string,res:SwitchResult,same:()=>boolean) {
+    try { await sets.remember(origin,res,same); }
     catch {
       res.historyFailed = true;
       await forgetUndo(origin).catch(()=>{});
@@ -251,22 +266,29 @@ export function start(offers = {needed,optional}) {
     return work;
   }
   async function recover(origin:string):Promise<SwitchResult|undefined> {
-    const running = writing.get(origin);
-    if (running) return {ok:false,problem:running+'_in_progress'};
-    const marker = await readMarker(origin);
-    const unverified = marker ? undefined : await readUnverified(origin);
-    const active = writing.get(origin);
-    if (active) return {ok:false,problem:active+'_in_progress'};
-    if (!marker && !unverified) return;
-    writing.set(origin,'switch');
-    try {
-      // Only a switch can make Undo wrong. A late push does not change the selection.
-      if (marker ? marker.phase !== 'push' : Boolean(unverified)) await forgetUndo(origin);
-      const res = await recoverSwitch(origin);
-      if (res && !res.problem) await remember(origin,res);
-      return res;
+    const same = unchanged(origin);
+    const marker = running(origin) ? undefined : await readMarker(origin);
+    const active = running(origin);
+    if (active) return active;
+    if (marker) {
+      writing.set(origin,'switch');
+      try {
+        // Only a switch can make Undo wrong. A late push does not change the selection.
+        if (marker.phase !== 'push') await forgetUndo(origin);
+        const res = await recoverSwitch(origin,lastWrite);
+        if (res && !res.problem) await remember(origin,res,same);
+        if (res) return res;
+      }
+      finally { writing.delete(origin); }
     }
-    finally { writing.delete(origin); }
+    // The unverified record blocks nothing, so a write can start during this read. Then the result is out of date:
+    // the record stays for the next check, and the popup asks again.
+    const res = await recoverSwitch(origin,lastUnverified);
+    if (res?.problem) return res;
+    if (res) await remember(origin,res,same);
+    if (!same()) return {ok:false,problem:'unread'};
+    await forgetUnverified(origin);
+    return res;
   }
   async function handle(m:any) {
     if (m.do === 'editor') {
@@ -315,14 +337,16 @@ export function start(offers = {needed,optional}) {
     if (m.do === 'prune-sets' && Array.isArray(m.closed)) return sets.prune(origin,m.closed);
     if (m.do === 'recover-sets') {
       if (!origins.has(origin)) return {problem:'not_connected'};
-      return {recovery:await recovery(origin)};
+      const found = await recovery(origin);
+      // Without access to the picker the popup shows the set of this instance. So read it for this click.
+      return {recovery:found,instance:await identity(origin).catch(()=>undefined)};
     }
     if (m.do === 'switch-set') {
       if (!origins.has(origin)) return {ok:false,problem:'not_connected'};
-      const active = writing.get(origin);
-      if (active) return {ok:false,problem:active+'_in_progress'};
-      writing.set(origin,'switch');
-      disconnected.delete(origin);
+      const active = running(origin);
+      if (active) return active;
+      // Even a new Connect must not let a disconnected switch go on.
+      const connected = begin(origin,'switch');
       try {
         const until = await pendingWrite(origin);
         if (until) return {ok:false,problem:'pending',until};
@@ -332,13 +356,11 @@ export function start(offers = {needed,optional}) {
           return {ok:false,reason:'changed'};
         }
         await forgetUnverified(origin);
-        // Even a new Connect must not let a disconnected switch go on.
-        const connected = ()=>!disconnected.has(origin);
         const res = await switchUpdateSet(origin,m.target,m.allowScopeChange,undo?.current,connected);
         // The previous set is gone or has moved, or the selection changed. This Undo can never work.
         if (undo && res.reason) await forgetUndo(origin).catch(()=>{});
         // A storage failure cannot change the verified result of a write.
-        await remember(origin,res);
+        await remember(origin,res,connected);
         // Re-register the instance so the service sees the new update set and scope.
         await refresh(origin).catch(()=>{});
         return res;
@@ -365,7 +387,7 @@ export function start(offers = {needed,optional}) {
   // v1 has no unregister. Closing the port withdraws all registrations.
   async function forget(origin:string) {
     if (!origins.delete(origin)) return;
-    disconnected.add(origin);
+    changed(origin);
     await sets.forget(origin);
     await chrome.storage.session.remove(origin);
     session?.close();
