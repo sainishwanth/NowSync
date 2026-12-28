@@ -172,3 +172,65 @@ func TestPendingOpen(t *testing.T) {
 		t.Fatal("claimed after expiry", e)
 	}
 }
+
+func TestForward(t *testing.T) {
+	s := openTest(t, pathFor(t))
+	p := projection(t, "a")
+	id, err := s.Reserve(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Forward(id, p.Next, "8"); err != ErrMoved {
+		t.Fatal("a file that was never written has no base: ", err)
+	}
+	if err = s.Settle(id, p.NextRevision, p.Next); err != nil {
+		t.Fatal(err)
+	}
+	theirs := domain.Freeze([]byte("theirs"))
+	if err = s.Expect(id, p.Name, p.Principal, "8", theirs); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Forward(id, theirs, "9"); err != ErrMoved {
+		t.Fatal("took another text for the base: ", err)
+	}
+	if err = s.Forward(id, p.Next, "9"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.ProjectionByID(id); err != nil || got.Base != p.Next || got.Next != p.Next || got.Revision != "9" || got.NextRevision != "9" || got.Replaced {
+		t.Fatal(got.Revision, got.NextRevision, err)
+	}
+	if _, err = s.db.Exec("UPDATE projections SET replaced=1"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Forward(id, p.Next, "10"); err != ErrMoved {
+		t.Fatal("a push without a known end can still arrive: ", err)
+	}
+}
+
+func TestOnlyAPassedReviewChangesTheRevisionOfAJob(t *testing.T) {
+	s := openTest(t, pathFor(t))
+	id, _, err := s.StageEdit("a", fixture(t, "op"), 1, []byte("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := s.Job(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range []domain.Event{domain.Check, domain.ChecksPassed, domain.Approve, domain.Hold} {
+		next := j
+		next.Update.Base += "9"
+		if _, err = s.AdvanceEdit(next, event, []byte("{}")); (err == nil) != (event == domain.ChecksPassed) {
+			t.Fatal(event, err)
+		}
+		if err != nil {
+			if j, err = s.AdvanceEdit(j, event, []byte("{}")); err != nil {
+				t.Fatal(event, err)
+			}
+			continue
+		}
+		if j, err = s.Job(id); err != nil || j.Update.Base != next.Update.Base {
+			t.Fatal(j.Update.Base, err)
+		}
+	}
+}

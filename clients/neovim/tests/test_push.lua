@@ -187,6 +187,27 @@ test('offers a push to an instance that the user marked, and says so', function(
   t.eq(1, #asked)
 end)
 
+test('the review says when only the revision of the record has changed', function(t)
+  local fake, s = edited(t)
+  local moved = 'The record changed since you last read it, this field did not: revision 7, now 8.'
+  for _, case in ipairs({
+    { { fromRevision = '7' }, moved },
+    { { fromRevision = '7', updatedBy = 'dev.example', updatedOn = '2026-01-02 03:04:05' }, moved .. ' Last change by dev.example on 2026-01-02 03:04:05 UTC.' },
+    { { fromRevision = '7', updatedOn = '2026-01-02 03:04:05' }, moved .. ' Last change on 2026-01-02 03:04:05 UTC.' },
+  }) do
+    fake.answers['edit.review'] = function() return reviewed({ remoteRevision = '8', recordMoved = case[1] }) end
+    review(t)
+    assert(vim.list_contains(vim.split(shown()[1], '\n'), case[2]), 'the review does not say it in one line: ' .. shown()[1])
+    choose('Yes')
+    enter()
+    s:next('edit.commit')
+    t.note('verified')
+  end
+  fake.answers['edit.review'] = function() return reviewed() end
+  review(t)
+  assert(not shown()[1]:find('since you last read'), 'said it without a reason')
+end)
+
 test('takes nothing but a date for the mark, and shows other reasons beside it', function(t)
   local fake, s = edited(t)
   local asked = choose('Yes')

@@ -59,7 +59,7 @@ test('without a change on the instance there is nothing to resolve', async t => 
   const w = await start(t, { 'field.diff': diff({ remote: 'base text', remoteRevision: '7' }) });
   await w.run('nowsync.conflict');
   assert.deepEqual(w.diffs, []);
-  assert.match(w.said('info')[0], /not changed/);
+  assert.match(w.said('info')[0], /still has the text.*no conflict/);
 });
 
 test('a conflict that moved on is explained', async t => {

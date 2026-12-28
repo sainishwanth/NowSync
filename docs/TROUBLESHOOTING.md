@@ -343,7 +343,7 @@ Exit code 0 means the job is `verified`. Exit code 9 means the job that came bac
 | rejected | `not_sent` means the update never went out. Fix the reported cause before pushing again. `not_saved` means the check found the record unchanged. |
 | abandoned | You stopped checking an uncertain push. It might still arrive. |
 | held | Nothing was sent. The problem on the job line names the reason. |
-| conflict | The instance has different text. The value line says whether anything was sent. |
+| conflict | The instance has different text, or the record changed after the review. The value line says whether anything was sent. |
 
 `nowsync job reconcile <id>` checks the instance without resending. Use it for an unknown job or an interrupted send or verification. Matching text can be confirmed immediately. If an unacknowledged push left the record unchanged, check again at least 120 seconds after dispatch: only then can an unchanged record give `rejected` with `not_saved`. An unreadable record or a revision older than the one the instance confirmed still leaves the result unknown, even after that wait.
 

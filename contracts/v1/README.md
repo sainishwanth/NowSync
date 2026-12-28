@@ -49,7 +49,7 @@ The other way round, an extension that does not know an operation answers `metho
 | `cli` | `field.open`, `field.refresh`, `field.diff`, `field.compare`, `scope.list`, `workspace.resolve`, `service.inspect`, `service.stop`, `job.export`, `job.discard`, `job.abandon` |
 
 `session.hello`, `job.inspect` and `events.resume` are available to every kind. Every kind but `browser` can also use `report.updates`, `push.status`, `edit.stage`,
-`edit.review`, `edit.commit`, `edit.cancel`, `job.list`, `job.reconcile`, `history.list`, `history.read` and `conflict.resolve`, and the capability `push.not-production`. Editors can receive `job.changed`. An operation that belongs to another kind is answered with
+`edit.review`, `edit.commit`, `edit.cancel`, `job.list`, `job.reconcile`, `history.list`, `history.read` and `conflict.resolve`, and the capabilities `push.not-production` and `push.record-moved`. Editors can receive `job.changed`. An operation that belongs to another kind is answered with
 `unsupported`. In particular a browser cannot read local files: `field.diff` and `workspace.resolve` are refused.
 
 ### push.not-production
@@ -71,6 +71,26 @@ this instance as production. You marked it as not production on <date>." The use
 - A browser is never offered this capability and does not decide about it, so an older extension works with a marked instance too.
   There is no version check for it. The extension keeps sending its own `production`.
 
+### push.record-moved
+
+This is not an operation either. A client asks for it to promise that every review with `recordMoved` says in one line that the record changed
+since the user last read it, and this field did not, with both revisions. All fields of a record share one revision, so a push of one field
+or a change of another one by somebody else moves it.
+
+- `recordMoved` is present when the instance still has exactly the base text of the edit and only the revision is newer. The text can also have been
+  changed and changed back in between; that makes no difference.
+  `fromRevision` is the revision that the edit was based on, `remoteRevision` the one just read. `updatedOn` (UTC) and `updatedBy` name the last
+  change of the record, if that read gave them; there may have been others before it.
+- It is no reason to stop. Without other `preconditions` the review can be approved. The job and the file are then based on `remoteRevision`,
+  also when the user cancels, so a later review does not repeat the line. A blocked review changes neither.
+- `edit.commit` accepts nothing of this kind: revision, text, user, scope and update set must be those of the review, or the job ends as
+  `conflict` or `held`. The browser compares the revision once more right before its PATCH.
+- Any doubt stays `stale_base`: another text, also one that equals the local text or differs only in line ends; an older revision, which can come from
+  a cache or a restored instance; and an earlier push of this field without a known end, whose text can still arrive.
+- A session without this capability gets `stale_base` for a moved revision, as before. After `field.refresh` or `field.diff` it can push,
+  because that was the last read. An older service does not know the capability and never sends `recordMoved`.
+- A browser is never offered it, and an older extension works with it.
+
 ## Operations
 
 ### Client to service
@@ -79,8 +99,8 @@ this instance as production. You marked it as not production on <date>." The use
 |---|---|---|
 | `provider.register` | browser | Origin, user, session scope, update set, production flag → `connection`. Send it once per connected instance, and again whenever user, scope or update set changes: the newest registration replaces the previous one for that origin. If only scope or update set changed, the connection stays the same, but an approved push needs a new review. Leave `scope` or `updateSet` out when unknown; never guess. `updateSet.isDefault` is `is_default` of that set. Leave it out when it cannot be read: the push is then held with `default_set_unknown`. |
 | `field.open` | any | Origin, table, record, field, `preferredEditor` → file and route. Reads the record, writes the file, opens the editor. |
-| `field.refresh` | editor, cli | Path → file state. Reads the record again and updates the file if nothing local would be lost. |
-| `field.diff` | editor, cli | Path → `base`, `local` and `remote` text. Reads the record; writes nothing. |
+| `field.refresh` | editor, cli | Path → file state. Reads the record again and updates the file if nothing local would be lost. With local changes and an unchanged server text, the file is based on the new revision; its text and `local_changes` stay. |
+| `field.diff` | editor, cli | Path → `base`, `local` and `remote` text. Reads the record; writes no file. If the file is `modified` and the server still has its base text, the file is based on the new revision, unless another operation on this field is running. |
 | `field.compare` | cli | Path and exactly one of `historyId` and `origin` → `local` and `other` text with the origin and revision of both. `historyId` reads a saved version without a browser and returns its `history` entry. `origin` reads the same table, record and field there; it never looks for another record. Writes nothing, and does not count as the review for `conflict.resolve`. |
 | `scope.list` | cli | Origin and scope name → `fields` that can be opened, `skipped` tables that are not supported, and `problems`: supported tables whose records could not all be listed. Reads names only; writes nothing. It can take several reads, so allow minutes for a large scope. |
 | `report.updates` | editor, cli | Origin → `user`, `updateSet` and `records` of the current update set, read again now. `hidden` counts the entries that the instance does not show to this user; `unnamed` counts entries that name no single record by sys_id, such as dictionary entries. `set_unknown` when no current update set can be seen. Reads only; a page that fails fails the whole report. Allow minutes for a large set. |
@@ -168,7 +188,7 @@ See fixtures/messages.json for complete request and reply examples. session.desc
 | `unchanged` | The file already held it |
 | `local_changes` | Nothing was written. The local version stays; the server version is kept for comparison. `cause`: `disk` (file edited), `unsaved` (an editor has unsaved edits), `no_answer` (an editor did not say) |
 
-`revision` is the base of the local file, `remoteRevision` the one just read. `remoteChanged` says whether the
+`revision` is the base of the local file, `remoteRevision` the one just read. Both are the same after `local_changes` if only another field of the record changed. `remoteChanged` says whether the
 server text had changed since the base that the file had before this operation.
 
 `route` of an open:
@@ -224,6 +244,7 @@ Reasons in `preconditions` and `problems` that need an explanation:
 |---|---|
 | `default_set` | The current update set is a default one, whatever its name. No setting allows this |
 | `default_set_unknown` | The browser did not say whether it is, as with an older extension or an unreadable set |
+| `stale_base` | The text on the instance is not the base of the edit, or the record changed after the review. At a review, only a newer revision with the same text is none: see `push.record-moved` |
 | `not_sent` | The update never left the browser. The next problem is the reason |
 
 ## Worked example: open

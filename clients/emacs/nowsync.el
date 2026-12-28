@@ -66,7 +66,7 @@ A bare name is looked up in the absolute folders of `exec-path' only."
     ("invalid_reply" . "an unexpected answer. Update nowsync, the browser extension and nowsync.el")
     ("job_not_found" . "this job no longer exists. Run nowsync-queue again")
     ("no_change" . "the instance already has this text")
-    ("no_conflict" . "the instance has not changed since the last read")
+    ("no_conflict" . "the instance still has the text that your file is based on. There is no conflict")
     ("not_connected" . "not connected. Run nowsync-start")
     ("not_in_workspace" . "this file does not belong to a ServiceNow record. Open the field from the browser first")
     ("not_sent" . "it never left the browser, so the instance still has the old text")
@@ -85,7 +85,7 @@ A bare name is looked up in the absolute folders of `exec-path' only."
     ("set_changed" . "the current update set is another one than before. Push again to review it")
     ("set_closed" . "the current update set is not in progress. Choose another one in ServiceNow")
     ("set_unknown" . "no current update set can be seen. Choose one in ServiceNow")
-    ("stale_base" . "the text on the instance has changed. Run nowsync-conflict")
+    ("stale_base" . "the record on the instance has changed, maybe also this text. Run nowsync-conflict")
     ("tab_unavailable" . "the browser has no usable tab for this instance. Open the instance in a tab")
     ("timeout" . "no answer in time. Try again")
     ("too_large" . "the text is too large to transfer")
@@ -324,7 +324,9 @@ The buffer ERRORS gets the diagnostics."
                                           ;; Not a request: the review shows when the user marked an instance as not
                                           ;; production.  Without it the service refuses such a push.  An older
                                           ;; service does not know it.
-                                          '("push.not-production"))))))
+                                          ;; The second one: the review says when only the revision of the record has
+                                          ;; changed.  Without it that is a conflict.
+                                          '("push.not-production" "push.record-moved"))))))
     (nowsync--ask
      peer "session.hello" `((major . 1) (minor . 1) (clientId . ,(format "emacs-%d" (emacs-pid))) (kind . "emacs") (wanted . ,wanted)) 20
      (lambda (err hello)
@@ -841,6 +843,14 @@ RET calls ENTER, and KEYS is an alist of other keys.  Return the buffer."
           (yes (nowsync--commit review))
           (t (nowsync--cancel review) (nowsync--say "push cancelled. The text stays in the file")))))
 
+(defun nowsync--moved (moved now)
+  "Say that only the revision of the record has changed, up to NOW.
+MOVED is that part of the review.  The instance names only the last change."
+  (let-alist moved
+    (concat (format "The record changed since you last read it, this field did not: revision %s, now %s." .fromRevision now)
+            (when (or .updatedBy .updatedOn)
+              (concat " Last change" (when .updatedBy (concat " by " .updatedBy)) (when .updatedOn (concat " on " .updatedOn " UTC")) ".")))))
+
 (defun nowsync--show-review (review result)
   "Show RESULT, the answer to edit.review, for REVIEW."
   (let-alist result
@@ -864,6 +874,7 @@ RET calls ENTER, and KEYS is an alist of other keys.  Return the buffer."
                        "Scope       " (nowsync--named .scope) "\n"
                        "Update set  " (nowsync--named .updateSet) (if .updateSet (concat ", " .updateSet.state) "") "\n"
                        "Instance    revision " .remoteRevision "\n\n")
+               (when .recordMoved (insert (nowsync--moved .recordMoved .remoteRevision) "\n\n"))
                (when marked
                  (insert "NowSync treats this instance as production. You marked it as not production on " marked ".\n\n"))
                (if allowed (insert "Press RET to decide. q closes this review and cancels it.\n")

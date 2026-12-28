@@ -132,6 +132,29 @@ func TestLocalChanges(t *testing.T) {
 	}
 }
 
+func TestMovedRevisionKeepsLocalChanges(t *testing.T) {
+	for _, cause := range []string{CauseDisk, CauseUnsaved, CauseNoAnswer} {
+		f := setup(t)
+		file, want, blocked := File(f.write(t, remote(idA, "Greeting", "7", "one"), clean).Projection), "one", func(string) string { return cause }
+		if cause == CauseDisk {
+			edit(t, file, "mine")
+			want, blocked = "mine", clean
+		}
+		got := f.write(t, remote(idA, "Greeting", "9", "one"), blocked)
+		if got.State != LocalChanges || got.Cause != cause || got.RemoteChanged || got.Projection.Revision != "9" || content(t, file) != want {
+			t.Fatal(got.State, got.Cause, got.Projection.Revision)
+		}
+		f.reopen(t)
+		p, err := f.Resolve(file)
+		if err != nil || p != got.Projection {
+			t.Fatal("not stored: ", p.Revision, err)
+		}
+		if got = f.write(t, remote(idA, "Greeting", "8", "one"), blocked); got.Projection.Revision != "9" {
+			t.Fatal("went back to an older revision")
+		}
+	}
+}
+
 func TestUnsavedEditor(t *testing.T) {
 	f := setup(t)
 	never := func(string) string { t.Error("asked about a file nobody can have open"); return "" }

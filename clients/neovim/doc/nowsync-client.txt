@@ -111,8 +111,9 @@ says so.
 
 Save the file first: a modified buffer is refused. The review opens in a new
 tab. The upper window shows the instance, user, scope, update set and
-revision, the lower ones the text on the instance and the saved text. A
-blocked push shows the reasons and cannot be sent.
+revision, the lower ones the text on the instance and the saved text. If only
+another field of the record changed, it says so in one line and you can push.
+A blocked push shows the reasons and cannot be sent.
 
 Press <CR> in the upper window and choose yes to send the reviewed text once.
 Any other answer cancels the push. So does closing one of the windows or

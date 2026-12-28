@@ -18,19 +18,45 @@ import (
 // exclusive keeps two operations on one field apart. Otherwise the older of two
 // reads could be written last.
 func (h *hub) exclusive(ctx context.Context, t domain.Target) (release func(), err error) {
-	h.mu.Lock()
-	field := h.fields[t]
-	if field == nil {
-		field = make(chan struct{}, 1)
-		h.fields[t] = field
-	}
-	h.mu.Unlock()
+	field := h.lock(t)
 	select {
 	case field <- struct{}{}:
 		return func() { <-field }, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+}
+
+func (h *hub) lock(t domain.Target) chan struct{} {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	field := h.fields[t]
+	if field == nil {
+		field = make(chan struct{}, 1)
+		h.fields[t] = field
+	}
+	return field
+}
+
+// forward bases an edited file on the revision that was just read, if the instance still
+// has the text of its base. A comparison does not wait for another operation on the
+// field: then the revision stays, and the next read or review takes it.
+func (h *hub) forward(f store.Projection, remote browser.Record) (store.Projection, error) {
+	field := h.lock(f.Target)
+	select {
+	case field <- struct{}{}:
+	default:
+		return f, nil
+	}
+	defer func() { <-field }()
+	now, err := h.store.ProjectionByID(f.ID)
+	if err != nil || !now.Moved(remote.Value, remote.Revision) {
+		return f, err
+	}
+	if err = h.store.Forward(now.ID, now.Base, remote.Revision); err == nil {
+		f.Revision = remote.Revision
+	}
+	return f, err
 }
 
 var accesses = map[domain.Access]p.Access{domain.Missing: "missing", domain.Hidden: "hidden", domain.Denied: "denied"}
@@ -202,6 +228,11 @@ func (h *hub) diff(ctx context.Context, m *member, path string) (any, error) {
 	}
 	if state == workspace.Missing || !utf8.Valid(local.Bytes()) {
 		return nil, domain.FileUnavailable
+	}
+	if state == workspace.Modified && f.Moved(remote.Value, remote.Revision) {
+		if f, err = h.forward(f, remote); err != nil {
+			return nil, err
+		}
 	}
 	result := p.FieldDiffResult{Handle: handle(f), Path: workspace.File(f), Base: string(f.Base.Bytes()), Local: string(local.Bytes()), Remote: string(remote.Value.Bytes()),
 		Revision: f.Revision, RemoteRevision: remote.Revision}

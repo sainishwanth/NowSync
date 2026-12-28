@@ -6,7 +6,10 @@ const calls = ['editor.register', 'editor.open', 'editor.state', 'field.refresh'
   'job.list', 'job.reconcile', 'job.changed',
   // Not a request: the review shows when the user marked an instance as not production.
   // Without it the service refuses such a push. An older service does not know it.
-  'push.not-production'];
+  'push.not-production',
+  // The same for a review that says when only the revision of the record has changed.
+  // Without it that is a conflict.
+  'push.record-moved'];
 
 export type OpenRequest = {
   path: string; origin: string; table: string; recordId: string; field: string; name: string;

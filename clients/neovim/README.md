@@ -130,7 +130,8 @@ terminal. The review then says so.
 
 1. Save the file and run `:NowSyncLocal push`.
 2. Read the review. It shows the instance, user, scope, update set, revision
-   and both texts. A blocked push says why and cannot be sent.
+   and both texts. If only another field of the record changed, it says so in
+   one line and you can push. A blocked push says why and cannot be sent.
 3. Press Enter in the upper window and choose yes. Any other answer cancels
    the push, and so does closing one of its windows or leaving Neovim.
 

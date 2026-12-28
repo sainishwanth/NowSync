@@ -13,6 +13,7 @@ export type Job = {
 export type Review = {
   job: Job; local: string; remote: string; remoteRevision: string; preconditions: string[]; production: boolean;
   notProductionSince?: string;
+  recordMoved?: { fromRevision: string; updatedBy?: string; updatedOn?: string };
   user: Named; scope?: Named; updateSet?: UpdateSet; reviewId?: string;
 };
 

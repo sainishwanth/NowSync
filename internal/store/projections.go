@@ -25,6 +25,13 @@ type Projection struct {
 	Replaced bool
 }
 
+// Moved tells whether text and revision, just read from the instance, are the text of the
+// base at a newer revision. After a push without a known end it says no, because that
+// text can still arrive.
+func (p Projection) Moved(text domain.Snapshot, revision string) bool {
+	return p.Settled && !p.Replaced && text == p.Base && domain.Older(p.Revision, revision)
+}
+
 var ErrTaken = errors.New("workspace path belongs to another field")
 
 // ErrMoved says that a newer server text was recorded in the meantime.
@@ -102,6 +109,16 @@ func (s *Store) Settle(id int64, revision string, text domain.Snapshot) error {
 	err := s.one(`UPDATE projections SET base=next,revision=next_revision,
  replaced=replaced AND next IS base AND next_revision=revision
  WHERE id=? AND next_revision=? AND next=?`, id, revision, text.Bytes())
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrMoved
+	}
+	return err
+}
+
+// Forward takes over a newer revision of the record at which the field still has the text
+// of the base. The base itself, the file and its local changes stay as they are.
+func (s *Store) Forward(id int64, base domain.Snapshot, revision string) error {
+	err := s.one("UPDATE projections SET revision=?1,next=base,next_revision=?1 WHERE id=?2 AND base=?3 AND replaced=0", revision, id, base.Bytes())
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrMoved
 	}

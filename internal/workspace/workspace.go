@@ -89,6 +89,13 @@ func (w *Workspace) Write(root string, r Remote, blocked func(path string) strin
 			return Result{}, domain.FileUnavailable
 		}
 		result.State, result.Cause = LocalChanges, cause
+		// Another field of the record was changed. The edit is still based on what the instance has.
+		if p.Moved(p.Next, p.NextRevision) {
+			if err := w.store.Forward(p.ID, p.Base, p.NextRevision); err != nil {
+				return Result{}, err
+			}
+			result.Projection.Revision = p.NextRevision
+		}
 		return result, nil
 	}
 	switch {

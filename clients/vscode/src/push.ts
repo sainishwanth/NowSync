@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { randomUUID } from 'crypto';
 import { offerResolve } from './conflict';
 import type { Job, PushStatus, Resolved, Review } from './contract';
-import { explain, hiddenChanges, markedSince, markedText, markedTitle, outcomeOf, plain, receipt, unknown, type Message } from './messages';
+import { explain, hiddenChanges, markedSince, markedText, markedTitle, movedText, outcomeOf, plain, receipt, unknown, type Message } from './messages';
 import { activeFile, busy, say, wait, type Session } from './session';
 
 const nothing = 'Nothing was sent.';
@@ -95,6 +95,7 @@ async function commit(session: Session, { job, reviewId }: Review): Promise<Mess
 async function confirmed(review: Review): Promise<boolean> {
   const { job, updateSet } = review;
   const since = markedSince(review);
+  const moved = movedText(review);
   const go = { label: `Push to ${job.origin}` };
   const stop = { label: 'Cancel' };
   const details = [
@@ -104,6 +105,7 @@ async function confirmed(review: Review): Promise<boolean> {
     `Scope: ${review.scope?.name ?? 'unknown'}`,
     `Update set: ${updateSet ? `${updateSet.name} (${updateSet.state})` : 'unknown'}`,
     `Revision: ${review.remoteRevision}`,
+    ...(moved ? [moved] : []),
     ...(since ? [markedText(since)] : []),
     ...hiddenChanges(review.remote, review.local),
   ].map(label => ({ label }));

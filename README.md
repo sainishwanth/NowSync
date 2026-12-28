@@ -46,7 +46,7 @@ These fields can be opened and pushed. The second table lists fields that can on
 | Service Portal style sheet | `sp_css.css` | `<name>.css.css` |
 | Header or footer | the five fields of a widget, on `sp_header_footer` | as for a widget |
 
-A widget has five files. Choose a field in the popup or pass `--field`. Only `script`, `template` and `css` can be pushed, one at a time. All five share one record revision, so pushing one can leave another edited file out of date. Compare that file before resolving the conflict.
+A widget has five files. Choose a field in the popup or pass `--field`. Only `script`, `template` and `css` can be pushed, one at a time. All five share one record revision. After a push of one, or a change of another field by somebody else, you can push the next file as usual. Its review says that the record changed and this field did not. If the text of the field itself changed on the instance, it is a conflict: compare the file before you resolve it.
 
 The toolbar can still preview a Script Include when the service is not running. That preview does not open a file.
 
@@ -101,10 +101,11 @@ The documented Table API cannot say "save only if nobody else changed this". Now
 
 Use an in-progress update set that is neither marked as default nor named `Default`. Update and reload the browser extension: without a readable `is_default` flag, review is blocked.
 
-1. It reads the record again immediately before the update and stops if the revision, text, user, scope or update set differs from the review.
-2. It sends one update for the reviewed field. It does not send that update again, including when the page goes away after the request. A failure after the request is unknown, not a clean refusal.
-3. It reads the record back. The text must match and the revision must have moved by one. Anything else is a possible overlap.
-4. It looks for a new or changed update-set entry attributable to the push for that record. Without one, the result is "saved, capture not proven", not verified.
+1. The review compares the text on the instance with the text that your file is based on. If they differ in any byte, it is a conflict. If only the revision is newer, the review says so and takes the new revision.
+2. It reads the record again immediately before the update and stops if the revision, text, user, scope or update set differs from the review.
+3. It sends one update for the reviewed field. It does not send that update again, including when the page goes away after the request. A failure after the request is unknown, not a clean refusal.
+4. It reads the record back. The text must match and the revision must have moved by one. Anything else is a possible overlap.
+5. It looks for a new or changed update-set entry attributable to the push for that record. Without one, the result is "saved, capture not proven", not verified.
 
 Someone else can still change the record between the check and the update. The previous text stays in local history. Run `nowsync push enable` only after you accept that.
 

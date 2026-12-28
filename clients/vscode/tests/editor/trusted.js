@@ -209,6 +209,18 @@ exports.tests = {
     assert.equal(sent().length, 1);
   },
 
+  async 'a push after another field of the record changed says so'() {
+    const { id, record } = await edited('Moved');
+    record.revision = '9';
+    const { running } = await push();
+    const line = 'The record changed since you last read it, this field did not: revision 7, now 9.';
+    assert.ok((await screen.rows()).some(row => row.includes(line)), 'the line');
+    await screen.click(picks, 'Push to ' + origin);
+    await running;
+    await note('Verified');
+    assert.deepEqual(browser.calls('provider.update').filter(call => call.recordId === id).map(call => [call.text, call.revision]), [['mine old', '9']]);
+  },
+
   async 'Save As creates an untracked copy that cannot be pushed'() {
     const { doc, path, record } = await open('Original', 'old');
     await status(origin);

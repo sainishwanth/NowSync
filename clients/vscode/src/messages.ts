@@ -26,7 +26,7 @@ const words: Record<string, string> = {
   job_not_found: 'This job no longer exists.',
   queue_full: 'The queue is full. Export any edits you need, then run "nowsync job discard" on unwanted held, conflict, rejected or abandoned jobs.',
   wrong_state: 'The job is already in another state.',
-  no_conflict: 'The instance has not changed since this file was read.',
+  no_conflict: 'The instance still has the text that this file is based on.',
   unsaved_edits: 'An editor has unsaved text in this file. Save it first.',
   internal_error: 'The NowSync service failed. Run "nowsync doctor".',
   // Why a push was stopped, or what its evidence lacks.
@@ -69,6 +69,14 @@ export function markedText(since: string): string {
 
 export function markedTitle(since: string): string {
   return `Treated as production, marked as not production on ${since}`;
+}
+
+// Somebody changed another field of the record. The instance names only the last change.
+export function movedText({ recordMoved: moved, remoteRevision }: Pick<Review, 'recordMoved' | 'remoteRevision'>): string | undefined {
+  if (!moved) return undefined;
+  const last = (moved.updatedBy ? ` by ${moved.updatedBy}` : '') + (moved.updatedOn ? ` on ${moved.updatedOn} UTC` : '');
+  return `The record changed since you last read it, this field did not: revision ${moved.fromRevision}, now ${remoteRevision}.`
+    + (last ? ` Last change${last}.` : '');
 }
 
 export function outcomeOf(error: unknown): string {

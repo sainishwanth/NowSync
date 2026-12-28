@@ -120,6 +120,7 @@ export type EditReviewResult = {
   notProductionSince?: Date;
   preconditions: Outcome[];
   production: Boolean;
+  recordMoved?: RecordMoved;
   remote: Text;
   remoteRevision: Revision;
   reviewId?: Key;
@@ -885,6 +886,11 @@ export type PushStatusResult = {
 export type RPC = "2.0";
 export type Reason = "unavailable" | "version_mismatch";
 export type RecordID = string;
+export type RecordMoved = {
+  fromRevision: Revision;
+  updatedBy?: Label;
+  updatedOn?: Stamp;
+};
 export type RecordName = {
   id: RecordID;
   name?: Label;

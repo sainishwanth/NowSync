@@ -101,6 +101,24 @@ func (a app) report(j p.Job) int {
 	}
 	return code
 }
+
+// movedText says that somebody changed another field of the record. The last change is
+// all that the instance names, also when there were several.
+func movedText(m p.RecordMoved, now string) string {
+	text := "The record changed since you last read it, this field did not: revision " + m.FromRevision + ", now " + now + "."
+	if m.UpdatedBy == nil && m.UpdatedOn == nil {
+		return text
+	}
+	text += " Last change"
+	if m.UpdatedBy != nil {
+		text += " by " + *m.UpdatedBy
+	}
+	if m.UpdatedOn != nil {
+		text += " on " + *m.UpdatedOn + " UTC"
+	}
+	return text + "."
+}
+
 func (a app) pushCommand(ctx context.Context, c *client.Client) int {
 	call := func(name string, q any) (any, error) { return c.PushCall(ctx, name, q) }
 	switch a.name {
@@ -192,6 +210,9 @@ func (a app) pushCommand(ctx context.Context, c *client.Client) int {
 	statement := ""
 	if r.NotProductionSince != nil {
 		statement = marked(*r.NotProductionSince) + "\n"
+	}
+	if r.RecordMoved != nil {
+		statement += movedText(*r.RecordMoved, r.RemoteRevision) + "\n"
 	}
 	_, e = fmt.Fprintf(a.out, "Checked push %s %s/%s.%s revision %s\nUser: %s %s\nScope: %s\nUpdate set: %s\nTreat as production: %t\n%s%s", r.Job.Origin, r.Job.Table, r.Job.RecordID, r.Job.Field, r.RemoteRevision, r.User.Name, r.User.ID, scope, set, r.Production, statement, diff.Readable("server "+r.RemoteRevision, path, r.Remote, r.Local))
 	if e != nil {

@@ -108,15 +108,16 @@
 
 ;;;; An instance that NowSync treats as production
 
-(defun nowsync-test--review (production since &optional reasons)
+(defun nowsync-test--review (production since &optional reasons moved)
   "Return the text of a review, and whether it can be sent.
-PRODUCTION, SINCE and REASONS are parts of the answer of the service."
+PRODUCTION, SINCE, REASONS and MOVED are parts of the answer of the service."
   (let ((review (make-nowsync--review)) (nowsync--active nil) (inhibit-message t))
     (save-window-excursion
       (nowsync--show-review
        review `((job . ((state . ,(if reasons "held" "awaiting_approval")) (origin . "https://acmedev.service-now.com") (table . "sys_script_include")
                         (recordId . ,(make-string 32 ?1)) (field . "script")))
-                (user . ((id . ,(make-string 32 ?2)) (name . "Dev Example"))) (remoteRevision . "7") (remote . "a") (local . "b")
+                (user . ((id . ,(make-string 32 ?2)) (name . "Dev Example"))) (remoteRevision . "8") (remote . "a") (local . "b")
+                ,@(when moved `((recordMoved . ,moved)))
                 (production . ,production) (preconditions . ,reasons) ,@(when since `((notProductionSince . ,since))) (reviewId . "r1")))
       (let ((page (nowsync--review-page review)))
         (prog1 (with-current-buffer page
@@ -148,12 +149,22 @@ PRODUCTION, SINCE and REASONS are parts of the answer of the service."
       (should sendable)
       (should-not (string-search "production" text)))))
 
-(ert-deftest nowsync-says-that-it-shows-the-mark ()
+(ert-deftest nowsync-review-says-when-only-the-revision-has-changed ()
+  (let ((line "\nThe record changed since you last read it, this field did not: revision 7, now 8."))
+    (pcase-dolist (`(,more . ,end) '((nil . "") (((updatedBy . "dev.example") (updatedOn . "2026-01-02 03:04:05")) . " Last change by dev.example on 2026-01-02 03:04:05 UTC.")
+                                     (((updatedBy . "dev.example")) . " Last change by dev.example.")))
+      (pcase-let ((`(,text . ,sendable) (nowsync-test--review :false nil nil `((fromRevision . "7") ,@more))))
+        (should sendable)
+        (should (string-search (concat line end "\n") text))))
+    (should-not (string-search "since you last read" (car (nowsync-test--review :false nil))))))
+
+(ert-deftest nowsync-says-what-its-review-shows ()
   (let* (sent (link (make-nowsync--link)) (nowsync--link link))
     (setf (nowsync--link-peer link) (make-nowsync--peer :write (lambda (line) (push (nowsync--parse line) sent))))
     (nowsync--greet link)
     (let ((names (mapcar (lambda (c) (alist-get 'name c)) (alist-get 'wanted (alist-get 'params (car sent))))))
       (should (member "push.not-production" names))
+      (should (member "push.record-moved" names))
       (should (equal (length names) (length (delete-dups names)))))
     (nowsync--close (nowsync--link-peer link))))
 
@@ -306,12 +317,21 @@ PRODUCTION, SINCE and REASONS are parts of the answer of the service."
           (nowsync-report)
           (should (string-match-p "1 record\n.*Greeting" (nowsync-test--page "report")))
 
-          ;; Someone else edits the record.
-          (setq nowsync-test--revision "10" nowsync-test--text "theirs\r\ntwo")
+          ;; Someone else edits another field of the record.
+          (setq nowsync-test--revision "10")
           (set-buffer file)
           (goto-char (point-min))
           (insert "ours ")
           (save-buffer)
+          (nowsync-push)
+          (let ((text (nowsync-test--page "push")))
+            (should (string-search "this field did not: revision 9, now 10." text))
+            (should-not (string-search "blocked" text)))
+          (kill-buffer)
+
+          ;; Someone else edits this field.
+          (setq nowsync-test--revision "11" nowsync-test--text "theirs\r\ntwo")
+          (set-buffer file)
           (nowsync-push)
           (should (string-match-p "blocked[^z]*has changed" (nowsync-test--page "push")))
           (should-error (nowsync-page-enter) :type 'user-error)

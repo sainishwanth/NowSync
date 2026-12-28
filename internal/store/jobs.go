@@ -200,14 +200,19 @@ func (s *Store) advance(id int64, state domain.State, version int64, event domai
 			}
 		}
 		if u != nil {
+			// Only a passed review can put an edit on a newer revision with the same text.
+			if u.Base != j.Update.Base && event != domain.ChecksPassed {
+				return domain.InvalidUpdate
+			}
 			i := u.Identity
-			if _, err = tx.Exec("UPDATE jobs SET generation=?,scope=?,update_set=? WHERE id=?", i.Generation, i.Scope, i.UpdateSet, id); err != nil {
+			if _, err = tx.Exec("UPDATE jobs SET generation=?,scope=?,update_set=?,base=? WHERE id=?", i.Generation, i.Scope, i.UpdateSet, u.Base, id); err != nil {
 				return err
 			}
 			if _, err = tx.Exec("UPDATE edits SET metadata=?,entries=? WHERE job=?", data, u.Entries, id); err != nil {
 				return err
 			}
 			j.Update.Identity = i
+			j.Update.Base = u.Base
 			j.Update.Entries = u.Entries
 			j.Metadata = string(data)
 		}

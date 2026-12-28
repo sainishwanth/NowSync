@@ -6,6 +6,11 @@ import "encoding/json/v2"
 // production" in every review. Without it the service refuses such a push.
 const NotProduction = "push.not-production"
 
+// MovedRecord is the capability of a client whose review says when the record has a new
+// revision while the text of the field is the same. For a client without it, that
+// stays a conflict.
+const MovedRecord = "push.record-moved"
+
 type MajorMismatch struct{ Upgrade Upgrade }
 
 func (e *MajorMismatch) Error() string { return e.Upgrade + " must upgrade" }

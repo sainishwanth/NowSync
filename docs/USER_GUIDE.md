@@ -50,7 +50,7 @@ These fields can be opened and pushed. Each one is its own file. A second table 
 | Service Portal style sheet (`sp_css`) | `css` | `.css.css` |
 | Header or footer (`sp_header_footer`) | `script`, `template`, `css`, `client_script`, `link` | as for a widget |
 
-A widget has five files. Choose a field in the popup or pass `--field`. Only `script`, `template` and `css` can be pushed, one at a time. All five share one record revision, so pushing one can leave another edited file out of date. Compare that file before resolving the conflict.
+A widget has five files. Choose a field in the popup or pass `--field`. Only `script`, `template` and `css` can be pushed, one at a time. All five share one record revision. After a push of one, or a change of another field by somebody else, you can push the next file as usual. Its review says that the record changed and this field did not. If the text of the field itself changed on the instance, it is a conflict: compare the file before you resolve it.
 
 The file is `<workspace>/<instance>/<scope>/<table>/<name>.<field>.<extension>`. The instance folder is the host without `.service-now.com`, such as `acmedev`. If two records would share a name, the later file gets the first eight characters of its sys_id, or the whole sys_id. The database, not the file name, decides which record a file belongs to. A renamed or copied file is not connected to a record.
 
@@ -379,7 +379,7 @@ nowsync push <file>
 ```
 
 1. Save the file first. Unsaved text is not pushed.
-2. Read the review. It shows the instance, record, user, scope, update set, revision, whether NowSync treats the instance as production, and a diff of the server text and the file. Hidden characters are shown as the codes above, including when you redirect the review. That diff is for reading. It is not a patch.
+2. Read the review. It shows the instance, record, user, scope, update set, revision, whether NowSync treats the instance as production, and a diff of the server text and the file. Hidden characters are shown as the codes above, including when you redirect the review. That diff is for reading. It is not a patch. If somebody changed another field of the record, or you pushed one, the review says it in one line: "The record changed since you last read it, this field did not: revision 7, now 8." You can push then.
 3. If the review lists a problem, nothing is sent. Fix that problem and start again.
 4. Answer `y` to send the reviewed field once. Any other answer cancels the push. Nothing is sent.
 
@@ -395,13 +395,13 @@ The command prints a job id, a state, and two lines, `Value` and `Capture`. Exit
 | rejected | `not_sent` means the update never went out. Fix the reported cause before pushing again. `not_saved` means the check found the record unchanged. |
 | abandoned | You stopped checking an uncertain push. It might still arrive. |
 | held | Nothing was sent. The problem names the reason. |
-| conflict | The text on the instance is another one. Nothing may have been sent, or the text was sent and the instance now has different text. The value line says which. |
+| conflict | The text on the instance is another one, or the record changed after the review. Nothing may have been sent, or the text was sent and the instance now has different text. The value line says which. |
 
 `nowsync job reconcile <id>` checks the instance without resending. Use it for an unknown job or an interrupted send or verification. Matching text can be confirmed immediately. If an unacknowledged push left the record unchanged, check again at least 120 seconds after dispatch: only then can an unchanged record give `rejected` with `not_saved`. An unreadable record or a revision older than the one the instance confirmed still leaves the result unknown, even after that wait.
 
 `nowsync jobs` lists jobs. `nowsync history <file>` lists text that was replaced. The newest 50 entries of a file are kept. Entries older than 90 days are removed. `nowsync history <file> --show <id>` prints one saved text. On a terminal, hidden characters are shown as the codes above. If you redirect it, the bytes are exact.
 
-`nowsync conflict <file> --keep local` keeps your file and bases it on the current instance revision, so you can push it. `--keep remote` replaces the file with the instance text and keeps your text in history. The diff it shows first uses the same codes as a push review, including when you redirect it.
+`nowsync conflict <file> --keep local` keeps your file and bases it on the current instance revision, so you can push it. If the instance still has the text that your file is based on, there is no conflict to resolve and the command says so. `--keep remote` replaces the file with the instance text and keeps your text in history. The diff it shows first uses the same codes as a push review, including when you redirect it.
 
 ### An instance that NowSync treats as production
 
@@ -488,7 +488,7 @@ Then `:NowSyncLocal start`. `:checkhealth nowsync_client` shows the program, the
 
 `:w` never pushes. In the explorer, Enter opens a file or a folder. `d` compares, `r` refreshes one field, `R` rescans. Close the explorer with `:close`.
 
-On push, read the review and press Enter in the upper window. Choose yes. Any other answer cancels, and so does closing a review window or leaving Neovim. The words it uses for the result are the same states as the table above: verified, saved on the instance with capture not proven, rejected, held, conflict, and unknown. For unknown, do not push again until `:NowSyncLocal queue` shows a result. A check while the record is unchanged stays unknown until 120 seconds after the send.
+On push, read the review and press Enter in the upper window. Choose yes. Any other answer cancels, and so does closing a review window or leaving Neovim. If only another field of the record changed, the review says so in one line and you can push. The words it uses for the result are the same states as the table above: verified, saved on the instance with capture not proven, rejected, held, conflict, and unknown. For unknown, do not push again until `:NowSyncLocal queue` shows a result. A check while the record is unchanged stays unknown until 120 seconds after the send.
 
 There is no default key map. Each command has a `<Plug>(NowSyncLocal-<command>)` mapping.
 
@@ -528,6 +528,8 @@ Open a file from the browser. The status bar shows the connection, the instance,
 | NowSync: Open workspace folder | Open the NowSync folder |
 
 On push, save first. The diff opens with the instance, record, user, scope, update set and revision. Choose Push to …. Escape or Cancel sends nothing. The review ends if the connection changes, and it expires after five minutes or when the clock is set back. The result uses the same states: Verified, Saved with capture not proven, Rejected, Held, Conflict, and Unknown. On Unknown, do not push again. Check that job in the queue. A check while the record is unchanged stays unknown until 120 seconds after the send.
+
+If only another field of the record changed, the list says that the record changed and this field did not. There is nothing to resolve then.
 
 Keep my text leaves the file and bases it on the new revision. Keep the instance text replaces the file and moves your text to history. No choice changes nothing.
 

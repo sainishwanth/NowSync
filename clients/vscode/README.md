@@ -39,7 +39,7 @@ The status bar shows the connection, the instance, when the file differs from wh
 Push is off for an instance until you turn it on with `nowsync push enable <origin>`, which explains its limit: an edit made on the instance at the same moment can still be overwritten. An instance that NowSync treats as production is read-only, unless you marked it with `nowsync push not-production <origin>` in a terminal. The title and the list of the review then say so.
 
 1. Save the file. Unsaved text is refused.
-2. Run **NowSync: Push saved file…**. The changes open as a diff, with a list of the instance, record, user, scope, update set and revision. The list also names what a diff can hide: different line endings (`LF`, `CRLF` or `mixed CRLF and LF`), an added or removed final newline (`[noeol]` means there is none), and a whitespace-only change.
+2. Run **NowSync: Push saved file…**. The changes open as a diff, with a list of the instance, record, user, scope, update set and revision. If somebody changed another field of the record, or you pushed one, the list says that the record changed and this field did not, with both revisions. You can push then. The list also names what a diff can hide: different line endings (`LF`, `CRLF` or `mixed CRLF and LF`), an added or removed final newline (`[noeol]` means there is none), and a whitespace-only change.
 3. Choose **Push to …** in that list. Escape or **Cancel** cancels the review, and nothing is sent.
 
 The review ends when the connection changes, and expires after five minutes. The confirmed text is sent once and never repeated.
@@ -55,7 +55,7 @@ The review ends when the connection changes, and expires after five minutes. The
 
 ## Conflicts
 
-**Resolve conflict…** opens three diffs: base and your file, base and instance, your file and instance. **Keep my text** leaves the file as it is and bases it on the new revision, ready for a push. **Keep the instance text** replaces the file, and your text moves to its history. Without a choice nothing changes. If the file or the record changed after the comparison, nothing is replaced either.
+There is a conflict when the text of this field changed on the instance. A change of another field is none. **Resolve conflict…** opens three diffs: base and your file, base and instance, your file and instance. **Keep my text** leaves the file as it is and bases it on the new revision, ready for a push. **Keep the instance text** replaces the file, and your text moves to its history. Without a choice nothing changes. If the file or the record changed after the comparison, nothing is replaced either.
 
 ## Sidebar
 

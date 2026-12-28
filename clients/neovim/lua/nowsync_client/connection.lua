@@ -143,6 +143,9 @@ local function greet(link)
   -- Not a request: every review here shows when the user marked an instance as not
   -- production. Without it the service refuses such a push. An older service does not know it.
   wanted[#wanted + 1] = { name = 'push.not-production', version = 1 }
+  -- The same for a review that says when only the revision of the record has changed.
+  -- Without it that is a conflict.
+  wanted[#wanted + 1] = { name = 'push.record-moved', version = 1 }
   needed[#needed + 1] = 'editor.register'
   local params = { major = M.major, minor = M.minor, clientId = 'neovim-' .. vim.uv.os_getpid(), kind = 'neovim', wanted = wanted }
   link.peer:request('session.hello', params, handshake, function(err, hello)

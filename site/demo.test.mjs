@@ -142,7 +142,7 @@ test('a change on the instance blocks the push until it is resolved', () => {
   assert.equal(file.now, 8);
   type(d, ':NowSyncLocal push\n');
   assert.match(text(d), /This push is blocked\. Nothing was sent\./);
-  assert.match(text(d), /the text on the instance has changed\. Run :NowSyncLocal conflict/);
+  assert.match(text(d), /the record on the instance has changed, maybe also this text\. Run :NowSyncLocal conflict/);
   type(d, '\n'); assert.equal(d.choice, null, 'a blocked review has nothing to approve');
   type(d, ':q\n:NowSyncLocal conflict\n');
   assert.match(text(d), /based on revision 7\. The instance has revision 8\./);

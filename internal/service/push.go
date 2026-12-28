@@ -211,6 +211,28 @@ func showsMark(m *member) bool {
 	return slices.Contains(m.enabled, p.Capability{Name: p.NotProduction, Version: 1})
 }
 
+// showsMove tells whether a client says in its reviews that only the revision has changed.
+func showsMove(m *member) bool {
+	return slices.Contains(m.enabled, p.Capability{Name: p.MovedRecord, Version: 1})
+}
+
+// moved tells whether the record has only got a newer revision: the instance still has
+// exactly the text that the edit and its file are based on. All fields share the revision,
+// so another field was changed. Any doubt is a conflict: an older revision can come from a
+// cache or a restored instance, and after a push without a known end (Replaced) that text
+// can still arrive.
+func moved(u d.Update, f store.Projection, remote browser.Record) bool {
+	read := f.Base == remote.Value && f.Revision == remote.Revision && !f.Replaced // by a refresh since the edit was staged
+	return remote.Value == u.Before && d.Older(u.Base, remote.Revision) && (read || f.Moved(remote.Value, remote.Revision))
+}
+
+func optional(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
 // check also returns the user's statement "not production" if the push relies on it.
 func (h *hub) check(ctx context.Context, m *member, b *browser.Provider, j store.Job, commit bool) (r p.EditReviewResult, id d.Identity, marked config.Mark, e error) {
 	u := j.Update
@@ -277,7 +299,12 @@ func (h *hub) check(ctx context.Context, m *member, b *browser.Provider, j store
 		fail(isDefault, "default_set")
 		fail(!isDefault && s.IsDefault == nil, "default_set_unknown")
 	}
-	fail(remote.Revision != u.Base || remote.Value != u.Before || f.Base != u.Before || f.Revision != u.Base, "stale_base")
+	// Only a review can take a newer revision. What is sent must match its review exactly.
+	if !commit && showsMove(m) && moved(u, f, remote) {
+		r.RecordMoved = &p.RecordMoved{FromRevision: u.Base, UpdatedOn: optional(remote.UpdatedOn), UpdatedBy: optional(remote.UpdatedBy)}
+	} else {
+		fail(remote.Revision != u.Base || remote.Value != u.Before || f.Base != u.Before || f.Revision != u.Base, "stale_base")
+	}
 	fail(u.Value == remote.Value, "no_change")
 	u.Identity = id
 	fail(!browser.Fits(u), "too_large")
@@ -332,6 +359,13 @@ func (h *hub) review(ctx context.Context, m *member, key string) (any, error) {
 	a.Job.Problems = r.Preconditions
 	event := stopEvent(r.Preconditions)
 	if len(r.Preconditions) == 0 {
+		if r.RecordMoved != nil {
+			// The file first: a job without its file would be out of date, the reverse is not.
+			if e = h.store.Forward(j.Projection, j.Update.Before, r.RemoteRevision); e != nil {
+				return nil, errors.Join(e, h.move(&j, a, d.Hold))
+			}
+			j.Update.Base = r.RemoteRevision
+		}
 		event = d.ChecksPassed
 		a.Approval = rand.Text()
 		a.Expires = h.now().Add(approval)
