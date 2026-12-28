@@ -258,6 +258,11 @@
     aside.append(edge, el('div', 'body', hdr, listEl, cannotCompare));
     shadow.append(style, aside);
     (document.body ?? document.documentElement).append(panelHost);
+    // The palette gives the focus back to the element it took it from. For the panel it can only see this one.
+    // The page has its own view of the element, so it never sees this function.
+    let last:HTMLElement = filterInput;
+    shadow.addEventListener('focusin', e => { last = e.target as HTMLElement; });
+    panelHost.focus = () => (last.isConnected ? last : filterInput).focus();
 
     if (via === 'keyboard') {
       filterInput.focus();
@@ -557,11 +562,16 @@
 
   const onResize = () => fitPanel();
 
-  const onMessage = (m:any) => {
+  const onMessage = (m:any, _sender:unknown, reply:(answer:object) => void) => {
     if (m?.do === 'toggle-fields') {
       // "Show fields" in the palette always shows them. The keyboard goes on in the panel.
       if (m.via === 'palette') closePanel(true);
+      const closes = open;
       toggle(m.via === 'popup' ? 'popup' : 'keyboard');
+      // The palette still has the focus. It leaves a note where it found it, which only scripts of NowSync can see.
+      const before = (document as any).nowsyncFocus as HTMLElement|undefined;
+      if (m.via === 'palette' && open && before?.isConnected) previousFocus = before;
+      reply({fields:open || closes});
     } else if (m?.do === 'fields-disconnect') {
       teardown();
     }

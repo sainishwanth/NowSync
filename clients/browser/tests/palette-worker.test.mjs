@@ -24,7 +24,118 @@ async function connect(originToUse=origin) {
 }
 const ask=(message,sender={id:chrome.runtime.id})=>new Promise(resolve=>chrome.runtime.onMessage.emit(message,sender,resolve));
 
+// The name that the worker gave the form of this tab.
+const formOf=async tab=>(await ask({do:'palette-query',text:''},chrome.sender(tab))).form;
+
 describe('palette worker', {concurrency:1}, () => {
+test('only a supported table or the open form gets a form URL, whatever the message says',async()=>{
+  const {tab}=setup();
+  new Service(chrome);
+  start();
+  await connect();
+  const open=async(message,from=tab)=>{
+    chrome.created.length=0;
+    const reply=await ask({do:'palette-open',...message},chrome.sender(from));
+    return reply.problem ?? chrome.created[0].url.slice(origin.length);
+  };
+  assert.equal(await open({kind:'new',table:'incident'}),'/incident.do?sys_id=-1','the table of this form');
+  assert.equal(await open({kind:'record',table:'incident',id:ids.other}),'/incident.do?sys_id='+ids.other);
+  assert.equal(await open({kind:'new',table:'sys_script'}),'/sys_script.do?sys_id=-1');
+  assert.equal(await open({kind:'new',table:'x_example_welcome',current:'x_example_welcome'}),'not_allowed');
+  assert.equal(await open({kind:'id',table:'x_example_welcome',id:ids.other}),'/x_example_welcome_list.do?sysparm_query=sys_id%3D'+ids.other);
+  assert.equal(await open({kind:'new',table:'incident'},chrome.tab('/incident_list.do',{active:true})),'not_allowed');
+  const titles=(await ask({do:'palette-query',text:'x_example_welcome'},chrome.sender(tab))).rows.map(row=>row.title);
+  assert.deepEqual(titles,['Open list x_example_welcome','Search scripts for "x_example_welcome"']);
+});
+
+test('fields and the editor work only on the form that the row was made for',async()=>{
+  const {tab}=setup();
+  const service=new Service(chrome);
+  start();
+  await connect();
+  const shell=chrome.tab('/shell',{active:true});
+  const frame=chrome.frame(shell,'/sys_script_include.do?sys_id='+ids.record,
+    {main:true,labels:['label.sys_script_include.name'],unique:ids.record,g_form:form('sys_script_include')});
+  const seen=await formOf(shell);
+  assert.ok(seen);
+  assert.equal(await formOf(chrome.tab('/incident_list.do')),undefined);
+  chrome.sent.length=0;
+  frame.document='loaded again';
+  for (const form of [seen,undefined,await formOf(tab)]) {
+    for (const act of ['palette-fields','palette-editor']) assert.deepEqual(await ask({do:act,form},chrome.sender(shell)),{dropped:true},act);
+  }
+  assert.equal(chrome.sent.length,0);
+  assert.equal(service.sent('field.open').length,0);
+  assert.deepEqual(await ask({do:'palette-fields',form:await formOf(shell)},chrome.sender(shell)),{});
+});
+
+test('Show fields starts a missing script, and counts only when a panel says that it opened',async()=>{
+  const {tab}=setup();
+  new Service(chrome);
+  start();
+  await connect();
+  const later=chrome.tab('/incident.do?sys_id='+ids.record,{active:true,labels:tab.labels,unique:ids.record,g_form:tab.g_form});
+  assert.deepEqual(await ask({do:'palette-fields',form:await formOf(later)},chrome.sender(later)),{});
+  assert.equal(later.fields,true);
+  const form=await formOf(tab);
+  tab.noPanel=true;
+  assert.match((await ask({do:'palette-fields',form},chrome.sender(tab))).status,/did not open/);
+  tab.noPanel=false;
+  chrome.tabs.sendMessage=async()=>{ throw Error('Receiving end does not exist'); };
+  assert.match((await ask({do:'palette-fields',form},chrome.sender(tab))).status,/did not open/);
+});
+
+test('a form that still loads has its commands at once, and they work',async()=>{
+  setup();
+  new Service(chrome);
+  start();
+  await connect();
+  const tab=chrome.tab('/incident.do?sys_id='+ids.record,{active:true,loading:true,labels:['label.incident.name'],unique:ids.record,g_form:form()});
+  const began=Date.now(), reply=await ask({do:'palette-query',text:''},chrome.sender(tab));
+  assert.equal(reply.rows[0].title,'Copy sys_id');
+  assert.deepEqual(await ask({do:'palette-fields',form:reply.form},chrome.sender(tab)),{});
+  const list=chrome.tab('/incident_list.do',{active:true,loading:true});
+  assert.ok((await ask({do:'palette-query',text:''},chrome.sender(list))).rows.length);
+  assert.ok(Date.now()-began<1400,'without waiting for the page');
+});
+
+test('a switch that starts during a search does not lose the search',async()=>{
+  const {instance,tab}=setup('/now/workspace/home');
+  delete tab.g_form;
+  for (const {table} of supported) instance.tables[table]??=[];
+  new Service(chrome);
+  start();
+  await connect();
+  let switching;
+  instance.before=path=>{
+    if (!switching && path.includes('/sys_script_include?')) switching=ask({do:'switch-set',origin,target:{id:ids.set}});
+  };
+  const found=await ask({do:'palette-find',text:'Greeting'},chrome.sender(tab));
+  assert.ok(switching);
+  await switching;
+  assert.equal(found.dropped,undefined);
+  assert.ok(found.notice);
+});
+
+test('long text is read whole, never in part',async()=>{
+  const {tab}=setup();
+  new Service(chrome);
+  start();
+  await connect();
+  const rows=async text=>(await ask({do:'palette-query',text},chrome.sender(tab))).rows.map(row=>row.title);
+  assert.deepEqual(await rows('incident'+' '.repeat(200)+'INC0010001'),['Find incident with number INC0010001']);
+  assert.deepEqual(await rows('incident'+' '.repeat(200)+'a^b'),[]);
+});
+
+test('the palette script starts before the scripts of the page, so that it hears its keys first',async()=>{
+  setup();
+  new Service(chrome);
+  start();
+  await connect();
+  assert.equal(chrome.scripts.get('nowsync-command-palette').runAt,'document_start');
+  assert.equal(chrome.scripts.get('nowsync-form-fields').runAt,'document_idle');
+});
+
 test('palette content script is top-frame only and leaves with the fields script',async()=>{
   const {tab}=setup();
   new Service(chrome);
@@ -259,7 +370,7 @@ test('open in editor uses the inspected record and the saved editor, never the m
   start();
   await connect();
   await ask({do:'editor',editor:'neovim'});
-  const reply=await ask({do:'palette-editor',table:'sys_user',recordId:ids.user,url:'javascript:alert(1)',field:'name'},chrome.sender(tab));
+  const reply=await ask({do:'palette-editor',form:await formOf(tab),table:'sys_user',recordId:ids.user,url:'javascript:alert(1)',field:'name'},chrome.sender(tab));
   assert.match(reply.status,/Opened in Neovim/);
   assert.equal(reply.status.includes('javascript:'),false);
   const sent=service.sent('field.open').at(-1);
@@ -269,7 +380,7 @@ test('open in editor uses the inspected record and the saved editor, never the m
   assert.equal(sent.preferredEditor,'neovim');
   assert.equal(chrome.created.length,0);
   const incident=chrome.tab('/incident.do?sys_id='+ids.record,{active:true,labels:['label.incident.short_description'],unique:ids.record,g_form:form('incident')});
-  const refused=await ask({do:'palette-editor',table:'sys_script_include',recordId:ids.record},chrome.sender(incident));
+  const refused=await ask({do:'palette-editor',form:await formOf(incident),table:'sys_script_include',recordId:ids.record},chrome.sender(incident));
   assert.match(refused.status,/saved script or widget/);
   assert.equal(service.sent('field.open').length,1);
 });
@@ -280,7 +391,7 @@ test('show fields asks the form document, and a lost permission removes the pale
   start();
   await connect();
   chrome.sent.length=0;
-  const reply=await ask({do:'palette-fields'},chrome.sender(tab));
+  const reply=await ask({do:'palette-fields',form:await formOf(tab)},chrome.sender(tab));
   assert.deepEqual(reply,{});
   assert.deepEqual(chrome.sent.at(-1).message,{do:'toggle-fields',via:'palette'});
   assert.equal(chrome.sent.at(-1).documentId,tab.document);

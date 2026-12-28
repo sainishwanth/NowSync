@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {setFlagsFromString} from 'node:v8';
 import {runInNewContext} from 'node:vm';
 import {Chrome} from './chrome.mjs';
 import {ids,origin} from './instance.mjs';
@@ -43,7 +44,12 @@ class Element {
     this.listeners.get(name).add(fn);
   }
   removeEventListener(name,fn){ this.listeners.get(name)?.delete(fn); }
-  focus(){ if (this.ownerDocument) this.ownerDocument.activeElement=this; }
+  focus(){
+    const before=this.ownerDocument?.activeElement;
+    if (!this.ownerDocument || before===this) return;
+    this.ownerDocument.activeElement=this;
+    before.fire?.('blur');
+  }
   scrollIntoView(){}
   fire(name,props={}){
     const event={type:name,isTrusted:true,target:this,button:0,key:'',ctrlKey:false,metaKey:false,altKey:false,shiftKey:false,defaultPrevented:false,stopped:false,...props};
@@ -73,7 +79,13 @@ async function page({top=true}={}) {
     {group:'Go to',title:'System log',open:{kind:'goto',key:'syslog'}},
     {group:'Search',title:'Search scripts for "Greeting"',find:'Greeting'},
   ];
-  let found={matches:[],notice:'None that your account can see.'};
+  let found={matches:[],notice:'None that your account can see.'}, form;
+  const frames=[]; // the classic frame of the shell
+  document.location=location;
+  document.readyState='complete';
+  document.hasFocus=()=>true;
+  document.getElementById=()=>null;
+  document.querySelectorAll=selector=>selector.startsWith('iframe')?frames:[];
   const window=new Element('window');
   window.document=document;
   window.location=location;
@@ -89,7 +101,7 @@ async function page({top=true}={}) {
   function inject(){
     runInNewContext(script,{
       chrome:{runtime:chrome.runtime,storage:chrome.storage},
-      window,document,location,Element,HTMLElement:Element,Node:Element,
+      queueMicrotask,window,document,location,Element,HTMLElement:Element,Node:Element,
       navigator:{platform:'Linux',clipboard:{writeText:async text=>{ clipboard.push(text); }}},
       setInterval(fn){ intervals.add(fn); return fn; },
       clearInterval(fn){ intervals.delete(fn); },
@@ -98,7 +110,7 @@ async function page({top=true}={}) {
     });
     chrome.runtime.sendMessage=async message=>{
       requests.push(message);
-      return message.do==='palette-find' ? found : {rows};
+      return message.do==='palette-find' ? found : {rows,form};
     };
   }
   inject();
@@ -114,7 +126,14 @@ async function page({top=true}={}) {
     chrome.runtime.onMessage.emit({do:'toggle-palette'},{},answer=>answers.push(answer));
     await tick();
   }
-  return {chrome,document,body,location,requests,clipboard,intervals,timeouts,window,prior,host,shadow,input,status,options,open,inject,key,answers,
+  // The shell with a form or a list in its frame. name is what the worker calls the form.
+  function show(id,name){
+    const url=new URL(origin+(id?'/incident.do?sys_id='+id:'/syslog_list.do'));
+    frames[0]={contentDocument:{location:url,readyState:'complete',getElementById:()=>id?{value:id}:null}};
+    form=name;
+  }
+  const advance=()=>{ for (const fn of intervals) fn(); };
+  return {show,advance,frames,chrome,document,body,location,requests,clipboard,intervals,timeouts,window,prior,host,shadow,input,status,options,open,inject,key,answers,
     setRows(next){ rows=next; },setFound(next){ found=next; }};
 }
 
@@ -390,12 +409,17 @@ test('Show fields hands the focus to the panel, or stays open with the reason',a
   await open();
   const send=chrome.runtime.sendMessage;
   let reply={status:'Could not identify a classic form in this tab.'}, before;
-  chrome.runtime.sendMessage=async()=>{ before=document.activeElement; return reply; };
+  chrome.runtime.sendMessage=async()=>{ before=[document.activeElement,document.nowsyncFocus]; return reply; };
   key('Enter');
-  assert.equal(before,prior,'the panel can note where the focus was');
+  assert.equal(before[0],input(),'keys do not reach the form while the panel is asked');
+  assert.equal(before[1],prior,'the panel can note where the focus was');
   await tick();
   assert.match(status().textContent,/Could not identify/);
   assert.equal(document.activeElement,input());
+  assert.equal(document.nowsyncFocus,undefined);
+  document.body.focus();
+  await tick();
+  assert.equal(document.activeElement,input(),'the box holds the focus again');
   reply={};
   key('Enter');
   const panel=document.createElement('input');
@@ -404,4 +428,277 @@ test('Show fields hands the focus to the panel, or stays open with the reason',a
   assert.equal(host(),undefined);
   assert.equal(document.activeElement,panel,'closing leaves the focus in the panel');
   chrome.runtime.sendMessage=send;
+});
+
+test('rows of a form that is gone are not run, and the palette leaves with the form',async()=>{
+  for (const id of [ids.other,undefined,ids.record]) { // another record, a list, the same record loaded again
+    const {open,show,advance,clipboard,host,key}=await page();
+    show(ids.record,'form 1');
+    await open();
+    show(id);
+    key('Enter');
+    await tick();
+    assert.deepEqual(clipboard,[],String(id));
+    assert.equal(host(),undefined);
+    show(ids.record,'form 1');
+    await open();
+    advance();
+    assert.ok(host(),'nothing has changed');
+    show(id);
+    advance();
+    assert.equal(host(),undefined,String(id));
+  }
+});
+
+test('an answer that comes after the form has moved is dropped, also for a search',async()=>{
+  const {open,show,chrome,host,key}=await page();
+  show(ids.record,'form 1');
+  await open();
+  const answer=Promise.withResolvers();
+  chrome.runtime.sendMessage=()=>answer.promise;
+  key('End');
+  key('Enter');
+  show();
+  answer.resolve({matches:[],notice:'None.'});
+  await tick();
+  assert.equal(host(),undefined);
+});
+
+test('an action names the form that its row was made for',async()=>{
+  for (const run of ['fields','editor']) {
+    const {open,show,setRows,requests,key}=await page();
+    show(ids.record,'form 1');
+    setRows([{group:'This record',title:'Run',run}]);
+    await open();
+    key('Enter');
+    await tick();
+    assert.deepEqual({...requests.at(-1)},{do:'palette-'+run,form:'form 1'});
+  }
+});
+
+test('a page that takes the focus loses it to the box, and does not hear that',async()=>{
+  const {open,document,window,prior,input,host,timeouts}=await page();
+  await open();
+  prior.focus();
+  await tick();
+  assert.equal(document.activeElement,input());
+  for (let i=0;i<3;i++) { prior.focus(); await tick(); }
+  assert.equal(document.activeElement,input(),'also several times before a timer can run');
+  // Some fields take the focus back whenever they lose it. That must not become an endless loop.
+  let taken=0;
+  prior.addEventListener('blur',()=>{ if (++taken<1000) prior.focus(); });
+  prior.focus();
+  for (let i=0;i<3;i++) {
+    const timers=[...timeouts];
+    timeouts.clear();
+    for (const {fn} of timers) fn();
+    await tick();
+  }
+  assert.ok(taken>0 && taken<500,'a limited number of times for each timer: '+taken);
+  prior.listeners.clear();
+  for (const {fn} of [...timeouts]) fn();
+  await tick();
+  assert.equal(document.activeElement,input());
+  for (const type of ['focus','focusin']) {
+    assert.equal(window.fire(type,{target:host()}).stopped,true,type);
+    assert.equal(window.fire(type,{target:prior}).stopped,false,type);
+  }
+  timeouts.clear();
+  document.hasFocus=()=>false;
+  prior.focus();
+  await tick();
+  assert.equal(document.activeElement,prior,'another window has the keyboard');
+  for (const {fn} of [...timeouts]) fn();
+  document.hasFocus=()=>true;
+  window.fire('focus');
+  await tick();
+  assert.equal(document.activeElement,input());
+});
+
+test('the rows of the old text do not run, and keys wait for the new ones',async()=>{
+  const {open,input,options,requests,clipboard,chrome,key}=await page();
+  await open();
+  const answers=[];
+  chrome.runtime.sendMessage=message=>{ requests.push(message); return new Promise(resolve=>answers.push(resolve)); };
+  input().value='log';
+  input().fire('input');
+  options()[0].fire('click');
+  key('ArrowDown');
+  key('Enter');
+  await tick();
+  assert.deepEqual(clipboard,[]);
+  assert.equal(answers.length,1);
+  answers[0]({rows:[{group:'Go to',title:'A log',open:{kind:'goto',key:'a'}},{group:'Go to',title:'B log',open:{kind:'goto',key:'b'}}]});
+  await tick();
+  assert.equal(requests.at(-1).key,'b');
+});
+
+test('one press is one action, and a second press does not repeat a running one',async()=>{
+  const {open,requests,clipboard,chrome,options,key}=await page();
+  await open();
+  key('Enter',{repeat:true});
+  await tick();
+  assert.deepEqual(clipboard,[]);
+  chrome.runtime.sendMessage=message=>{ requests.push(message); return new Promise(()=>{}); };
+  key('End');
+  key('Enter');
+  key('Enter',{repeat:true});
+  key('Enter');
+  options().at(-1).fire('click');
+  assert.equal(requests.filter(message=>message.do==='palette-find').length,1);
+});
+
+test('the timer of an earlier copy does not close a palette that was opened again',async()=>{
+  const {open,key,host,timeouts,document,prior}=await page();
+  await open();
+  for (let i=0;i<2;i++) { key('Enter'); await tick(); }
+  key('Escape');
+  await open();
+  for (const {fn} of [...timeouts]) fn();
+  assert.ok(host());
+  timeouts.clear();
+  key('Enter');
+  await tick();
+  for (const {fn} of [...timeouts]) fn();
+  assert.equal(host(),undefined);
+  assert.equal(document.activeElement,prior);
+});
+
+test('an answer that the worker gave up on ends the wait with a message',async()=>{
+  const {open,chrome,status,host,setRows,key}=await page();
+  for (const row of [{title:'Search',find:'Greeting'},{title:'System log',open:{kind:'goto',key:'syslog'}},{title:'Open in editor',run:'editor'},{title:'Show fields',run:'fields'}]) {
+    setRows([row]);
+    await open();
+    const send=chrome.runtime.sendMessage;
+    chrome.runtime.sendMessage=async()=>({dropped:true});
+    key('Enter');
+    await tick();
+    assert.ok(host(),row.title);
+    assert.match(status().textContent,/try again/,row.title);
+    chrome.runtime.sendMessage=send;
+    key('Escape');
+  }
+});
+
+test('only the last of two searches counts, also after closing and opening again',async()=>{
+  for (const reopen of [false,true]) {
+    const {open,chrome,input,options,status,requests,key}=await page();
+    const searches=[];
+    chrome.runtime.sendMessage=message=>{
+      requests.push(message);
+      return message.do==='palette-find' ? new Promise(resolve=>searches.push(resolve))
+        : Promise.resolve({rows:[{group:'Search',title:'Search',find:message.text}]});
+    };
+    const search=async text=>{ input().value=text; input().fire('input'); await tick(); key('Enter'); await tick(); };
+    const result=name=>({matches:[{name,kind:'Script Include',scope:'global',open:{kind:'record',table:'sys_script_include',id:name}}],notice:name});
+    await open();
+    await search('old');
+    if (reopen) { key('Escape'); await open(); }
+    await search('new');
+    searches[1](result('new'));
+    await tick();
+    searches[0](result('old'));
+    await tick();
+    assert.match(options()[0].textContent,/^new /);
+    assert.equal(status().textContent,'new');
+    key('Enter');
+    await tick();
+    assert.equal(requests.at(-1).id,'new');
+  }
+});
+
+test('Backspace that empties the box keeps the results; the next one goes back',async()=>{
+  const {open,input,options,setRows,setFound,requests,key}=await page();
+  setRows([{group:'Search',title:'Search',find:'Greeting'}]);
+  setFound({matches:[{name:'Greeting',kind:'Script Include',scope:'global',open:{}}],notice:'1 script.'});
+  await open();
+  key('Enter');
+  await tick();
+  input().value='G';
+  const before=requests.length;
+  assert.equal(key('Backspace').defaultPrevented,false,'the browser deletes the letter');
+  assert.equal(requests.length,before);
+  input().value='';
+  assert.equal(key('Backspace').defaultPrevented,true);
+  await tick();
+  assert.equal(options()[0].textContent,'Search');
+});
+
+test('a very long name is cut before it is drawn, and its kind and scope stay readable',async()=>{
+  const {open,setRows,setFound,options,status,key}=await page();
+  setRows([{group:'Search',title:'Search',find:'Greeting'}]);
+  setFound({matches:[{name:'Greeting '+'\u202e'.repeat(70000),kind:'Script Include',scope:'s'.repeat(70000),open:{}}],notice:'1 script.'});
+  await open();
+  key('Enter');
+  await tick();
+  assert.equal(status().textContent,'1 script.');
+  assert.match(options()[0].textContent,/^Greeting (<U\+202E>)+… Script Include · s+…$/);
+  assert.ok(options()[0].textContent.length<2500);
+});
+
+test('a closed palette is let go',async()=>{
+  setFlagsFromString('--expose-gc');
+  const gc=runInNewContext('gc');
+  const p=await page();
+  const gone=await (async()=>{
+    p.show(ids.record,'form 1');
+    await p.open();
+    const all=[p.input(),p.status(),p.options()[0],p.frames[0].contentDocument].map(node=>new WeakRef(node));
+    p.key('Escape');
+    p.frames.length=0;
+    return all;
+  })();
+  for (let i=0;i<5;i++) { await new Promise(resolve=>setTimeout(resolve,5)); gc(); }
+  assert.deepEqual(gone.map(ref=>ref.deref()===undefined),[true,true,true,true]);
+});
+
+test('a form that gets ready later adds its commands once, and never runs or replaces something',async()=>{
+  const {open,show,advance,frames,options,requests,setRows,setFound,clipboard,key}=await page();
+  const go=[{group:'Go to',title:'Tables',open:{kind:'goto',key:'tables'}},{group:'Go to',title:'System log',open:{kind:'goto',key:'syslog'}}];
+  const load=async rows=>{ setRows(rows); show(ids.record); frames[0].contentDocument.readyState='loading'; await open(); };
+  const setForm=name=>{ const [frame]=frames; show(ids.record,name); frames[0]=frame; }; // still the same document
+  const ready=()=>{ frames[0].contentDocument.readyState='complete'; setRows([{group:'This record',title:'Copy sys_id',copy:ids.record},...go]); setForm('form 1'); };
+  const asked=()=>requests.filter(message=>message.do==='palette-query').length;
+  await load(go);
+  const before=asked();
+  advance();
+  assert.equal(asked(),before,'it still loads');
+  ready();
+  advance();
+  await tick();
+  assert.equal(options()[0].textContent,'Copy sys_id');
+  advance();
+  advance();
+  await tick();
+  assert.equal(asked(),before+1);
+  assert.deepEqual(clipboard,[]);
+  key('Escape');
+
+  // An Enter during the refresh runs the row that was on screen.
+  await load(go);
+  ready();
+  advance();
+  key('Enter');
+  await tick();
+  assert.deepEqual(clipboard,[]);
+  assert.equal(requests.at(-1).key,'tables');
+
+  // The highlighted row stays the same one.
+  await load(go);
+  key('ArrowDown');
+  ready();
+  advance();
+  await tick();
+  key('Enter');
+  await tick();
+  assert.equal(requests.at(-1).key,'syslog');
+
+  setFound({matches:[{name:'Greeting',kind:'Script Include',scope:'global',open:{}}],notice:'1 script.'});
+  await load([{group:'Search',title:'Search',find:'Greeting'}]);
+  key('Enter');
+  await tick();
+  ready();
+  advance();
+  await tick();
+  assert.match(options()[0].textContent,/^Greeting /);
 });

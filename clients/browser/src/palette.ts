@@ -2,18 +2,15 @@
 import {isRecordId} from './contract.js';
 import {canFind,kinds} from './lookup.js';
 
-export type Open = {kind:'list'|'new'|'record'|'number'|'goto'; table?:string; id?:string; value?:string; key?:string};
+export type Open = {kind:'list'|'new'|'record'|'id'|'number'|'goto'; table?:string; id?:string; value?:string; key?:string};
 export type Command = {group:'This record'|'Go to'|'Table'|'Search'; title:string; copy?:string; open?:Open; run?:'fields'|'editor'; find?:string};
 export type RecordPage = {table:string; id:string; origin:string; editor:boolean};
 
 const tableName = /^[a-z][a-z0-9_]{0,79}$/;
 const numberValue = /^[A-Za-z0-9_-]{1,40}$/;
-// For these names /{name}.do is a page of the platform and not a form, and just opening it can have an effect:
-// it flushes the cache, ends the session or revokes a token. The list cannot be complete, because nothing names all such pages.
-const notForms = new Set(['cache','cache_inspect','debugger_reset','external_logout_complete','login','login_with_sso','logout',
-  'oauth_auth','oauth_initiator','oauth_redirect','oauth_revoke','oauth_revoke_token','oauth_token','poll_processor','replication',
-  'security_interceptor','session_timeout','xmlhttp']);
-const hasForm = (table:string) => tableName.test(table) && !notForms.has(table);
+// /{name}.do can also be a page or a processor that does something as soon as it opens, such as cache or logout.
+// So only a supported table and current, the table of the form that is open now, are known to have a form.
+const hasForm = (table:string, current?:string) => Object.hasOwn(kinds,table) || table === current;
 
 export const places: {key:string; title:string; path:string}[] = [
   ...Object.entries(kinds).map(([table,label]) => ({key:'list:'+table, title:'Open '+label+' list', path:`/${table}_list.do`})),
@@ -41,25 +38,28 @@ export function filterCommands<T extends {title:string}>(commands:T[], typed:str
   return scored.map(item => item.item);
 }
 
-export function parseTyped(text:string): Command[] {
+export function parseTyped(text:string, current?:string): Command[] {
   const [table,value,...more] = text.trim().split(/ +/);
   if (more.length || !tableName.test(table)) return [];
   const row = (title:string, open:Open):Command => ({group:'Table', title, open});
   if (value === undefined) return [
     row('Open list '+table, {kind:'list', table}),
-    ...(hasForm(table) ? [row('New record in '+table, {kind:'new', table})] : []),
+    ...(hasForm(table,current) ? [row('New record in '+table, {kind:'new', table})] : []),
   ];
-  if (isRecordId(value)) return hasForm(table) ? [row('Open record', {kind:'record', table, id:value})] : [];
+  if (isRecordId(value)) return [hasForm(table,current) ? row('Open record', {kind:'record', table, id:value})
+    : row(`Find ${table} with this sys_id`, {kind:'id', table, id:value})];
   return numberValue.test(value) ? [row(`Find ${table} with number ${value}`, {kind:'number', table, value})] : [];
 }
 
 // pagePath checks every part again, because the page's process can change what the content script sends.
-export function pagePath({kind,table = '',id,value = '',key}:Open): string|undefined {
+export function pagePath({kind,table = '',id,value = '',key}:Open, current?:string): string|undefined {
   if (kind === 'goto') return places.find(place => place.key === key)?.path;
-  if (kind === 'list' && tableName.test(table)) return `/${table}_list.do`;
-  if (kind === 'new' && hasForm(table)) return `/${table}.do?sys_id=-1`;
-  if (kind === 'record' && hasForm(table) && isRecordId(id)) return `/${table}.do?sys_id=${id}`;
-  if (kind === 'number' && tableName.test(table) && numberValue.test(value)) return `/${table}_list.do?sysparm_query=${encodeURIComponent('number='+value)}`;
+  if (!tableName.test(table)) return;
+  if (kind === 'list') return `/${table}_list.do`;
+  if (kind === 'new' && hasForm(table,current)) return `/${table}.do?sys_id=-1`;
+  if (kind === 'record' && hasForm(table,current) && isRecordId(id)) return `/${table}.do?sys_id=${id}`;
+  if (kind === 'id' && isRecordId(id)) return `/${table}_list.do?sysparm_query=${encodeURIComponent('sys_id='+id)}`;
+  if (kind === 'number' && numberValue.test(value)) return `/${table}_list.do?sysparm_query=${encodeURIComponent('number='+value)}`;
 }
 
 function recordCommands({table,id,origin,editor}:RecordPage): Command[] {
@@ -79,7 +79,7 @@ export function commandsFor(record:RecordPage|undefined, typed:string): Command[
   return [
     ...filterCommands([...(record ? recordCommands(record) : []),
       ...places.map(({key,title}):Command => ({group:'Go to', title, open:{kind:'goto', key}}))], text),
-    ...parseTyped(text),
+    ...parseTyped(text,record?.table),
     ...(canFind(text) ? [{group:'Search', title:`Search scripts for "${text}"`, find:text} as const] : []),
   ];
 }

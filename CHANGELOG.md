@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The browser has a command palette on a connected instance. Press Alt+Shift+K, or **Command palette** in the popup. It runs the actions for the open record, opens plain lists and forms, and searches scripts. Typing sends no request to the instance.
+- The browser has a command palette on a connected instance. Press Alt+Shift+K, or **Command palette** in the popup. It runs the actions for the open record, opens plain lists, and searches scripts. A typed table name opens its list, filtered if you add a number or a sys_id. New records and direct record links are offered only for the supported script tables and the table of the open form, because a page with any other name could do something as soon as it opens. Typing sends no request to the instance.
 
 - Fixed four review findings in the browser extension: oversized 5xx replies to a PUT or PATCH now keep the 120-second write marker (oversized replies below 500 stay definite); **↻ Sets** now checks with the worker for a running or unclear write and shows the held state; a switch whose writes got definite answers but whose final check failed now keeps a non-blocking session record so the next verified read can still offer **Undo** or **Go back** (the record is ignored after 10 minutes and removed at the next check); and **↻ Sets** after an invalid search keeps the search box editable.
 

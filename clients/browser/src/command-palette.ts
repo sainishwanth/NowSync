@@ -15,11 +15,15 @@
   let input:HTMLInputElement, list:HTMLElement, status:HTMLElement;
   let rows:Row[] = [], options:HTMLElement[] = [], active = 0;
   let results = false; // the rows are scripts found, not commands
+  // Each question, action and closing starts a new turn. Whatever comes back in a later turn is out of date.
   let turn = 0;
-  let loading:{enter?:'here'|'background'}|undefined; // set until the rows are those of the typed text, with an early Enter
-  let openedHref = '';
+  let running = 0; // the turn of the action that has not finished
+  let waiting:KeyboardEvent[]|undefined; // set until the rows are those of the typed text, with the keys meant for them
+  let seen:{parts:unknown[]; loaded:boolean} = {parts:[], loaded:true}; // the page that the rows were made for
+  let form:string|undefined; // what the worker calls the form in it, if the rows are for a record
   let previous:HTMLElement|undefined;
-  let bye:ReturnType<typeof setTimeout>|undefined;
+  let lent = false; // the fields panel may take the focus
+  let taken = 0; // how often the page has just taken the focus
 
   function el(tag:string, className = '', ...children:(string|Node)[]) {
     const node = document.createElement(tag);
@@ -33,7 +37,24 @@
       i % 2 ? el('i', 'ctrl', `<U+${part.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`) : part
     );
   }
+  // Names come from the instance and can have any length. Do not cut half a character.
+  const brief = (text:string) => text.length > 200 ? text.slice(0, 200).replace(/[\ud800-\udbff]$/, '')+'…' : text;
   const say = (text:string) => status.replaceChildren(...shown(text));
+
+  // look describes the page and its classic frame, where the worker looks for the form too: each document, its URL and its record.
+  // The shell can keep the frame in open shadow roots.
+  function look() {
+    const pages:(Document|null)[] = [document], roots:(Document|ShadowRoot)[] = [document];
+    for (const root of roots) {
+      for (const frame of root.querySelectorAll<HTMLIFrameElement>('iframe#gsft_main,iframe[name="gsft_main"]')) pages.push(frame.contentDocument);
+      for (const element of root.querySelectorAll('*')) if (element.shadowRoot) roots.push(element.shadowRoot);
+    }
+    return {parts:pages.flatMap(page => [page, page?.location?.href, (page?.getElementById('sys_uniqueValue') as HTMLInputElement|null|undefined)?.value]),
+      loaded:pages.every(page => !page || page.readyState === 'complete')};
+  }
+  const same = ({parts} = look()) => parts.length === seen.parts.length && parts.every((part, i) => part === seen.parts[i]);
+  // Rows without a record fit any page at this URL.
+  const moved = () => location.href !== seen.parts[1] || form !== undefined && !same();
 
   function select(index:number) {
     options[active]?.setAttribute('aria-selected', 'false');
@@ -50,8 +71,8 @@
     const groups:HTMLElement[] = [];
     options = rows.map((row, i) => {
       const option = el('div', '', ...(row.title !== undefined ? shown(row.title) : [
-        ...shown(row.name ?? 'Name not shown to you'), ' ',
-        el('span', 'kind', `${row.kind} · `, ...shown(row.scope ?? 'Scope not shown to you'))]));
+        ...shown(brief(row.name ?? 'Name not shown to you')), ' ',
+        el('span', 'kind', `${row.kind} · `, ...shown(brief(row.scope ?? 'Scope not shown to you')))]));
       option.id = 'option'+i;
       option.setAttribute('role', 'option');
       option.setAttribute('aria-selected', 'false');
@@ -70,35 +91,49 @@
     select(0);
   }
 
-  // ask drops an answer that is not to the last question, or that comes after closing or a page change.
+  // ask closes the palette if the page has moved on, and gives no answer if the turn is over.
   async function ask(message:object): Promise<any> {
-    const mine = ++turn;
+    const mine = turn;
     // The extension may have been reloaded.
     const reply:any = await (async () => chrome.runtime.sendMessage(message))().catch(() => undefined);
-    if (host && mine === turn && location.href === openedHref && !reply?.dropped) return reply ?? {problem:'internal_error'};
+    if (mine !== turn) return;
+    if (moved()) return close(false);
+    return !reply || reply.dropped ? {problem:'internal_error'} : reply;
   }
 
-  async function query() {
+  // A refresh asks again for the same text, because the page got a form. It keeps the row that the user has chosen.
+  async function query(refresh = false, keys:KeyboardEvent[] = []) {
+    turn++;
     results = false;
-    const mine:typeof loading = loading = {};
+    waiting = keys;
+    seen = look();
+    form = undefined;
     say('');
     const reply = await ask({do:'palette-query', text:input.value});
     if (!reply) return;
-    loading = undefined;
+    if (!same()) return query(refresh, keys);
+    waiting = undefined;
+    form = reply.form;
+    const chosen = refresh && (active || keys.length) ? rows[active]?.title : undefined;
     draw(reply.rows ?? []);
     say(!reply.rows ? failed : rows.length ? '' : 'No matching commands');
-    if (mine.enter && rows.length) void run(rows[0], mine.enter === 'background');
+    if (chosen !== undefined) {
+      const at = rows.findIndex(row => row.title === chosen);
+      if (at < 0) return;
+      select(at);
+    }
+    keys.forEach(onKey);
   }
 
   async function run(row:Row, background:boolean) {
-    if (location.href !== openedHref) return close(false);
-    const mine = ++turn;
-    loading = undefined;
+    if (waiting || running === turn) return;
+    if (moved()) return close(false);
+    const mine = running = ++turn;
     if (row.copy !== undefined) {
       const copied = await navigator.clipboard.writeText(row.copy).then(() => true, () => false);
       if (mine !== turn) return;
       say(copied ? 'Copied' : 'The browser could not copy this. Try again.');
-      if (copied) bye = setTimeout(() => close(true), 700);
+      if (copied) setTimeout(() => { if (mine === turn) close(true); }, 700);
     } else if (row.find !== undefined) {
       say('Searching…');
       const reply = await ask({do:'palette-find', text:row.find});
@@ -110,47 +145,66 @@
       say(reply.notice ?? failed);
     } else if (row.open) {
       const reply = await ask({do:'palette-open', ...row.open, background});
-      if (reply?.problem) say(failed);
-      else if (reply) close(true);
+      if (!reply) return;
+      if (!reply.problem) return close(true);
+      say(failed);
     } else if (row.run === 'fields') {
-      // The panel takes the focus, and gives it back later to where it is now.
-      previous?.focus();
-      const reply = await ask({do:'palette-fields'});
+      // The panel takes the focus when it opens, and gives it back later to where it is noted here.
+      const page = previous?.ownerDocument as any;
+      if (page) page.nowsyncFocus = previous;
+      lent = true;
+      const reply = await ask({do:'palette-fields', form});
+      if (page) delete page.nowsyncFocus;
       if (!reply) return;
       if (!reply.status && !reply.problem) return close(false);
+      lent = false;
       input.focus();
       say(reply.status ?? failed);
     } else {
       say('Opening…');
-      const reply = await ask({do:'palette-editor'});
-      if (reply) say(reply.status ?? failed);
+      const reply = await ask({do:'palette-editor', form});
+      if (!reply) return;
+      say(reply.status ?? failed);
     }
+    running = 0;
   }
 
   function onKey(event:KeyboardEvent) {
     const {key} = event, last = rows.length - 1;
     const next = {ArrowDown:active < last ? active + 1 : 0, ArrowUp:active > 0 ? active - 1 : last, Home:0, End:last}[key];
-    if (next !== undefined) select(next);
+    if (waiting && (next !== undefined || key === 'Enter')) waiting.push(event);
+    else if (next !== undefined) select(next);
     else if (key === 'Escape' && !results) close(true);
     else if (key === 'Escape' || key === 'Backspace' && results && !input.value) void query();
     else if (key === 'Enter') {
-      const background = mac ? event.metaKey : event.ctrlKey;
-      if (loading) loading.enter = background ? 'background' : 'here';
-      else if (rows[active]) void run(rows[active], background);
+      // A key that is held down is still one press.
+      if (rows[active] && !event.repeat) void run(rows[active], mac ? event.metaKey : event.ctrlKey);
     }
     // Tab has nowhere to go: the box is the only control.
     else if (key !== 'Tab') return;
     event.preventDefault();
   }
 
+  // The page can take the focus, for example a form that finishes loading. Then the box takes it back.
+  const hold = () => { if (host && !lent && document.hasFocus() && document.activeElement !== host) input.focus(); };
+  // This happens before the next key. A page that does not give up gets a pause after 50 times, or the two would never stop.
+  function keepFocus() {
+    if (++taken > 50) return;
+    queueMicrotask(hold);
+    if (taken === 1) setTimeout(() => { taken = 0; hold(); });
+  }
+
   function close(restore:boolean) {
     turn++;
-    clearTimeout(bye);
     host?.remove();
-    host = undefined;
+    // The script stays as long as the page. So let go of the box, the rows and the documents.
+    host = input = list = status = undefined!;
     rows = options = [];
+    waiting = undefined;
+    seen = {parts:[], loaded:true};
     if (restore && previous?.isConnected) previous.focus();
     previous = undefined;
+    lent = false;
   }
 
   const css = `
@@ -185,7 +239,6 @@
 
   function openPalette() {
     previous = focused();
-    openedHref = location.href;
 
     input = el('input') as HTMLInputElement;
     list = el('div');
@@ -202,6 +255,7 @@
     attributes.push([box, {role:'dialog', 'aria-modal':'true', 'aria-label':'Command palette'}]);
     for (const [node, values] of attributes) for (const [name, value] of Object.entries(values)) node.setAttribute(name, value);
     input.addEventListener('input', event => { if (event.isTrusted) void query(); });
+    input.addEventListener('blur', keepFocus);
 
     const back = el('div', 'back', box);
     // Close on the whole click. After only the press, the rest of the click would reach the page below.
@@ -228,6 +282,11 @@
   };
   // The fields panel can lie above the palette.
   const onPointer = (event:PointerEvent) => { if (host && event.isTrusted && event.target !== host) close(true); };
+  // A dialog of the page that keeps the focus to itself must not hear that the box has it.
+  const onFocus = (event:FocusEvent) => {
+    if (host && event.target === host) event.stopImmediatePropagation();
+    else if (event.target === window) keepFocus(); // the user comes back from another window
+  };
   const onLeave = () => close(false);
   const onStorage = (changes:Record<string,chrome.storage.StorageChange>, area:string) => {
     if (area !== 'local' || !changes.origins) return;
@@ -242,9 +301,11 @@
     reply({palette:true});
   };
   const keys = ['keydown', 'keypress', 'keyup'] as const, leaving = ['pagehide', 'beforeunload', 'hashchange', 'popstate'];
+  const focusing = ['focus', 'focusin'] as const;
   function teardown() {
     close(false);
     for (const name of keys) window.removeEventListener(name, onKeys, true);
+    for (const name of focusing) window.removeEventListener(name, onFocus, true);
     for (const name of leaving) window.removeEventListener(name, onLeave);
     document.removeEventListener('pointerdown', onPointer, true);
     clearInterval(watch);
@@ -255,12 +316,18 @@
     delete (window as any)[guardKey];
   }
 
-  // Chrome leaves this script running after an extension reload. A workspace changes its URL without an event.
+  // Chrome leaves this script running after an extension reload. A workspace changes its URL without an event,
+  // and a form in the frame can change or get ready later.
   const watch = setInterval(() => {
-    if (!chrome.runtime?.id) teardown();
-    else if (host && location.href !== openedHref) close(false);
+    if (!chrome.runtime?.id) return teardown();
+    if (!host) return;
+    if (moved()) return close(false);
+    if (form !== undefined || results || waiting || running === turn) return;
+    const now = look();
+    if (!same(now) || now.loaded && !seen.loaded) void query(true);
   }, 500);
   for (const name of keys) window.addEventListener(name, onKeys, true);
+  for (const name of focusing) window.addEventListener(name, onFocus, true);
   for (const name of leaving) window.addEventListener(name, onLeave);
   document.addEventListener('pointerdown', onPointer, true);
   chrome.runtime.onMessage.addListener(onMessage);

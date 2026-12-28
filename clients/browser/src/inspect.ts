@@ -2,9 +2,10 @@ import {isRecordId,supported,within} from './contract.js';
 import {look,type Look} from './page.js';
 
 // inspect makes no request. The page can change what look returns, so every part of it is checked here.
-export async function inspect(tabId:number, origin:string):Promise<Look> {
+// It waits a little for a page that still loads, unless now is set.
+export async function inspect(tabId:number, origin:string, now = false):Promise<Look> {
   try {
-    const [item] = await within(1500,chrome.scripting.executeScript({target:{tabId},world:'MAIN',func:look,
+    const [item] = await within(1500,chrome.scripting.executeScript({target:{tabId},world:'MAIN',injectImmediately:now,func:look,
       args:[origin,supported.map(s=>s.table)]}),()=>[]);
     const page = item?.result, r = page?.record;
     return {servicenow:page?.servicenow === true,unsaved:page?.unsaved === true,
@@ -33,8 +34,10 @@ function classicForm(origin:string) {
   return {url:url.href,table,id,newUrl:ids[0] === '-1'};
 }
 
-export async function formDocument(tabId:number, origin:string) {
-  const page = await inspect(tabId,origin);
+// The form can be there long before its page has loaded. Without now, a page that shows none yet gets time to load.
+export async function formDocument(tabId:number, origin:string, now = false) {
+  let page = await inspect(tabId,origin,true);
+  if (!page.record && !page.newRecord && !now) page = await inspect(tabId,origin);
   if (!page.record && !page.newRecord) return;
   try {
     const frames = await within(1500,chrome.scripting.executeScript({target:{tabId,allFrames:true},

@@ -28,7 +28,7 @@ What you can do:
 
 - Connect an instance from the toolbar. The site permission is that origin only, and only after you click Connect.
 - Show saved fields on one connected classic form, filter them and copy names or values. A new record shows field names only. The panel hides known password fields. It closes when site access ends.
-- Open a command palette on a connected instance with Alt+Shift+K. It runs the record actions, opens plain lists and forms, and searches scripts. The search is sent only when you choose it.
+- Open a command palette on a connected instance with Alt+Shift+K. It runs the record actions, opens lists and the forms of supported tables, and searches scripts. The search is sent only when you choose it.
 - Search update sets and switch scope and set on a connected instance. Undo checks that your selection has not changed. This picker is separate from record pushes.
 - Open a supported field in Neovim, VS Code or Emacs, or save the file without starting an editor. Each widget field has its own file.
 - Refresh the file. Local edits are kept.

@@ -399,10 +399,38 @@ test('Show fields in the palette never closes the panel, and puts the focus in i
   await dbl();
   const before=root();
   for (let i=0;i<2;i++) {
-    chrome.runtime.onMessage.emit({do:'toggle-fields',via:'palette'});
+    chrome.runtime.onMessage.emit({do:'toggle-fields',via:'palette'},{},()=>{});
     await tick();
     assert.ok(root());
   }
   assert.notEqual(root(),before,'read again');
   assert.equal(body.children.length,1);
+});
+test('Show fields answers whether it worked, and keeps where the palette found the focus',async()=>{
+  const {chrome,root,labels,window}=await panel();
+  const ask=via=>{let answer;chrome.runtime.onMessage.emit({do:'toggle-fields',via},{},reply=>{answer=reply});return answer?.fields};
+  const before=new Element('input');let focused=0;
+  before.isConnected=true;before.focus=()=>{focused++};
+  window.document.nowsyncFocus=before;
+  assert.equal(ask('palette'),true);
+  await tick();
+  window.document.fire('keydown',{key:'Escape'});
+  assert.equal(root(),undefined);
+  assert.equal(focused,1);
+  assert.equal(ask('keyboard'),true,'opened');
+  assert.equal(ask('keyboard'),true,'closed, as asked');
+  labels.length=0;
+  assert.equal(ask('palette'),false,'no form here');
+  assert.equal(ask('popup'),false);
+});
+test('the panel can give the focus back to its own control',async()=>{
+  const {dbl,root,body}=await panel();await dbl();
+  const button=root().all('BUTTON')[0], input=root().all('INPUT')[0], focused=[];
+  for(const node of [button,input]) node.focus=()=>focused.push(node.tagName);
+  button.isConnected=true;
+  root().fire('focusin',{target:button});
+  body.children[0].focus();
+  button.isConnected=false; // for example after Refresh
+  body.children[0].focus();
+  assert.deepEqual(focused,['BUTTON','INPUT']);
 });

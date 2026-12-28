@@ -39,19 +39,20 @@ test('every typed word must occur, and the check is not fuzzy',()=>{
   assert.deepEqual(filterCommands(rows,'id^'),[]);
 });
 
-test('a typed table offers a list and a new record, never a claim that it exists',()=>{
-  assert.deepEqual(titles(parseTyped('incident')),['Open list incident','New record in incident']);
-  assert.deepEqual(parseTyped('incident').map(row=>row.open.kind),['list','new']);
+test('a typed table offers its list, never a claim that it exists',()=>{
+  assert.deepEqual(titles(parseTyped('incident')),['Open list incident']);
+  assert.deepEqual(parseTyped('incident').map(row=>row.open.kind),['list']);
   assert.ok(titles(parseTyped('incident')).every(title=>!/found/i.test(title)));
-  assert.deepEqual(titles(parseTyped('  incident  ')),['Open list incident','New record in incident']);
-  assert.deepEqual(parseTyped('a').map(row=>row.open.table),['a','a']);
-  assert.deepEqual(parseTyped('a'.repeat(80)).length,2);
+  assert.deepEqual(titles(parseTyped('  incident  ')),['Open list incident']);
+  assert.deepEqual(parseTyped('a').map(row=>row.open.table),['a']);
+  assert.deepEqual(parseTyped('a'.repeat(80)).length,1);
 });
 
-test('a table and a sys_id opens the record; a table and a number queries that number',()=>{
+test('a table and a sys_id or a number finds the record in its list',()=>{
   const id=ids.record;
-  assert.deepEqual(parseTyped('incident '+id).map(row=>row.title),['Open record']);
-  assert.deepEqual(parseTyped('incident '+id)[0].open,{kind:'record',table:'incident',id});
+  assert.deepEqual(parseTyped('incident '+id).map(row=>row.title),['Find incident with this sys_id']);
+  assert.deepEqual(parseTyped('incident '+id)[0].open,{kind:'id',table:'incident',id});
+  assert.deepEqual(titles(parseTyped('incident'+' '.repeat(500)+'INC0010001')),['Find incident with number INC0010001'],'the whole text counts');
   assert.equal(parseTyped('incident '+id)[0].title.includes(id),false);
   const numbered=parseTyped('incident INC0010001');
   assert.deepEqual(titles(numbered),['Find incident with number INC0010001']);
@@ -78,8 +79,7 @@ test('hostile or over-long text is not a table or a record, and a search only wh
 
 test('pages are plain lists or forms, with no action and no script URL',()=>{
   assert.equal(pagePath({kind:'list',table:'incident'}),'/incident_list.do');
-  assert.equal(pagePath({kind:'new',table:'incident'}),'/incident.do?sys_id=-1');
-  assert.equal(pagePath({kind:'record',table:'incident',id:ids.record}),'/incident.do?sys_id='+ids.record);
+  assert.equal(pagePath({kind:'id',table:'incident',id:ids.record}),'/incident_list.do?sysparm_query=sys_id%3D'+ids.record);
   assert.equal(pagePath({kind:'number',table:'incident',value:'INC0010001'}),
     '/incident_list.do?sysparm_query='+encodeURIComponent('number=INC0010001'));
   for (const place of places) {
@@ -96,21 +96,30 @@ test('pages are plain lists or forms, with no action and no script URL',()=>{
   assert.equal(pagePath({kind:'list',table:'Cache'}),undefined);
   assert.equal(pagePath({kind:'number',table:'incident',value:'a^b'}),undefined);
   assert.equal(pagePath({kind:'number',table:'incident',value:'a b'}),undefined);
-  assert.equal(pagePath({kind:'record',table:'incident',id:'../secret'}),undefined);
+  assert.equal(pagePath({kind:'record',table:'sys_script',id:'../secret'}),undefined);
+  assert.equal(pagePath({kind:'id',table:'incident',id:'../secret'}),undefined);
   assert.equal(pagePath({kind:'new',table:'sys.scripts'}),undefined);
   assert.equal(pagePath({kind:'goto',key:'no-such'}),undefined);
 });
 
-test('a name that the platform uses for a page with an effect opens as a list only',()=>{
-  // For example /cache.do flushes the cache and /logout.do ends the session, whatever follows.
-  for (const table of ['cache','logout','oauth_revoke']) {
-    assert.deepEqual(titles(parseTyped(table)),['Open list '+table]);
-    assert.deepEqual(parseTyped(table+' '+ids.record),[]);
-    assert.equal(pagePath({kind:'new',table}),undefined);
-    assert.equal(pagePath({kind:'record',table,id:ids.record}),undefined);
-    assert.equal(pagePath({kind:'list',table}),`/${table}_list.do`);
+test('only a supported table and the table of the open form open as a form',()=>{
+  // /{name}.do can be a page that does something as soon as it opens, and no list of such names can be complete.
+  for (const table of ['cache','logout','oauth_revoke','oauth_entity','x_example_welcome','incident','constructor','valueof']) {
+    for (const current of [undefined,'problem']) {
+      assert.deepEqual(titles(parseTyped(table,current)),['Open list '+table]);
+      assert.deepEqual(titles(parseTyped(table+' '+ids.record,current)),[`Find ${table} with this sys_id`]);
+      assert.equal(pagePath({kind:'new',table},current),undefined,table);
+      assert.equal(pagePath({kind:'record',table,id:ids.record},current),undefined,table);
+      assert.equal(pagePath({kind:'list',table},current),`/${table}_list.do`);
+    }
   }
-  assert.equal(parseTyped('oauth_entity').length,2,'a table with a similar name');
+  for (const [table,current] of [...Object.keys(kinds).map(table=>[table]),['incident','incident']]) {
+    assert.deepEqual(titles(parseTyped(table,current)),['Open list '+table,'New record in '+table]);
+    assert.deepEqual(titles(parseTyped(table+' '+ids.record,current)),['Open record']);
+    assert.equal(pagePath({kind:'new',table},current),`/${table}.do?sys_id=-1`);
+    assert.equal(pagePath({kind:'record',table,id:ids.record},current),`/${table}.do?sys_id=${ids.record}`);
+  }
+  assert.deepEqual(titles(commandsFor(record,'incident').filter(row=>row.group==='Table')),['Open list incident','New record in incident']);
 });
 
 test('commands for a saved record, a typed table and a search stay in that order',()=>{
@@ -129,7 +138,7 @@ test('commands for a saved record, a typed table and a search stay in that order
   assert.equal(editable.some(row=>row.run==='editor' && row.title==='Open in editor'),true);
 
   const typed=commandsFor(undefined,'incident');
-  assert.deepEqual(titles(typed.filter(row=>row.group==='Table')),['Open list incident','New record in incident']);
+  assert.deepEqual(titles(typed.filter(row=>row.group==='Table')),['Open list incident']);
   assert.equal(typed.at(-1).group,'Search');
   assert.equal(typed.at(-1).title,'Search scripts for "incident"');
   assert.equal(typed.at(-1).find,'incident');

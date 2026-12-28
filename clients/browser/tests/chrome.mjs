@@ -39,10 +39,11 @@ export class Chrome {
       remove:async({origins})=>{origins.forEach(o=>this.granted.delete(o));this.permissions.onRemoved.emit({origins});return true}};
     this.tabs={onUpdated:event(),
       query:async q=>this.open.filter(t=>q.url?this.granted.has(q.url) && t.url.startsWith(q.url.slice(0,-1)):!q.active || t.active).map(({page,...t})=>t),
-      // The fields script hears every message but answers none. Only a palette script answers this one.
+      // Each script answers only its own message, and only in a page where it runs.
       sendMessage:async(tabId,message,options)=>{
         this.sent.push({tabId,message,...options});
-        return message.do==='toggle-palette' && this.open.find(t=>t.id===tabId)?.palette ? {palette:true} : undefined;
+        const tab=this.open.find(t=>t.id===tabId);
+        return message.do==='toggle-palette' && tab?.palette ? {palette:true} : message.do==='toggle-fields' && tab?.fields ? {fields:!tab.noPanel} : undefined;
       },
       reload:async tabId=>{ this.reloaded.push(tabId); }};
     this.scripting={
@@ -91,6 +92,7 @@ export class Chrome {
       if (tab.injectionFailed) throw Error('Tab closed');
       if (tab.loading && !injectImmediately) return new Promise(()=>{});
       if (files.includes('command-palette.js')) tab.palette=true;
+      if (files.includes('form-fields.js')) tab.fields=true;
       return [{documentId:tab.document,result:undefined}];
     }
     const frames=[tab,...tab.children].filter(f=>target.allFrames || (target.documentIds

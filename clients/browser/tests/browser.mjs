@@ -633,9 +633,9 @@ try {
  },origin);
  const pageCdp=await ctx.newCDPSession(tab);
  await pageCdp.send('Emulation.setFocusEmulationEnabled',{enabled:true});
- async function inPalette(fn) {
+ async function inPalette(fn,marker='data-nowsync-palette') {
    const {root}=await pageCdp.send('DOM.getDocument',{depth:-1,pierce:true});
-   const find=node=>node.attributes?.includes('data-nowsync-palette') ? node.shadowRoots[0] : (node.children ?? []).map(find).find(Boolean);
+   const find=node=>node.attributes?.includes(marker) ? node.shadowRoots[0] : (node.children ?? []).map(find).find(Boolean);
    const node=find(root);
    if(!node) return;
    const {object}=await pageCdp.send('DOM.resolveNode',{backendNodeId:node.backendNodeId});
@@ -780,6 +780,97 @@ try {
  await tab.keyboard.press('ArrowDown');
  await opensTab('Control+Enter','/sys_script.do?sys_id='+ids.other,false);
  console.log('PASS command palette: keyboard, focus, copy, fields, editor, list page, script search and outside click');
+
+// The form in the frame goes away while the palette is open.
+const typedText=()=>inPalette(function(){return this.querySelector('input').value});
+await tab.bringToFront();
+await tab.goto(origin+'/classic-form');
+await shortcut();
+await until(async()=>(await paletteRows())[0]==='Copy sys_id');
+await tab.frames().find(f=>f.url().includes('/incident.do')).goto(origin+'/syslog_list.do');
+await closes();
+
+// A page that listens on the window before anything else, takes the focus, and keeps it in its own dialog.
+await ctx.route('**/greedy.do',route=>route.fulfill({contentType:'text/html',body:`<!doctype html><head><script>
+  window.heard=[];for(const type of ['keydown','keypress','keyup']) window.addEventListener(type,e=>heard.push(e.key),true);
+  document.addEventListener('focusin',e=>{if(e.target.id!=='own') document.querySelector('#own').focus()});
+  </script></head><body><input id="own"><input id="other"><iframe srcdoc="<input>"></iframe></body>`}));
+await tab.goto(origin+'/greedy.do');
+await shortcut();
+await until(async()=>(await paletteRows()).length>0);
+await tab.keyboard.type('sys');
+await tab.evaluate(()=>document.querySelector('#own').focus());
+await tab.keyboard.type('tem');
+await tab.evaluate(()=>document.querySelector('iframe').contentDocument.querySelector('input').focus());
+await tab.keyboard.type(' lo');
+await tab.evaluate(()=>document.activeElement.blur());
+await tab.keyboard.type('g');
+assert.equal(await typedText(),'system log','the box keeps the focus');
+assert.deepEqual(await tab.evaluate(()=>[heard,document.querySelector('#own').value,document.querySelector('iframe').contentDocument.querySelector('input').value]),[[],'','']);
+// A field that never gives up the focus cannot hang the page, and Escape still works.
+await tab.evaluate(()=>{const own=document.querySelector('#own');own.onblur=()=>own.focus();own.focus()});
+await tab.keyboard.press('Escape');
+await closes();
+
+// Text that is longer than any command is not cut down to one.
+await tab.goto(origin+'/sys_script_include_list.do');
+await shortcut();
+await until(async()=>(await paletteRows()).length>0);
+await tab.keyboard.insertText('incident'+' '.repeat(200)+'INC0010001');
+await until(async()=>(await paletteRows()).join()==='Find incident with number INC0010001');
+await tab.keyboard.press('Escape');
+await closes();
+
+// The panel in the page itself gets the focus back, on the control that had it.
+await tab.goto(origin+'/incident.do?sys_id='+sys_id);
+await tab.locator('[id="incident.short_description"]').focus();
+await shortcut();
+await until(async()=>(await paletteRows())[0]==='Copy sys_id');
+await tab.keyboard.type('show fields');
+await tab.keyboard.press('Enter');
+await closes();
+const panelFocus=()=>inPalette(function(){return this.activeElement?.getAttribute('aria-label')},'data-nowsync-panel');
+await until(async()=>await panelFocus()==='Filter fields');
+for(const back of [false,true]) {
+  if(back) await tab.keyboard.press('Shift+Tab');
+  const name=await panelFocus();
+  assert.equal(name==='Filter fields',!back);
+  await shortcut();
+  await opens();
+  await tab.keyboard.press('Escape');
+  await closes();
+  assert.equal(await panelFocus(),name);
+}
+await tab.keyboard.press('Escape');
+await until(async()=>await tab.locator('[data-nowsync-panel]').count()===0);
+assert.equal(await tab.evaluate(()=>document.activeElement.id),'incident.short_description');
+
+// A form whose page is still loading. In the second one the form gets ready only at the end.
+const problemForm=`<script>window.g_form={getTableName:()=>"problem",getUniqueValue:()=>"${sys_id}",isNewRecord:()=>false}</script>`;
+let late=false;
+await ctx.route('**/problem.do*',route=>route.fulfill({contentType:'text/html',body:`<!doctype html><body>${late?'':problemForm}<input type="hidden" id="sys_uniqueValue" value="${sys_id}">
+  <div id="label.problem.number"><label>Number</label></div><script src="/slow.js"></script>${late?problemForm:''}</body>`}));
+for(late of [false,true]) {
+  finish=undefined;
+  await tab.goto(origin+'/problem.do?sys_id='+sys_id,{waitUntil:'commit'});
+  await tab.locator('label').first().waitFor();
+  await until(()=>finish);
+  await shortcut();
+  await until(async()=>(await paletteRows()).length>0);
+  assert.equal((await paletteRows())[0]==='Copy sys_id',!late);
+  assert.equal(await tab.evaluate(()=>document.readyState),'loading');
+  if(!late) {
+    await tab.keyboard.type('show fields');
+    await tab.keyboard.press('Enter');
+    await tab.locator('[data-nowsync-panel]').waitFor({state:'attached'});
+  }
+  finish();
+  if(late) await until(async()=>(await paletteRows())[0]==='Copy sys_id');
+  await tab.waitForLoadState();
+  await tab.keyboard.press('Escape');
+  await closes();
+}
+console.log('PASS command palette: a form that moves, loads or takes the focus, early page shortcuts, long text and the way back to the panel');
  await tab.close();
  const closed=cli('open',origin,sys_id,'--json');
  assert.ok(closed.status!==0 && (closed.stdout+closed.stderr).includes('tab_unavailable'),'closed tab');
