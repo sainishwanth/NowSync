@@ -44,7 +44,7 @@ const words: Record<string, string> = {
   no_text: 'This job no longer holds its text.',
   not_sent: 'The update did not leave this computer.',
   default_set: 'The current update set is the Default set.',
-  stale_base: 'The record changed on the instance.',
+  stale_base: 'The record changed on the instance, or a push you gave up can still arrive.',
   no_change: 'The instance already has this text.',
   approval_expired: 'The review expired.',
   unresolved_push: 'An earlier push of this record has no known result. Check it in the job queue first.',
@@ -71,12 +71,16 @@ export function markedTitle(since: string): string {
   return `Treated as production, marked as not production on ${since}`;
 }
 
-// Somebody changed another field of the record. The instance names only the last change.
+// The instance names only the last change.
 export function movedText({ recordMoved: moved, remoteRevision }: Pick<Review, 'recordMoved' | 'remoteRevision'>): string | undefined {
   if (!moved) return undefined;
   const last = (moved.updatedBy ? ` by ${moved.updatedBy}` : '') + (moved.updatedOn ? ` on ${moved.updatedOn} UTC` : '');
-  return `The record changed since you last read it, this field did not: revision ${moved.fromRevision}, now ${remoteRevision}.`
+  return `The record changed: revision ${moved.fromRevision}, now ${remoteRevision}. This field on the instance matches your base exactly.`
     + (last ? ` Last change${last}.` : '');
+}
+
+export function movedTitle({ recordMoved: moved, remoteRevision }: Pick<Review, 'recordMoved' | 'remoteRevision'>): string | undefined {
+  return moved && `Revision ${moved.fromRevision}, now ${remoteRevision}: this field matches your base`;
 }
 
 export function outcomeOf(error: unknown): string {

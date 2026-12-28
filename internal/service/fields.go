@@ -38,27 +38,6 @@ func (h *hub) lock(t domain.Target) chan struct{} {
 	return field
 }
 
-// forward bases an edited file on the revision that was just read, if the instance still
-// has the text of its base. A comparison does not wait for another operation on the
-// field: then the revision stays, and the next read or review takes it.
-func (h *hub) forward(f store.Projection, remote browser.Record) (store.Projection, error) {
-	field := h.lock(f.Target)
-	select {
-	case field <- struct{}{}:
-	default:
-		return f, nil
-	}
-	defer func() { <-field }()
-	now, err := h.store.ProjectionByID(f.ID)
-	if err != nil || !now.Moved(remote.Value, remote.Revision) {
-		return f, err
-	}
-	if err = h.store.Forward(now.ID, now.Base, remote.Revision); err == nil {
-		f.Revision = remote.Revision
-	}
-	return f, err
-}
-
 var accesses = map[domain.Access]p.Access{domain.Missing: "missing", domain.Hidden: "hidden", domain.Denied: "denied"}
 
 func (h *hub) fetch(ctx context.Context, from *browser.Provider, t domain.Target) (browser.Record, error) {
@@ -209,30 +188,62 @@ func (h *hub) refresh(ctx context.Context, m *member, path string) (any, error) 
 	return refreshed(r), nil
 }
 
+// diff reads once more when its first read could not be trusted: a refresh ended in the
+// meantime, or the read is older than what the service already knows.
 func (h *hub) diff(ctx context.Context, m *member, path string) (any, error) {
-	f, err := h.files.Resolve(path)
+	result, err := h.compareOnce(ctx, m, path)
+	if err == domain.StaleBase || err == domain.Busy {
+		result, err = h.compareOnce(ctx, m, path)
+	}
 	if err != nil {
 		return nil, err
+	}
+	return result, nil
+}
+
+func (h *hub) compareOnce(ctx context.Context, m *member, path string) (p.FieldDiffResult, error) {
+	none := p.FieldDiffResult{}
+	f, err := h.files.Resolve(path)
+	if err != nil {
+		return none, err
 	}
 	from, err := h.providers(m, f.Target.QueueKey().Origin, f.Principal)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	remote, _, err := h.fetchFrom(ctx, from, f.Target)
 	if err != nil {
-		return nil, err
+		return none, err
+	}
+	// It does not wait for a push of the field, which can take long.
+	field := h.lock(f.Target)
+	select {
+	case field <- struct{}{}:
+		defer func() { <-field }()
+	default:
+		return none, domain.Busy
+	}
+	now, err := h.store.ProjectionByID(f.ID)
+	if err != nil {
+		return none, err
+	}
+	if now != f || f.Discards(remote.Value, remote.Revision) {
+		return none, domain.StaleBase
 	}
 	local, state, err := h.files.Local(f)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	if state == workspace.Missing || !utf8.Valid(local.Bytes()) {
-		return nil, domain.FileUnavailable
+		return none, domain.FileUnavailable
 	}
 	if state == workspace.Modified && f.Moved(remote.Value, remote.Revision) {
-		if f, err = h.forward(f, remote); err != nil {
-			return nil, err
+		if err = h.store.Forward(f, remote.Revision); err == store.ErrMoved {
+			return none, domain.StaleBase
+		} else if err != nil {
+			return none, err
 		}
+		f.Revision = remote.Revision
 	}
 	result := p.FieldDiffResult{Handle: handle(f), Path: workspace.File(f), Base: string(f.Base.Bytes()), Local: string(local.Bytes()), Remote: string(remote.Value.Bytes()),
 		Revision: f.Revision, RemoteRevision: remote.Revision}
@@ -287,10 +298,11 @@ func (h *hub) resolveConflict(ctx context.Context, m *member, q p.ConflictResolv
 	if e != nil {
 		return nil, e
 	}
-	if remote.Revision != prior.RemoteRevision || string(remote.Value.Bytes()) != prior.Remote || f.Revision != prior.Revision || string(f.Base.Bytes()) != prior.Base {
+	if remote.Revision != prior.RemoteRevision || string(remote.Value.Bytes()) != prior.Remote || f.Revision != prior.Revision || string(f.Base.Bytes()) != prior.Base || f.Discards(remote.Value, remote.Revision) {
 		return nil, domain.StaleBase
 	}
-	if f.Revision == remote.Revision && f.Base == remote.Value {
+	// An abandoned push that can still arrive is a reason to decide, even without a change.
+	if f.Revision == remote.Revision && f.Base == remote.Value && !f.Replaced {
 		return nil, domain.Outcome("no_conflict")
 	}
 	local := domain.Freeze([]byte(prior.Local))

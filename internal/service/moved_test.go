@@ -384,7 +384,7 @@ func TestMoveAfterAnAbandonedPushIsAConflict(t *testing.T) {
 	}
 }
 
-// A comparison never waits for a push of the same field, so it leaves the revision then.
+// A comparison never waits for a push of the same field, and cannot vouch for its read then.
 func TestCompareDuringAnotherOperation(t *testing.T) {
 	h := hubFor(t)
 	s, _, f := edited(t, h)
@@ -394,9 +394,7 @@ func TestCompareDuringAnotherOperation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d := compared(c, f.Path); d.Revision != "7" || d.RemoteRevision != "8" {
-		t.Fatalf("%+v", d)
-	}
+	c.refused("field.diff", pathParams(f.Path), "busy")
 	release()
 	if d := compared(c, f.Path); d.Revision != "8" {
 		t.Fatalf("%+v", d)

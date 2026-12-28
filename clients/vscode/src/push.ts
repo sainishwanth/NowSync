@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { randomUUID } from 'crypto';
 import { offerResolve } from './conflict';
 import type { Job, PushStatus, Resolved, Review } from './contract';
-import { explain, hiddenChanges, markedSince, markedText, markedTitle, movedText, outcomeOf, plain, receipt, unknown, type Message } from './messages';
+import { explain, hiddenChanges, markedSince, markedText, markedTitle, movedText, movedTitle, outcomeOf, plain, receipt, unknown, type Message } from './messages';
 import { activeFile, busy, say, wait, type Session } from './session';
 
 const nothing = 'Nothing was sent.';
@@ -112,7 +112,7 @@ async function confirmed(review: Review): Promise<boolean> {
   for (;;) {
     const chosen = await vscode.window.showQuickPick([...details, go, stop], {
       // Typing filters the rows. The title stays.
-      title: 'Review this push' + (since ? `. ${markedTitle(since)}` : ''), placeHolder: 'An edit made on the instance at the same moment can still be overwritten.', ignoreFocusOut: true,
+      title: ['Review this push', since && markedTitle(since), movedTitle(review)].filter(Boolean).join('. '), placeHolder: 'An edit made on the instance at the same moment can still be overwritten.', ignoreFocusOut: true,
     });
     // The details are only there to be read.
     if (!chosen || chosen === go || chosen === stop) return chosen === go;

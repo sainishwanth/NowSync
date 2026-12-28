@@ -150,13 +150,13 @@ PRODUCTION, SINCE, REASONS and MOVED are parts of the answer of the service."
       (should-not (string-search "production" text)))))
 
 (ert-deftest nowsync-review-says-when-only-the-revision-has-changed ()
-  (let ((line "\nThe record changed since you last read it, this field did not: revision 7, now 8."))
+  (let ((line "\nThe record changed: revision 7, now 8. This field on the instance matches your base exactly."))
     (pcase-dolist (`(,more . ,end) '((nil . "") (((updatedBy . "dev.example") (updatedOn . "2026-01-02 03:04:05")) . " Last change by dev.example on 2026-01-02 03:04:05 UTC.")
                                      (((updatedBy . "dev.example")) . " Last change by dev.example.")))
       (pcase-let ((`(,text . ,sendable) (nowsync-test--review :false nil nil `((fromRevision . "7") ,@more))))
         (should sendable)
         (should (string-search (concat line end "\n") text))))
-    (should-not (string-search "since you last read" (car (nowsync-test--review :false nil))))))
+    (should-not (string-search "The record changed" (car (nowsync-test--review :false nil))))))
 
 (ert-deftest nowsync-says-what-its-review-shows ()
   (let* (sent (link (make-nowsync--link)) (nowsync--link link))
@@ -325,7 +325,7 @@ PRODUCTION, SINCE, REASONS and MOVED are parts of the answer of the service."
           (save-buffer)
           (nowsync-push)
           (let ((text (nowsync-test--page "push")))
-            (should (string-search "this field did not: revision 9, now 10." text))
+            (should (string-search "The record changed: revision 9, now 10. This field" text))
             (should-not (string-search "blocked" text)))
           (kill-buffer)
 

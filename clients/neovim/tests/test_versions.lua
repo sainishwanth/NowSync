@@ -108,7 +108,7 @@ test('conflict says when there is none', function(t)
     return { base = 'before\n', ['local'] = 'mine\n', remote = 'before\n', revision = '7', remoteRevision = '7' }
   end
   vim.cmd('NowSyncLocal conflict')
-  t.note('still has the text.*no conflict')
+  t.note('still has the text.*no conflict.*gave up.*%-%-keep local')
   t.eq(1, #vim.api.nvim_list_tabpages())
 end)
 

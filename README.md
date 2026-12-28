@@ -46,7 +46,7 @@ These fields can be opened and pushed. The second table lists fields that can on
 | Service Portal style sheet | `sp_css.css` | `<name>.css.css` |
 | Header or footer | the five fields of a widget, on `sp_header_footer` | as for a widget |
 
-A widget has five files. Choose a field in the popup or pass `--field`. Only `script`, `template` and `css` can be pushed, one at a time. All five share one record revision. After a push of one, or a change of another field by somebody else, you can push the next file as usual. Its review says that the record changed and this field did not. If the text of the field itself changed on the instance, it is a conflict: compare the file before you resolve it.
+A widget has five files. Choose a field in the popup or pass `--field`. Only `script`, `template` and `css` can be pushed, one at a time. All five share one record revision. After a push of one, or a change of another field by somebody else, you can push the next file as usual. Its review says that the record changed and that this field on the instance matches your base exactly. If the text of the field itself changed on the instance, it is a conflict: compare the file before you resolve it.
 
 The toolbar can still preview a Script Include when the service is not running. That preview does not open a file.
 

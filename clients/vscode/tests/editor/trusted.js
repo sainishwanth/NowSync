@@ -213,7 +213,7 @@ exports.tests = {
     const { id, record } = await edited('Moved');
     record.revision = '9';
     const { running } = await push();
-    const line = 'The record changed since you last read it, this field did not: revision 7, now 9.';
+    const line = 'The record changed: revision 7, now 9. This field on the instance matches your base exactly.';
     assert.ok((await screen.rows()).some(row => row.includes(line)), 'the line');
     await screen.click(picks, 'Push to ' + origin);
     await running;

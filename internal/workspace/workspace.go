@@ -91,12 +91,16 @@ func (w *Workspace) Write(root string, r Remote, blocked func(path string) strin
 		result.State, result.Cause = LocalChanges, cause
 		// Another field of the record was changed. The edit is still based on what the instance has.
 		if p.Moved(p.Next, p.NextRevision) {
-			if err := w.store.Forward(p.ID, p.Base, p.NextRevision); err != nil {
+			if err := w.store.Forward(p, p.NextRevision); err != nil {
 				return Result{}, err
 			}
 			result.Projection.Revision = p.NextRevision
 		}
 		return result, nil
+	}
+	late, err := w.store.Late(p)
+	if err != nil {
+		return Result{}, err
 	}
 	switch {
 	case disk == (onDisk{true, false, p.Next}):
@@ -105,6 +109,10 @@ func (w *Workspace) Write(root string, r Remote, blocked func(path string) strin
 			if cause := blocked(File(p)); cause != "" {
 				return held(cause)
 			}
+		}
+		// Taking this text as the base would let the late one replace it without a question.
+		if late {
+			return held(CauseDisk)
 		}
 		if result.RemoteChanged {
 			result.State = Updated
@@ -147,6 +155,9 @@ func (w *Workspace) expect(dir *os.Root, root string, r Remote) (store.Projectio
 	}
 	if err = w.recover(dir, &p); err != nil {
 		return p, err
+	}
+	if p.Discards(r.Text, r.Revision) {
+		return p, domain.StaleBase
 	}
 	p.Name, p.Principal, p.NextRevision, p.Next = r.Name, r.Principal, r.Revision, r.Text
 	return p, w.store.Expect(p.ID, p.Name, p.Principal, p.NextRevision, p.Next)
@@ -191,6 +202,9 @@ func (w *Workspace) recover(dir *os.Root, p *store.Projection) error {
 	if disk != (onDisk{true, false, p.Next}) {
 		return nil
 	}
+	if late, err := w.store.Late(*p); late || err != nil {
+		return err
+	}
 	w.boundary("compared")
 	err = w.settle(p)
 	if err == store.ErrMoved {
@@ -204,8 +218,10 @@ func (w *Workspace) settle(p *store.Projection) error {
 	if err := w.store.Settle(p.ID, p.NextRevision, p.Next); err != nil {
 		return err
 	}
-	if p.Base != p.Next || p.Revision != p.NextRevision {
-		p.Replaced = false
+	if p.Replaced { // the store decides whether that is over
+		var err error
+		*p, err = w.store.ProjectionByID(p.ID)
+		return err
 	}
 	p.Settled, p.Base, p.Revision = true, p.Next, p.NextRevision
 	return nil
@@ -385,7 +401,8 @@ func below(root, folder string) (string, bool) {
 	}
 }
 
-// Rebase keeps local changes unless the user chose the remote version.
+// Rebase keeps local changes unless the user chose the remote version. Either choice
+// also ends the doubt about an earlier push.
 func (w *Workspace) Rebase(p store.Projection, local, remote domain.Snapshot, revision string, replace bool) error {
 	dir, e := os.OpenRoot(p.Root)
 	if e != nil {
@@ -410,5 +427,5 @@ func (w *Workspace) Rebase(p store.Projection, local, remote domain.Snapshot, re
 			return domain.FileUnavailable
 		}
 	}
-	return w.store.Settle(p.ID, revision, remote)
+	return w.store.Decide(p.ID, revision, remote)
 }

@@ -304,8 +304,12 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatal(out)
 	}
 
-	// The next service knows the file and its base.
-	chrome(t, bin)
+	// The next service knows the file, its base and the change that was found. This browser
+	// starts with the oldest revision, which must not replace that change.
+	browser = chrome(t, bin)
+	tool(t, bin, 9, "refresh", file)
+	tool(t, bin, 9, "diff", file)
+	browser.answer("provider.read", stored("9", "// three\r\n"))
 	tool(t, bin, 1, "refresh", file)
 }
 

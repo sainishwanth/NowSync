@@ -66,7 +66,7 @@ A bare name is looked up in the absolute folders of `exec-path' only."
     ("invalid_reply" . "an unexpected answer. Update nowsync, the browser extension and nowsync.el")
     ("job_not_found" . "this job no longer exists. Run nowsync-queue again")
     ("no_change" . "the instance already has this text")
-    ("no_conflict" . "the instance still has the text that your file is based on. There is no conflict")
+    ("no_conflict" . "the instance still has the text that your file is based on. There is no conflict. If a push you gave up still blocks this file, run nowsync conflict <file> --keep local in a terminal")
     ("not_connected" . "not connected. Run nowsync-start")
     ("not_in_workspace" . "this file does not belong to a ServiceNow record. Open the field from the browser first")
     ("not_sent" . "it never left the browser, so the instance still has the old text")
@@ -85,7 +85,7 @@ A bare name is looked up in the absolute folders of `exec-path' only."
     ("set_changed" . "the current update set is another one than before. Push again to review it")
     ("set_closed" . "the current update set is not in progress. Choose another one in ServiceNow")
     ("set_unknown" . "no current update set can be seen. Choose one in ServiceNow")
-    ("stale_base" . "the record on the instance has changed, maybe also this text. Run nowsync-conflict")
+    ("stale_base" . "the record on the instance has changed, maybe also this text, or a push you gave up can still arrive. Run nowsync-conflict")
     ("tab_unavailable" . "the browser has no usable tab for this instance. Open the instance in a tab")
     ("timeout" . "no answer in time. Try again")
     ("too_large" . "the text is too large to transfer")
@@ -847,7 +847,7 @@ RET calls ENTER, and KEYS is an alist of other keys.  Return the buffer."
   "Say that only the revision of the record has changed, up to NOW.
 MOVED is that part of the review.  The instance names only the last change."
   (let-alist moved
-    (concat (format "The record changed since you last read it, this field did not: revision %s, now %s." .fromRevision now)
+    (concat (format "The record changed: revision %s, now %s. This field on the instance matches your base exactly." .fromRevision now)
             (when (or .updatedBy .updatedOn)
               (concat " Last change" (when .updatedBy (concat " by " .updatedBy)) (when .updatedOn (concat " on " .updatedOn " UTC")) ".")))))
 

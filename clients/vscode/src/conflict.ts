@@ -29,7 +29,7 @@ async function resolve(session: Session, doc: vscode.TextDocument) {
   const { base, local, remote, revision, remoteRevision } =
     await busy('NowSync: reading the instance', () => session.ask<Difference>('field.diff', { path }, wait.read));
   if (revision === remoteRevision && base === remote) {
-    return void say({ level: 'info', text: 'The instance still has the text that this file is based on. There is no conflict.' });
+    return void say({ level: 'info', text: 'The instance still has the text that this file is based on. There is no conflict. If a push you gave up still blocks this file, run "nowsync conflict <file> --keep local" in a terminal.' });
   }
   await session.versions.diff(path, `base (revision ${revision}) ↔ your file`, base, local);
   await session.versions.diff(path, `base (revision ${revision}) ↔ instance (revision ${remoteRevision})`, base, remote);

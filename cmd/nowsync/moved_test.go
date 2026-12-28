@@ -8,7 +8,7 @@ import (
 	p "github.com/sainishwanth/NowSync/internal/protocol"
 )
 
-const movedLine = "The record changed since you last read it, this field did not: revision 7, now 9."
+const movedLine = "The record changed: revision 7, now 9. This field on the instance matches your base exactly."
 
 // Somebody else changed another field. The push needs no other command, and says so.
 func TestPushAfterAnotherFieldChanged(t *testing.T) {

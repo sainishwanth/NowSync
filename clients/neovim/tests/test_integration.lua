@@ -153,7 +153,7 @@ test('real binary with a fake browser', function(t)
   vim.cmd('silent write')
   run('push')
   ui.tabs(t, 2)
-  t.match('this field did not: revision 9, now 10%.', ui.shown()[1])
+  t.match('The record changed: revision 9, now 10%. This field', ui.shown()[1])
   t.match('Press Enter here to decide', ui.shown()[1])
   vim.cmd.tabclose()
 

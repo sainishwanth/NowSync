@@ -189,7 +189,7 @@ end)
 
 test('the review says when only the revision of the record has changed', function(t)
   local fake, s = edited(t)
-  local moved = 'The record changed since you last read it, this field did not: revision 7, now 8.'
+  local moved = 'The record changed: revision 7, now 8. This field on the instance matches your base exactly.'
   for _, case in ipairs({
     { { fromRevision = '7' }, moved },
     { { fromRevision = '7', updatedBy = 'dev.example', updatedOn = '2026-01-02 03:04:05' }, moved .. ' Last change by dev.example on 2026-01-02 03:04:05 UTC.' },
@@ -205,7 +205,7 @@ test('the review says when only the revision of the record has changed', functio
   end
   fake.answers['edit.review'] = function() return reviewed() end
   review(t)
-  assert(not shown()[1]:find('since you last read'), 'said it without a reason')
+  assert(not shown()[1]:find('The record changed'), 'said it without a reason')
 end)
 
 test('takes nothing but a date for the mark, and shows other reasons beside it', function(t)

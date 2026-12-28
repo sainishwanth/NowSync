@@ -107,6 +107,17 @@ func (s *Store) StageEdit(client string, u domain.Update, projection int64, meta
 var ErrStale = errors.New("job state or version changed")
 var ErrBusy = errors.New("record has unresolved dispatch")
 
+// Unresolved tells whether a push of the record still has no known result.
+func (s *Store) Unresolved(t domain.Target) (bool, error) { return unresolved(s.db, t) }
+
+func unresolved(q interface {
+	QueryRow(string, ...any) *sql.Row
+}, t domain.Target) (busy bool, err error) {
+	r := t.QueueKey()
+	err = q.QueryRow(`SELECT EXISTS(SELECT 1 FROM jobs WHERE origin=? AND table_name=? AND sys_id=? AND state IN (?,?,?))`, r.Origin, r.Table, r.SysID, domain.Dispatching, domain.Verifying, domain.Unknown).Scan(&busy)
+	return busy, err
+}
+
 func (s *Store) Advance(id int64, state domain.State, version int64, event domain.Event) (Job, error) {
 	if event == domain.Dispatch {
 		return Job{}, errors.New("use Dispatch")
@@ -177,9 +188,7 @@ func (s *Store) advance(id int64, state domain.State, version int64, event domai
 			return ErrStale
 		}
 		if next == domain.Dispatching {
-			r := j.Update.Target.QueueKey()
-			var busy bool
-			err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM jobs WHERE origin=? AND table_name=? AND sys_id=? AND state IN (?,?,?))`, r.Origin, r.Table, r.SysID, domain.Dispatching, domain.Verifying, domain.Unknown).Scan(&busy)
+			busy, err := unresolved(tx, j.Update.Target)
 			if err != nil {
 				return err
 			}
@@ -193,9 +202,10 @@ func (s *Store) advance(id int64, state domain.State, version int64, event domai
 			}
 		}
 		// From here on the instance may have the new text, and not the base of the file.
-		// Rejected is the only result that proves the opposite.
-		if next == domain.Dispatching || next == domain.Rejected {
-			if _, err = tx.Exec("UPDATE projections SET replaced=? AND base IS NOT NULL AND base<>? WHERE id=?", next == domain.Dispatching, j.Update.Value.Bytes(), j.Projection); err != nil {
+		// Rejected is the only result that proves the opposite. Giving up proves nothing,
+		// also when the user has decided about the text of the file since the push.
+		if next == domain.Dispatching || next == domain.Rejected || next == domain.Abandoned {
+			if _, err = tx.Exec("UPDATE projections SET replaced=? AND base IS NOT NULL AND base<>? WHERE id=?", next != domain.Rejected, j.Update.Value.Bytes(), j.Projection); err != nil {
 				return err
 			}
 		}

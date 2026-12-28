@@ -300,15 +300,35 @@ func (h *hub) check(ctx context.Context, m *member, b *browser.Provider, j store
 		fail(!isDefault && s.IsDefault == nil, "default_set_unknown")
 	}
 	// Only a review can take a newer revision. What is sent must match its review exactly.
-	if !commit && showsMove(m) && moved(u, f, remote) {
+	switch {
+	case !f.Consistent(remote.Value, remote.Revision):
+		fail(true, "stale_base")
+	case !commit && showsMove(m) && moved(u, f, remote):
 		r.RecordMoved = &p.RecordMoved{FromRevision: u.Base, UpdatedOn: optional(remote.UpdatedOn), UpdatedBy: optional(remote.UpdatedBy)}
-	} else {
-		fail(remote.Revision != u.Base || remote.Value != u.Before || f.Base != u.Before || f.Revision != u.Base, "stale_base")
+	case remote.Revision != u.Base || remote.Value != u.Before || f.Base != u.Before || f.Revision != u.Base:
+		fail(true, "stale_base")
+	case f.Replaced:
+		// Nothing has changed, but the text of an earlier push can still arrive and
+		// replace this one. First its job has to end, then the user has to decide.
+		busy, e := h.store.Unresolved(u.Target)
+		if e != nil {
+			return r, id, marked, e
+		}
+		fail(busy, "unresolved_push")
+		fail(!busy, "stale_base")
 	}
 	fail(u.Value == remote.Value, "no_change")
 	u.Identity = id
 	fail(!browser.Fits(u), "too_large")
-	return r, id, marked, nil
+	// The file first: a job without its file would be out of date, the reverse is not.
+	if len(r.Preconditions) == 0 && r.RecordMoved != nil && f.Revision != remote.Revision {
+		if e = h.store.Forward(f, remote.Revision); e == store.ErrMoved {
+			r.RecordMoved = nil
+			fail(true, "stale_base")
+			e = nil
+		}
+	}
+	return r, id, marked, e
 }
 
 // stopped looks at everything that the user can still change or that runs out, right
@@ -360,10 +380,6 @@ func (h *hub) review(ctx context.Context, m *member, key string) (any, error) {
 	event := stopEvent(r.Preconditions)
 	if len(r.Preconditions) == 0 {
 		if r.RecordMoved != nil {
-			// The file first: a job without its file would be out of date, the reverse is not.
-			if e = h.store.Forward(j.Projection, j.Update.Before, r.RemoteRevision); e != nil {
-				return nil, errors.Join(e, h.move(&j, a, d.Hold))
-			}
 			j.Update.Base = r.RemoteRevision
 		}
 		event = d.ChecksPassed
@@ -544,11 +560,12 @@ func (h *hub) verify(ctx context.Context, from []*browser.Provider, j *store.Job
 		if e != nil {
 			return nil, e
 		}
-		if local, state, e := h.files.Local(f); e == nil && state != workspace.Missing && local == u.Value && f.Revision == u.Base && f.Base == u.Before && f.Principal == u.Identity.Principal {
+		// A refresh may already have seen a later text. That one stays a conflict.
+		if local, state, e := h.files.Local(f); e == nil && state != workspace.Missing && local == u.Value && f.Revision == u.Base && f.Base == u.Before && f.Principal == u.Identity.Principal && !f.Discards(u.Value, o.Field.Revision) {
 			if e = h.store.Expect(f.ID, f.Name, f.Principal, o.Field.Revision, u.Value); e != nil {
 				return nil, e
 			}
-			if e = h.store.Settle(f.ID, o.Field.Revision, u.Value); e != nil {
+			if e = h.store.Decide(f.ID, o.Field.Revision, u.Value); e != nil {
 				return nil, e
 			}
 		}

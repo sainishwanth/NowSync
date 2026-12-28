@@ -37,7 +37,7 @@ var advice = map[p.Outcome][2]string{
 	"set_closed":            {"the current update set is not in progress", "choose another one in ServiceNow and push again"},
 	"default_set":           {"the current update set is the Default set of its scope", "choose another one in ServiceNow and push again"},
 	"default_set_unknown":   {"the browser did not say whether the current update set is the Default one", "update the extension, and check that you may read the update set in ServiceNow"},
-	"stale_base":            {"the record on the instance has changed, maybe also this text", "compare with nowsync diff <file> and choose with nowsync conflict <file>"},
+	"stale_base":            {"the record on the instance has changed, maybe also this text, or a push you gave up can still arrive", "compare with nowsync diff <file> and choose with nowsync conflict <file>"},
 	"no_change":             {"the instance already has this text", "there is nothing to push"},
 	"approval_expired":      {"the review is too old", "push again to get a new one"},
 	"capture_unknown":       {"the entry in the update set could not be confirmed", "check the update set in ServiceNow"},

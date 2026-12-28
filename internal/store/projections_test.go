@@ -180,7 +180,8 @@ func TestForward(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Forward(id, p.Next, "8"); err != ErrMoved {
+	p.ID = id
+	if err = s.Forward(p, "8"); err != ErrMoved {
 		t.Fatal("a file that was never written has no base: ", err)
 	}
 	if err = s.Settle(id, p.NextRevision, p.Next); err != nil {
@@ -190,10 +191,21 @@ func TestForward(t *testing.T) {
 	if err = s.Expect(id, p.Name, p.Principal, "8", theirs); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Forward(id, theirs, "9"); err != ErrMoved {
-		t.Fatal("took another text for the base: ", err)
+	seen, err := s.ProjectionByID(id)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err = s.Forward(id, p.Next, "9"); err != nil {
+	for _, change := range []func(*Projection){
+		func(q *Projection) { q.Base = theirs }, func(q *Projection) { q.Revision = "6" },
+		func(q *Projection) { q.Next = p.Next }, func(q *Projection) { q.NextRevision = "7" },
+	} {
+		stale := seen
+		change(&stale)
+		if err = s.Forward(stale, "9"); err != ErrMoved {
+			t.Fatal("moved a file that has changed since it was read: ", err)
+		}
+	}
+	if err = s.Forward(seen, "9"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.ProjectionByID(id); err != nil || got.Base != p.Next || got.Next != p.Next || got.Revision != "9" || got.NextRevision != "9" || got.Replaced {
@@ -202,7 +214,11 @@ func TestForward(t *testing.T) {
 	if _, err = s.db.Exec("UPDATE projections SET replaced=1"); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Forward(id, p.Next, "10"); err != ErrMoved {
+	seen, err = s.ProjectionByID(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Forward(seen, "10"); err != ErrMoved {
 		t.Fatal("a push without a known end can still arrive: ", err)
 	}
 }

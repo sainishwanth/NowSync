@@ -50,7 +50,7 @@ These fields can be opened and pushed. Each one is its own file. A second table 
 | Service Portal style sheet (`sp_css`) | `css` | `.css.css` |
 | Header or footer (`sp_header_footer`) | `script`, `template`, `css`, `client_script`, `link` | as for a widget |
 
-A widget has five files. Choose a field in the popup or pass `--field`. Only `script`, `template` and `css` can be pushed, one at a time. All five share one record revision. After a push of one, or a change of another field by somebody else, you can push the next file as usual. Its review says that the record changed and this field did not. If the text of the field itself changed on the instance, it is a conflict: compare the file before you resolve it.
+A widget has five files. Choose a field in the popup or pass `--field`. Only `script`, `template` and `css` can be pushed, one at a time. All five share one record revision. After a push of one, or a change of another field by somebody else, you can push the next file as usual. Its review says that the record changed and that this field on the instance matches your base exactly. If the text of the field itself changed on the instance, it is a conflict: compare the file before you resolve it.
 
 The file is `<workspace>/<instance>/<scope>/<table>/<name>.<field>.<extension>`. The instance folder is the host without `.service-now.com`, such as `acmedev`. If two records would share a name, the later file gets the first eight characters of its sys_id, or the whole sys_id. The database, not the file name, decides which record a file belongs to. A renamed or copied file is not connected to a record.
 
@@ -379,7 +379,7 @@ nowsync push <file>
 ```
 
 1. Save the file first. Unsaved text is not pushed.
-2. Read the review. It shows the instance, record, user, scope, update set, revision, whether NowSync treats the instance as production, and a diff of the server text and the file. Hidden characters are shown as the codes above, including when you redirect the review. That diff is for reading. It is not a patch. If somebody changed another field of the record, or you pushed one, the review says it in one line: "The record changed since you last read it, this field did not: revision 7, now 8." You can push then.
+2. Read the review. It shows the instance, record, user, scope, update set, revision, whether NowSync treats the instance as production, and a diff of the server text and the file. Hidden characters are shown as the codes above, including when you redirect the review. That diff is for reading. It is not a patch. If somebody changed another field of the record, or you pushed one, the review says it in one line: "The record changed: revision 7, now 9. This field on the instance matches your base exactly." You can push then.
 3. If the review lists a problem, nothing is sent. Fix that problem and start again.
 4. Answer `y` to send the reviewed field once. Any other answer cancels the push. Nothing is sent.
 
@@ -437,6 +437,8 @@ nowsync push not-production https://acmedev.service-now.com --remove
 `nowsync job cancel <id>` ends an unsent review. If the workspace file contains the exact proposed text, the job becomes discarded. Otherwise it stays held so you can export it. A history entry is not enough because it expires.
 
 If reconciliation cannot settle the result, `nowsync job abandon <id>` asks for confirmation (`--yes` skips the prompt). It releases the record for a new review and keeps the job text. **It does not cancel or undo the update.** The change may already be on the instance or arrive later. Check the record before pushing again; a new push reads it first.
+
+Because the old text can still arrive, NowSync keeps your file as a local change and refuses every push of it with `stale_base`, also when the instance shows no change. Refreshing does not end that, and neither does discarding the job. It ends when a refresh finds the abandoned text on the instance and in your file, or when you decide: `nowsync conflict <file> --keep local` keeps your file, and `--keep remote` takes the text of the instance. Check the record first. After that decision an update that still arrives is treated like any other change on the instance.
 
 To save a copy and then discard a held, conflict, rejected or abandoned job:
 
@@ -529,7 +531,7 @@ Open a file from the browser. The status bar shows the connection, the instance,
 
 On push, save first. The diff opens with the instance, record, user, scope, update set and revision. Choose Push to …. Escape or Cancel sends nothing. The review ends if the connection changes, and it expires after five minutes or when the clock is set back. The result uses the same states: Verified, Saved with capture not proven, Rejected, Held, Conflict, and Unknown. On Unknown, do not push again. Check that job in the queue. A check while the record is unchanged stays unknown until 120 seconds after the send.
 
-If only another field of the record changed, the list says that the record changed and this field did not. There is nothing to resolve then.
+If the record changed but this field on the instance matches your base exactly, the list says so with both revisions, and the title has a short form. There is nothing to resolve then.
 
 Keep my text leaves the file and bases it on the new revision. Keep the instance text replaces the file and moves your text to history. No choice changes nothing.
 

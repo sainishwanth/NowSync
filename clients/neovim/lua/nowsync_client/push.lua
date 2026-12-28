@@ -62,10 +62,10 @@ local function decide(review)
   end)
 end
 
---- Somebody changed another field of the record. The instance names only the last change.
+--- The instance names only the last change.
 local function moved_text(moved, now)
   local last = (moved.updatedBy and ' by ' .. moved.updatedBy or '') .. (moved.updatedOn and ' on ' .. moved.updatedOn .. ' UTC' or '')
-  return ('The record changed since you last read it, this field did not: revision %s, now %s.'):format(moved.fromRevision, now)
+  return ('The record changed: revision %s, now %s. This field on the instance matches your base exactly.'):format(moved.fromRevision, now)
     .. (last ~= '' and ' Last change' .. last .. '.' or '')
 end
 

@@ -2,8 +2,10 @@
 
 ## Unreleased
 
-- A push is no longer refused as a conflict when only another field of the record changed. After you push the script of a widget, you can push its CSS without another step. The review says it in one line, for example: "The record changed since you last read it, this field did not: revision 7, now 8." It also names the last change if the instance tells it.
+- A push is no longer refused as a conflict when only another field of the record changed. After you push the script of a widget, you can push its CSS without another step. The review says it in one line, for example: "The record changed: revision 7, now 9. This field on the instance matches your base exactly." It also names the last change if the instance tells it. VS Code repeats a short form in the title, which typing does not filter.
 - If the text of the field on the instance differs in any way from the text that your file is based on, it is a conflict as before. That is also so for an older revision and after a push of this field that you gave up without a result. A change between the review and the update still stops the push.
+- A change that a refresh has found is not forgotten when a later read returns an older revision, or another text at the same one. Review, refresh, compare and resolve then refuse with `stale_base`. A comparison reads once more first.
+- After you give up a push (`nowsync job abandon`), no refresh ends the doubt whether its text still arrives, except when it finds that text. A push of that file is refused until you decide with `nowsync conflict <file> --keep local` or `--keep remote`. While the earlier push is still unknown, the review now already says `unresolved_push`.
 - Refresh and compare keep your edit and take the new revision when the text of the field is unchanged.
 - Update the program and the editor packages together. An older editor package still gets the conflict, because it cannot show the new line. Refresh or compare the file there once and push again. The browser extension needs no update for this.
 - Fix scripts (`sys_script_fix.script`) can be pushed after a review, like the other writable fields. A push saves the text and does not run the script. Update the program and the browser extension together. The live check on a developer instance is still open.

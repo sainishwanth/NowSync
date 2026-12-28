@@ -102,10 +102,10 @@ func (a app) report(j p.Job) int {
 	return code
 }
 
-// movedText says that somebody changed another field of the record. The last change is
-// all that the instance names, also when there were several.
+// movedText says that the record changed and this field has the text of the base. The last
+// change is all that the instance names, also when there were several.
 func movedText(m p.RecordMoved, now string) string {
-	text := "The record changed since you last read it, this field did not: revision " + m.FromRevision + ", now " + now + "."
+	text := "The record changed: revision " + m.FromRevision + ", now " + now + ". This field on the instance matches your base exactly."
 	if m.UpdatedBy == nil && m.UpdatedOn == nil {
 		return text
 	}

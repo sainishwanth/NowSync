@@ -149,19 +149,30 @@ test('the client tells the service what its review shows', async t => {
   }
 });
 
-const movedLine = 'The record changed since you last read it, this field did not: revision 7, now 8.';
+const movedLine = 'The record changed: revision 7, now 8. This field on the instance matches your base exactly.';
 
 test('the review says when only the revision of the record has changed', async t => {
   for (const [more, end] of [[{}, ''], [{ updatedBy: 'dev.example', updatedOn: '2026-01-02 03:04:05' }, ' Last change by dev.example on 2026-01-02 03:04:05 UTC.'],
     [{ updatedBy: 'dev.example' }, ' Last change by dev.example.']]) {
-    let offered;
+    let offered, title;
     const w = await start(t, { 'edit.review': review({ remoteRevision: '8', recordMoved: { fromRevision: '7', ...more } }) },
-      [items => { offered = items.map(item => item.label); return confirm(items); }]);
+      [(items, options) => { offered = items.map(item => item.label); title = options.title; return confirm(items); }]);
     await w.run('nowsync.push');
+    // Typing filters the rows, but not the title.
+    assert.equal(title, 'Review this push. Revision 7, now 8: this field matches your base');
     assert.equal(offered.filter(label => label === movedLine + end).length, 1);
     assert.ok(offered.indexOf(movedLine + end) < offered.findIndex(label => label.startsWith('Push to ')));
     assert.deepEqual(edits(w), ['edit.stage', 'edit.review', 'edit.commit']);
   }
+});
+
+test('the title of a marked instance also names the moved revision', async t => {
+  let title;
+  const w = await start(t, { 'push.status': markedStatus,
+    'edit.review': review({ production: true, notProductionSince: '2026-12-28', remoteRevision: '8', recordMoved: { fromRevision: '7' } }) },
+    [(items, options) => { title = options.title; return confirm(items); }]);
+  await w.run('nowsync.push');
+  assert.equal(title, 'Review this push. Treated as production, marked as not production on 2026-12-28. Revision 7, now 8: this field matches your base');
 });
 
 // Three edited fields of one widget: each push is one command and one yes.

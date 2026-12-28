@@ -155,6 +155,27 @@ func TestMovedRevisionKeepsLocalChanges(t *testing.T) {
 	}
 }
 
+// A held change stays known until a newer read or the user replaces it.
+func TestStaleReadKeepsAHeldChange(t *testing.T) {
+	f := setup(t)
+	file := File(f.write(t, remote(idA, "Greeting", "7", "one"), clean).Projection)
+	edit(t, file, "mine")
+	f.write(t, remote(idA, "Greeting", "9", "theirs"), clean)
+	want := want2(f, t, file)
+	for _, r := range []Remote{remote(idA, "Greeting", "8", "one"), remote(idA, "Greeting", "9", "one"), remote(idA, "Greeting", "8", "other")} {
+		if _, err := f.Write(f.root, r, clean); err != domain.StaleBase || want2(f, t, file) != want {
+			t.Fatal("lost the change to an older read: ", r.Revision, err)
+		}
+	}
+	if got := f.write(t, remote(idA, "Greeting", "10", "one"), clean); got.RemoteChanged || got.Projection.Revision != "10" {
+		t.Fatal("a newer read has the text of the base again: ", got.Projection.Revision)
+	}
+	// Without a held change, another text at the same count is a conflict to be shown.
+	if got := f.write(t, remote(idA, "Greeting", "10", "theirs"), clean); got.State != LocalChanges || !got.RemoteChanged {
+		t.Fatal(got.State)
+	}
+}
+
 func TestUnsavedEditor(t *testing.T) {
 	f := setup(t)
 	never := func(string) string { t.Error("asked about a file nobody can have open"); return "" }
@@ -294,10 +315,18 @@ func TestLateAbandonedPushCannotOverwriteRestoredBase(t *testing.T) {
 		}
 		edit(t, File(p), "before")
 		f.reopen(t)
-		if got := f.write(t, before, clean); got.State != Unchanged {
-			t.Fatal(got.State)
+		for _, rev := range []string{"7", "8"} {
+			before.Revision = rev
+			got := f.write(t, before, clean)
+			if got.State != LocalChanges || !got.Projection.Replaced {
+				t.Error("forgot restored edit", rev, got.State)
+			}
+			f.reopen(t)
+			if stored, err := f.Resolve(File(p)); err != nil || !stored.Replaced {
+				t.Fatal("lost guard on restart", rev, err)
+			}
 		}
-		f.reopen(t)
+		after.Revision = "9"
 		if got := f.write(t, after, clean); got.State != LocalChanges || got.Cause != CauseDisk || content(t, File(p)) != "before" {
 			t.Errorf("late delivery overwrote restored base (discard=%t): %s", discard, got.State)
 		}

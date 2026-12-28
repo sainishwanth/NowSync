@@ -227,7 +227,7 @@ Every push is a job. `nowsync jobs` lists them.
 | `nowsync job export <id> <FILE>` | Saves the text to a new file, in every state that still holds it |
 | `nowsync job cancel <id>` | Ends a job that was not sent. If the file no longer has the same text, the job is kept as held. A saved version in the history does not count, because it expires |
 | `nowsync job reconcile <id>` | Checks an unknown job on the instance. This only reads |
-| `nowsync job abandon <id>` | Gives up a job that stays unknown. Its text may already be on the instance, or still arrive, so this asks first; `--yes` answers for scripts. The job keeps its text, and the record can be pushed again after a new review |
+| `nowsync job abandon <id>` | Gives up a job that stays unknown. Its text may already be on the instance, or still arrive, so this asks first; `--yes` answers for scripts. The job keeps its text. The same file can be pushed again after `nowsync conflict <file> --keep local` or `--keep remote`, other fields of the record at once |
 | `nowsync job discard <id>` | Removes a held, conflict, rejected or abandoned job and its text. `--export FILE` saves the text first |
 
 A `rejected` job with the problem `not_sent` never left the browser, so the record can be pushed again at once. `nowsync push`

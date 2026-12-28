@@ -130,8 +130,9 @@ terminal. The review then says so.
 
 1. Save the file and run `:NowSyncLocal push`.
 2. Read the review. It shows the instance, user, scope, update set, revision
-   and both texts. If only another field of the record changed, it says so in
-   one line and you can push. A blocked push says why and cannot be sent.
+   and both texts. If the record changed but this field on the instance matches
+   your base exactly, it says so in one line and you can push. A blocked push
+   says why and cannot be sent.
 3. Press Enter in the upper window and choose yes. Any other answer cancels
    the push, and so does closing one of its windows or leaving Neovim.
 
@@ -150,7 +151,8 @@ In the queue press Enter on an unknown job to check it. This only reads.
 While the old text is still there, the job stays unknown for two minutes after
 the push, because the instance may still be saving. Check it again after that.
 If it can never be settled, `nowsync job abandon <id>` gives it up; the queue
-then shows it as abandoned, and the record can be pushed again.
+then shows it as abandoned. Its text can still arrive, so the file can only be
+pushed after `nowsync conflict <file> --keep local` or `--keep remote`.
 Held, conflict, rejected and abandoned jobs stay until
 `nowsync job discard <id>`. `nowsync job export <id> <FILE>` saves their text.
 
