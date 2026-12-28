@@ -1,7 +1,7 @@
 // Chrome serializes these functions into the page's own world. Keep everything they need inside them.
 // The page can change what they return, so the caller checks it again.
 export type Reply = {kind:'reply'; status:number; type:string; body:string} | {kind:'gone'|'redirect'|'large'|'network'|'timeout'};
-export type Look = {servicenow:boolean; unsaved:boolean; record?:{table:string; id:string}};
+export type Look = {servicenow:boolean; unsaved:boolean; newRecord?:boolean; record?:{table:string; id:string}};
 type Page = Window & {
   g_ck?: unknown;
   g_form?: {getTableName():string; getUniqueValue():string; isNewRecord?():boolean; modified?:unknown};
@@ -162,11 +162,18 @@ export function look(origin:string, tables:string[]): Look {
         const ids = url.searchParams.getAll('sys_id'), form = page.g_form;
         // A query link has no record ID, so there the loaded form names the record.
         const id = (ids[0] ?? form?.getUniqueValue() ?? '').toLowerCase();
-        if (url.origin !== origin || !table || ids.length > 1 || !/^[a-f0-9]{32}$/.test(id)) continue;
+        if (url.origin !== origin || !table || ids.length > 1) continue;
+        if (form && form.getTableName() !== table) continue;
+        const isNew = form?.isNewRecord?.();
+        if (isNew === true) {
+          if (!ids.length || id === '-1') found.newRecord = true;
+          continue;
+        }
+        if (!/^[a-f0-9]{32}$/.test(id)) continue;
         // Other pages than forms have a sys_id in the URL too, so a URL alone needs a known table.
         if (!form && !tables.includes(table)) continue;
         // A new form already has an ID. Without one in the URL, the form must say that it is saved.
-        if (form && (form.getTableName() !== table || form.getUniqueValue().toLowerCase() !== id || (form.isNewRecord?.() ?? !ids.length))) continue;
+        if (form && (form.getUniqueValue().toLowerCase() !== id || (isNew ?? !ids.length))) continue;
         const asked = /^sys_id=([a-f0-9]{32})$/i.exec(url.searchParams.get('sysparm_query') ?? '');
         if (!ids.length && asked && asked[1].toLowerCase() !== id) continue;
         found.record = {table, id};

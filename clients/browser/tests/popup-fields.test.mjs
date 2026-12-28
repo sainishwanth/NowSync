@@ -30,4 +30,7 @@ test('popup offers the files of a widget and keeps the choice; other records nee
   assert.equal(elements.fields.hidden,true);
   await elements.open.onclick();
   assert.equal(messages.at(-1).table,'sys_script');assert.equal(messages.at(-1).field,'script');
+  chrome.runtime.sendMessage=async()=>({problem:'no_record'});
+  await elements['show-fields-btn'].onclick();
+  assert.match(elements.feedback.textContent,/could not identify/i);
 });

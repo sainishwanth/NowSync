@@ -22,7 +22,7 @@ function setup() {
   instance.links['incident.caller_id']=`${origin}/api/now/table/sys_user/${ids.user}`;
   globalThis.chrome=new Chrome(instance);
   const tab=chrome.tab('/incident.do?sys_id='+ids.record,{
-    active:true,
+    active:true,labels:['label.incident.short_description'],unique:ids.record,
     g_form:{getTableName:()=>'incident',getUniqueValue:()=>ids.record,isNewRecord:()=>false}
   });
   return {instance,tab};
@@ -101,7 +101,7 @@ test('background form-fields reads only the inspected record for connected origi
   // Content script tries to pass a different table/sys_id: worker ignores it and reads inspected incident
   const reply=await ask(
     {do:'form-fields',table:'sys_user',sys_id:ids.user},
-    {id:chrome.runtime.id,tab:{id:tab.id,url:tab.url},url:tab.url}
+    chrome.sender(tab)
   );
   assert.equal(reply.record.table,'incident');
   assert.equal(reply.record.id,ids.record);
@@ -125,7 +125,7 @@ test('background form-fields reads only the inspected record for connected origi
   // Content script cannot call popup-only actions like disconnect or open
   const forged=await ask(
     {do:'disconnect',origin},
-    {id:chrome.runtime.id,tab:{id:tab.id,url:tab.url},url:tab.url}
+    chrome.sender(tab)
   );
   assert.equal(forged.problem,'not_allowed');
   assert.equal(chrome.scripts.size,1,'still connected');
@@ -139,10 +139,11 @@ test('background form-fields returns unsaved without API request on new record',
   const ask=(m,sender)=>new Promise(resolve=>chrome.runtime.onMessage.emit(m,sender,resolve));
   await ask({do:'connect',origin},{id:chrome.runtime.id});
   const newTab=chrome.tab('/incident.do?sys_id=-1',{
+    labels:['label.incident.short_description'],unique:ids.other,
     g_form:{getTableName:()=>'incident',getUniqueValue:()=>ids.other,isNewRecord:()=>true}
   });
   instance.calls.length=0;
-  const reply=await ask({do:'form-fields'},{id:chrome.runtime.id,tab:{id:newTab.id,url:newTab.url},url:newTab.url});
+  const reply=await ask({do:'form-fields'},chrome.sender(newTab));
   assert.equal(reply.unsaved,true);
   assert.equal(instance.calls.length,0,'no API request for unsaved record');
 });
@@ -153,11 +154,172 @@ test('show-fields command sends toggle-fields with via=keyboard only on connecte
   new Service(chrome);
   start();
   const ask=m=>new Promise(resolve=>chrome.runtime.onMessage.emit(m,{id:chrome.runtime.id},resolve));
-  await chrome.commands.onCommand.emit('show-fields',tab);
+  await Promise.all(chrome.commands.onCommand.emit('show-fields',tab));
   assert.equal(chrome.sent.length,0,'ignored before connect');
   await ask({do:'connect',origin});
   chrome.sent.length=0;
-  await chrome.commands.onCommand.emit('show-fields',tab);
-  assert.deepEqual(chrome.sent,[{tabId:tab.id,message:{do:'toggle-fields',via:'keyboard'}}]);
+  await Promise.all(chrome.commands.onCommand.emit('show-fields',tab));
+  assert.deepEqual(chrome.sent,[{tabId:tab.id,documentId:tab.document,message:{do:'toggle-fields',via:'keyboard'}}]);
   assert.equal(chrome.badge,'');
+});
+async function connected() {
+  const {instance,tab}=setup();
+  chrome.granted.add(origin+'/*');
+  new Service(chrome);
+  start();
+  const ask=(m,sender={id:chrome.runtime.id})=>new Promise(resolve=>chrome.runtime.onMessage.emit(m,sender,resolve));
+  await ask({do:'connect',origin});
+  instance.calls.length=0;
+  const fields=(sender=chrome.sender(tab),passwords=[])=>ask({do:'form-fields',passwords},sender);
+  return {tab,instance,ask,fields};
+}
+
+test('a connected frame in a foreign tab cannot read a record',async()=>{
+  const {tab,instance,fields}=await connected();
+  const sender=chrome.sender(tab);
+  sender.tab.url='https://other.example/';
+  assert.equal((await fields(sender)).problem,'not_connected');
+  assert.deepEqual(instance.calls,[]);
+});
+
+test('only the classic document receives either toggle or its own values',async()=>{
+  const {tab,ask,fields,instance}=await connected();
+  const main=chrome.frame(tab,tab.url,{main:true,g_form:tab.g_form,labels:tab.labels,unique:ids.record});
+  tab.url=origin+'/classic';
+  tab.labels=[];
+  delete tab.g_form;
+  const dialog=chrome.frame(tab,'/sys_user.do?sys_id='+ids.user,{labels:['label.sys_user.name'],unique:ids.user});
+  assert.equal((await fields(chrome.sender(tab,dialog))).problem,'no_record');
+  assert.deepEqual(instance.calls,[]);
+  await Promise.all(chrome.commands.onCommand.emit('show-fields',tab));
+  await ask({do:'toggle-fields',origin,tabId:tab.id});
+  assert.deepEqual(chrome.sent.map(m=>[m.documentId,m.message.via]),[[main.document,'keyboard'],[main.document,'popup']]);
+  assert.equal((await fields(chrome.sender(tab,main))).record.id,ids.record);
+  instance.calls.length=0;
+  chrome.frame(tab,main.url,{main:true,labels:main.labels,unique:ids.record,g_form:main.g_form});
+  assert.equal((await fields(chrome.sender(tab,main))).problem,'no_record');
+  assert.deepEqual(instance.calls,[]);
+});
+
+for (const phase of ['start','connect']) {
+  test(phase+': failed and hanging injections do not block registration, later tabs or messages',async()=>{
+    const {tab}=setup();
+    const failed=chrome.tab('/closed',{injectionFailed:true});
+    const hung=chrome.tab('/blocked',{hung:true,status:'loading'});
+    chrome.open=[failed,hung,tab];
+    chrome.granted.add(origin+'/*');
+    if (phase==='start') chrome.storage.local.data.origins=[origin];
+    const service=new Service(chrome);
+    start();
+    const replies=[];
+    if (phase==='connect') chrome.runtime.onMessage.emit({do:'connect',origin},{id:chrome.runtime.id},r=>replies.push(r));
+    await new Promise(setImmediate);
+    assert.deepEqual(chrome.injected.map(i=>i.tabId),[failed.id,hung.id,tab.id]);
+    assert.ok(service.received.some(([method])=>method==='provider.register'));
+    if (phase==='connect') assert.deepEqual(replies,[{}]);
+    chrome.runtime.onMessage.emit({do:'form-fields'},chrome.sender(tab),r=>replies.push(r));
+    await new Promise(setImmediate);
+    assert.equal(replies.at(-1)?.record?.id,ids.record);
+  });
+}
+
+test('hash and pushState keep the form usable, but a conflicting record URL does not',async()=>{
+  const {tab,instance,fields}=await connected();
+  const loaded=tab.url;
+  for (const suffix of ['#section','&view=other']) {
+    tab.url=loaded+suffix;
+    assert.equal(chrome.sender(tab).url,loaded);
+    assert.equal((await fields()).record?.id,ids.record);
+  }
+  tab.url=origin+'/incident.do?sys_id='+ids.other;
+  instance.calls.length=0;
+  assert.deepEqual(await fields(),{problem:'no_record'});
+  assert.deepEqual(instance.calls,[]);
+});
+
+test('a same-document record change during the read discards the first record',async()=>{
+  const {tab,instance,fields}=await connected();
+  instance.before=path=>{
+    if (!path.includes('/incident/')) return;
+    tab.url=origin+'/incident.do?sys_id='+ids.other;
+    tab.g_form.getUniqueValue=()=>ids.other;
+    tab.unique=ids.other;
+  };
+  assert.deepEqual(await fields(),{problem:'no_record'});
+  assert.equal(tab.unique,ids.other);
+});
+
+test('a loading subframe does not delay either check of the form',async()=>{
+  const {tab,fields}=await connected();
+  chrome.frame(tab,'/loading',{loading:true});
+  assert.equal((await fields()).record?.id,ids.record);
+});
+
+test('disconnect during the read with the same document still open drops the reply',async()=>{
+  const {instance,ask,fields}=await connected();
+  let disconnected;
+  instance.before=path=>{if(path.includes('/incident/')) disconnected=ask({do:'disconnect',origin})};
+  assert.deepEqual(await fields(),{problem:'no_record'});
+  assert.deepEqual(await disconnected,{});
+});
+
+for (const fault of ['silent inspect','page names another record','wrong label','unique id','duplicate control','conflicting query','document','frame']) {
+  test('no read or unsaved claim: '+fault,async()=>{
+    const {tab,instance,fields}=await connected();
+    const sender=chrome.sender(tab);
+    if (fault==='silent inspect' || fault==='page names another record') {
+      const execute=chrome.scripting.executeScript;
+      chrome.scripting.executeScript=i=>i.func?.name!=='look'?execute(i):Promise.resolve(fault==='silent inspect'?[]:
+        [{result:{record:{table:'incident',id:ids.other}}}]);
+    }
+    if (fault==='wrong label') tab.labels=['label.sys_user.name'];
+    if (fault==='unique id') tab.unique=ids.other;
+    if (fault==='duplicate control') tab.duplicateUnique=true;
+    if (fault==='conflicting query') tab.url+='&sysparm_query=sys_id='+ids.other;
+    if (fault==='document') sender.documentId='old';
+    if (fault==='frame') sender.frameId=10;
+    assert.deepEqual(await fields(sender),{problem:'no_record'});
+    assert.deepEqual(instance.calls,[]);
+  });
+}
+
+test('a replaced child document gets no late values',async()=>{
+  const {tab,instance,fields}=await connected();
+  const main=chrome.frame(tab,tab.url,{main:true,labels:tab.labels,unique:ids.record,g_form:tab.g_form});
+  tab.url=origin+'/classic'; tab.labels=[];
+  instance.before=path=>{if(path.includes('/incident/')) main.document='new'};
+  assert.deepEqual(await fields(chrome.sender(tab,main)),{problem:'no_record'});
+  assert.ok(instance.calls.some(path=>path.includes('/incident/')));
+});
+
+test('the worker strips typed and named secrets, including display text and links',async()=>{
+  const {tab,instance,fields}=await connected();
+  const names=['key','pin','user_password','passwd1','clientSecret','session_token'];
+  for (const name of names) {
+    instance.tables.incident[0][name]='private';
+    instance.shown['incident.'+name]='masked';
+  }
+  const reply=await fields(chrome.sender(tab),['key','pin']);
+  assert.doesNotMatch(JSON.stringify(reply),/private|masked/);
+  for (const name of names) assert.deepEqual(reply.fields.find(f=>f.name===name),{name,hidden:true});
+});
+
+test('null and odd fields leave good rows intact without relaxing sys_id',async()=>{
+  const {instance,fields}=await connected();
+  const row={sys_id:{value:ids.record},good:{value:'ok'},bad:null,odd:{value:[],display_value:'discard'}};
+  instance.before=path=>path.includes('/incident/')?{status:200,type:'application/json',body:JSON.stringify({result:row})}:undefined;
+  assert.deepEqual((await fields()).fields,[{name:'bad',unavailable:true},{name:'good',value:'ok'},
+    {name:'odd',unavailable:true},{name:'sys_id',value:ids.record}]);
+  row.sys_id=null;
+  assert.equal((await fields()).problem,'invalid_reply');
+});
+
+test('permissions lost while the worker was asleep also clear saved access',async()=>{
+  setup();
+  chrome.storage.local.data.origins=[origin];
+  await chrome.alarms.create('reconnect',{periodInMinutes:1});
+  start();
+  await new Promise(setImmediate);
+  assert.deepEqual(chrome.storage.local.data.origins,[]);
+  assert.equal(chrome.alarms.list.has('reconnect'),false);
 });

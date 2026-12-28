@@ -4,7 +4,7 @@ import {capture,identity,names as list,read,scope,update,updates} from '../dist/
 import {Chrome} from './chrome.mjs';
 import {Instance,ids,origin} from './instance.mjs';
 let remote, browser;
-beforeEach(()=>{remote=new Instance();browser=globalThis.chrome=new Chrome(remote);browser.tab('/now/nav/ui/home')});
+beforeEach(()=>{remote=new Instance();browser=globalThis.chrome=new Chrome(remote);browser.granted.add(origin+'/*');browser.tab('/now/nav/ui/home')});
 const ask={origin,table:'sys_script_include',recordId:ids.record,fields:['script']};
 const refused=async(promise,outcome)=>assert.rejects(promise,e=>{
   assert.equal(e.outcome,outcome);assert.equal(e.message,outcome);return true;
@@ -70,12 +70,14 @@ for (const [host,property,production] of [
   ['acmeuat',undefined,false],['acme',undefined,true],['contest',undefined,true],['devices',undefined,true],['acmedev','maybe',false],
 ]) test(`identity: production is ${production} for ${host} with property ${property}`,async()=>{
   const at=`https://${host}.service-now.com`;
+  browser.granted.add(at+'/*');
   browser.tab(at+'/');
   remote.tables.sys_properties=property?[{name:'glide.installation.production',value:property}]:[];
   assert.equal((await identity(at)).production,production);
 });
 test('identity: another domain works and counts as production unless the property denies it',async()=>{
   const at='https://dev.acme.example';
+  browser.granted.add(at+'/*');
   browser.tab(at+'/');
   assert.equal((await identity(at)).production,false);
   remote.tables.sys_properties=[];

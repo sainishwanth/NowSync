@@ -5,8 +5,8 @@
   if ((window as any)[guardKey]) return;
   (window as any)[guardKey] = true;
 
-  type Field = {name:string; value:string; display?:string; refTable?:string};
-  type LabelInfo = {table:string; column:string; text:string; el:HTMLElement};
+  type Field = {name:string; value:string; hidden?:boolean; unavailable?:boolean; display?:string; refTable?:string};
+  type LabelInfo = {table:string; column:string; type:string; text:string; el:HTMLElement};
   type FilterMode = 'all'|'changed'|'not-on-form'|'empty';
 
   const skipSelector = 'input,textarea,select,button,a,[contenteditable],[contenteditable=""],[contenteditable="true"],.CodeMirror,.cm-editor,.ace_editor,.monaco-editor,table.list_table,.list_div,.list2_body,[role="grid"],[role="listbox"],[role="textbox"]';
@@ -30,6 +30,10 @@
   }).catch(() => {});
 
   const onStorageChanged = (changes:Record<string,chrome.storage.StorageChange>, area:string) => {
+    if (area === 'local' && 'origins' in changes) {
+      const origins = changes.origins.newValue;
+      if (!Array.isArray(origins) || !origins.includes(location.origin)) teardown();
+    }
     if (area === 'local' && 'doubleClickFields' in changes) {
       dblClickEnabled = changes.doubleClickFields.newValue !== false;
     }
@@ -58,23 +62,31 @@
       if (!m || m[1] === 'ni') continue;
       const labelEl = node.querySelector('label');
       const text = (labelEl?.textContent ?? node.textContent ?? '').replace(/\s+/g, ' ').trim();
-      found.push({table:m[1], column:m[2], text, el:node});
+      found.push({table:m[1], column:m[2], type:node.getAttribute('type')?.toLowerCase() ?? '', text, el:node});
     }
     return found;
   }
 
-  function readFormValue(table:string, column:string): {present:boolean; value:string} {
-    const direct = document.getElementById(`${table}.${column}`) as HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement|null;
-    const readonlyEl = document.getElementById(`sys_readonly.${table}.${column}`) as HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement|null;
-    const target = direct ?? readonlyEl;
-    if (!target) return {present:false, value:''};
-    if (target.tagName === 'INPUT' && (target as HTMLInputElement).type === 'checkbox') {
-      return {present:true, value:(target as HTMLInputElement).checked ? 'true' : 'false'};
-    }
-    if ('value' in target && typeof target.value === 'string') {
-      return {present:true, value:target.value};
-    }
-    return {present:true, value:(target.textContent ?? '').trim()};
+  function password(label:LabelInfo) {
+    const control = document.getElementById(`${label.table}.${label.column}`) as HTMLInputElement|null;
+    return label.type === 'password' || label.type === 'password2' || control?.type === 'password';
+  }
+
+  function canCopyQuery(value:string) {
+    return !/[\^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value) && !/^javascript:/i.test(value.trim())
+      && !/^(null|notnull|anything|emptystring|isempty|isnotempty|isnull|isnotnull|empty|notempty)$/i.test(value.trim());
+  }
+
+  const normalized = (value:string) => value.replace(/\r\n?/g,'\n');
+  function changedValue(table:string, column:string, type:string, stored:string, display?:string) {
+    const target = document.getElementById(`${table}.${column}`) as HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement|null;
+    if (!target || target.type === 'password' || !['INPUT','TEXTAREA','SELECT'].includes(target.tagName)) return;
+    const value = target.type === 'checkbox' ? String((target as HTMLInputElement).checked) : target.value;
+    if (normalized(value) === normalized(stored) || display !== undefined && normalized(value) === normalized(display)) return;
+    if (target.disabled || ('readOnly' in target && target.readOnly) || type.startsWith('journal') ||
+      ['currency','price','glide_duration'].includes(type) ||
+      target.tagName === 'SELECT' && ![...(target as HTMLSelectElement).options].some(o=>o.value === stored)) return null;
+    return value;
   }
 
   function currentUniqueValue(): string {
@@ -159,6 +171,7 @@
     button[aria-pressed="true"]{background:#56e2bd;color:#082129;border-color:#56e2bd;font-weight:700}
     button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #58dcff;outline-offset:2px}
     input{width:100%;padding:6px 8px;border:1px solid #39516c;border-radius:6px;background:#070f19;color:#edf4fb;font:13px system-ui,sans-serif}
+    .skipped{max-height:20vh;overflow:auto}
     .tabs{display:flex;gap:6px;flex-wrap:wrap}
     .rows{flex:1;overflow:auto;list-style:none;margin:0;padding:0}
     .row{padding:10px 14px;border-bottom:1px solid #1e2f42;display:flex;flex-direction:column;gap:4px}
@@ -235,6 +248,7 @@
       b.addEventListener('click', e => {
         if (!e.isTrusted) return;
         mode = key;
+        if (savedTable) compare(savedTable);
         for (const [k, btn] of tabButtons) btn.setAttribute('aria-pressed', String(k === mode));
         renderRows();
       });
@@ -255,15 +269,32 @@
       refTable?:string;
       formValue?:string;
       changed:boolean;
+      omitted?:string;
     };
     let rowsData:RowData[] = [];
+    let savedTable = '';
+
+    const cannotCompare = el('div','note skipped');
+    aside.append(cannotCompare);
+    function compare(table:string) {
+      const skipped:string[] = [];
+      for (const row of rowsData) {
+        if (!row.onForm || row.dotWalked || row.omitted) continue;
+        const type = labelMap.get(row.column)?.type ?? '';
+        const value = changedValue(table,row.column,type,row.stored,row.display);
+        row.changed = typeof value === 'string';
+        row.formValue = value ?? undefined;
+        if (value === null) skipped.push(row.column);
+      }
+      cannotCompare.replaceChildren(...(mode === 'changed' ? skipped.map(c=>el('div','row',`${c}: cannot compare`)) : []));
+    }
 
     function renderRows() {
       const q = filterInput.value.trim().toLowerCase();
       const visible = rowsData.filter(r => {
         if (mode === 'changed' && !r.changed) return false;
         if (mode === 'not-on-form' && r.onForm) return false;
-        if (mode === 'empty' && (r.dotWalked || r.stored !== '')) return false;
+        if (mode === 'empty' && (r.dotWalked || r.omitted || r.stored !== '')) return false;
         if (!q) return true;
         return r.column.toLowerCase().includes(q)
           || r.label.toLowerCase().includes(q)
@@ -277,7 +308,9 @@
         const head = el('div', 'bar', el('span', 'col', ...shown(r.column)),
           ...(r.label ? [el('span', 'lbl', ...shown(r.label))] : []));
         li.append(head);
-        if (r.dotWalked) {
+        if (r.omitted) {
+          li.append(el('div','note',r.omitted));
+        } else if (r.dotWalked) {
           li.append(el('div', 'note', 'Dot-walked field (no stored value on this record)'));
         } else {
           const valBox = el('div', 'val');
@@ -301,7 +334,7 @@
           void copyText(r.column, r.column);
         });
         acts.append(copyCol);
-        if (!r.dotWalked) {
+        if (!r.dotWalked && !r.omitted) {
           const copyVal = el('button', '', 'Copy value') as HTMLButtonElement;
           copyVal.type = 'button';
           copyVal.setAttribute('aria-label', `Copy value of ${r.column}`);
@@ -310,11 +343,10 @@
             void copyText(r.stored, `Value of ${r.column}`);
           });
           acts.append(copyVal);
-          // Encoded query: never escape silently; omit if value contains ^ or newline.
-          if (!/[\^\r\n]/.test(r.stored)) {
+          if (canCopyQuery(r.stored)) {
             const copyQ = el('button', '', 'Copy query') as HTMLButtonElement;
             copyQ.type = 'button';
-            copyQ.setAttribute('aria-label', `Copy query ${r.column}=${r.stored}`);
+            copyQ.setAttribute('aria-label', `Copy query ${r.column}`);
             copyQ.addEventListener('click', e => {
               if (!e.isTrusted) return;
               void copyText(`${r.column}=${r.stored}`, 'Encoded query');
@@ -360,8 +392,9 @@
       noteEl.textContent = 'Reading saved record…';
       statusEl.textContent = '';
       try {
-        const reply:any = await chrome.runtime.sendMessage({do:'form-fields'});
-        if (!open || mine !== seq || location.href !== startHref) return;
+        const passwords = labels.filter(password).map(l=>l.column);
+        const reply:any = await chrome.runtime.sendMessage({do:'form-fields',passwords});
+        if (!open || mine !== seq || location.href !== startHref || currentUniqueValue() !== openedRecordId) return;
         if (reply?.unsaved) {
           showUnsaved();
           return;
@@ -371,12 +404,19 @@
           noteEl.textContent = problem === 'not_signed_in' ? 'Sign in to the instance and refresh.'
             : problem === 'field_unavailable' ? 'This record was not found or your account may not read it.'
             : problem === 'not_connected' ? 'Instance is not connected.'
+            : problem === 'no_record' ? 'Could not identify this form. Check the record and refresh.'
             : 'Could not read the saved record.';
           rowsData = [];
+          cannotCompare.replaceChildren();
           renderRows();
           return;
         }
         const rec = reply.record as {table:string; id:string};
+        if (rec.id !== openedRecordId.toLowerCase() || labels.some(l=>l.table !== rec.table)) {
+          closePanel();
+          return;
+        }
+        savedTable = rec.table;
         titleEl.textContent = rec.table;
         const copyIdBtn = el('button', '', 'Copy sys_id') as HTMLButtonElement;
         copyIdBtn.type = 'button';
@@ -393,19 +433,14 @@
         rowsData = fields.map(f => {
           seen.add(f.name);
           const lbl = labelMap.get(f.name);
-          const formTable = lbl?.table ?? rec.table;
-          const form = readFormValue(formTable, f.name);
-          const changed = form.present && form.value !== f.value;
+          const omitted = f.hidden || passwords.includes(f.name) ? 'hidden' : f.unavailable ? 'Value unavailable' : undefined;
+          const key = `${rec.table}.${f.name}`;
           return {
-            column:f.name,
-            label:lbl?.text ?? '',
-            onForm:Boolean(lbl) || form.present,
-            dotWalked:false,
-            stored:f.value,
-            ...(f.display !== undefined && {display:f.display}),
-            ...(f.refTable && {refTable:f.refTable}),
-            ...(changed && {formValue:form.value}),
-            changed
+            column:f.name, label:lbl?.text ?? '',
+            onForm:Boolean(lbl || document.getElementById(key) || document.getElementById('sys_readonly.'+key)),
+            dotWalked:false, changed:false, omitted,
+            stored:omitted ? '' : f.value,
+            ...(!omitted && {display:f.display,refTable:f.refTable})
           };
         });
         // Add dot-walked columns present on the form (no stored value in this record).
@@ -418,6 +453,7 @@
             });
           }
         }
+        compare(savedTable);
         renderRows();
       } catch {
         if (!open || mine !== seq) return;
@@ -435,6 +471,8 @@
   }
 
   function openPanel(via:'dblclick'|'keyboard'|'popup') {
+    if (window !== window.top && (window.parent !== window.top ||
+      window.frameElement?.id !== 'gsft_main' && window.frameElement?.getAttribute('name') !== 'gsft_main')) return;
     const labels = findLabels();
     if (!labels.length) return;
     previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -458,13 +496,14 @@
   }
 
   const onDblClick = (event:MouseEvent) => {
+    if (!chrome.runtime?.id) return teardown();
     if (!event.isTrusted || !dblClickEnabled) return;
     const raw = event.target;
     const target = raw instanceof Element ? raw : raw instanceof Node ? raw.parentElement : null;
     if (!target) return;
     if (panelHost && (target === panelHost || panelHost.contains(target))) return;
     if (target.closest('[data-nowsync-badge],[data-nowsync-panel]')) return;
-    if (target.closest(skipSelector)) return;
+    if (event.composedPath().some(node=>node instanceof Element && node.closest(skipSelector))) return;
     toggle('dblclick');
   };
 
@@ -493,11 +532,18 @@
     window.removeEventListener('beforeunload', onLeave);
     window.removeEventListener('hashchange', onLeave);
     window.removeEventListener('popstate', onLeave);
-    chrome.runtime.onMessage.removeListener(onMessage);
-    chrome.storage.onChanged.removeListener(onStorageChanged);
+    clearInterval(contextWatch);
+    if (chrome.runtime?.id) {
+      chrome.runtime.onMessage.removeListener(onMessage);
+      chrome.storage.onChanged.removeListener(onStorageChanged);
+    }
     delete (window as any)[guardKey];
   }
 
+  // Chrome leaves the old isolated world running after an extension reload.
+  const contextWatch = setInterval(()=>{
+    if (!chrome.runtime?.id) teardown();
+  },500);
   document.addEventListener('dblclick', onDblClick);
   document.addEventListener('keydown', onKeyDown);
   window.addEventListener('pagehide', onLeave);

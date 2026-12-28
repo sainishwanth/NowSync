@@ -18,6 +18,7 @@ function setup() {
     {sys_id:setComplete,name:'Old done',state:'complete',is_default:'false',application:ids.scope,'application.name':'Acme App','application.scope':'x_acme_app',sys_updated_on:'2025-12-01 00:00:00'},
   ];
   globalThis.chrome=new Chrome(instance);
+  chrome.granted.add(origin+'/*');
   const tab=chrome.tab('/sys_script_include.do?sys_id='+ids.record,{active:true});
   return {instance,tab};
 }

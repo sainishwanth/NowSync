@@ -27,6 +27,7 @@ NowSync is an independent project. It is not affiliated with ServiceNow, and it 
 What you can do:
 
 - Connect an instance from the toolbar. The site permission is that origin only, and only after you click Connect.
+- Show saved fields on one connected classic form. The panel hides known password fields. It closes when site access ends.
 - Open a supported field in Neovim, VS Code or Emacs, or save the file without starting an editor. Each widget field has its own file.
 - Refresh the file. Local edits are kept.
 - Compare the file with the instance.

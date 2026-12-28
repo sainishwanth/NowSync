@@ -1,6 +1,6 @@
 import type {Instance,SessionHelloParams,SessionHelloResult,FieldOpenParams,FieldOpenResult} from '../../../contracts/v1/types.js';
 import {descriptor,fieldsOf,isOrigin,isRecordId,outcomeOf,Refusal,supports} from './contract.js';
-import {inspect} from './inspect.js';
+import {formDocument,inspect} from './inspect.js';
 import {values} from './lookup.js';
 import type {Look} from './page.js';
 import {capture,identity,inPage,names,read,scope,update,updates} from './provider.js';
@@ -48,7 +48,7 @@ export function start(offers = {needed,optional}) {
     const all = await chrome.tabs.query({url:origin+'/*'}).catch(()=>[]);
     for (const tab of all) {
       if (tab.id != null && !tab.discarded && tab.url && new URL(tab.url).origin === origin) {
-        await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['form-fields.js'],world:'ISOLATED'}).catch(()=>{});
+        void chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['form-fields.js'],world:'ISOLATED'}).catch(()=>{});
       }
     }
   }
@@ -200,13 +200,28 @@ export function start(offers = {needed,optional}) {
     let origin:string, tabOrigin:string;
     try {
       origin = new URL(sender.url).origin;
-      tabOrigin = sender.tab?.url ? new URL(sender.tab.url).origin : origin;
+      tabOrigin = new URL(sender.tab?.url ?? '').origin;
     } catch { return {problem:'not_connected'}; }
     if (!isOrigin(origin) || origin !== tabOrigin || !origins.has(origin)) return {problem:'not_connected'};
-    const page = await inspect(tabId,origin);
-    if (!page.record) return {unsaved:true};
-    const fields = await inPage(tabId,origin,fetch=>values(fetch,page.record!.table,page.record!.id,origin));
-    return {record:page.record,fields,readAt:Date.now()};
+    const current = async () => {
+      const form = await formDocument(tabId,origin);
+      if (form && form.frameId === sender.frameId && form.documentId === sender.documentId) return form;
+    };
+    const form = await current();
+    if (!form) return {problem:'no_record'};
+    const {record} = form;
+    if (!record) return {unsaved:true};
+    const passwords = new Set<string>(Array.isArray(m.passwords) ? m.passwords : []);
+    const fields = await inPage(tabId,origin,fetch=>values(fetch,record.table,record.id,origin,passwords));
+    const after = await current();
+    if (!origins.has(origin) || after?.record?.table !== record.table || after.record.id !== record.id) return {problem:'no_record'};
+    return {record,fields,readAt:Date.now()};
+  }
+  async function toggleFields(tabId:number,origin:string,via:'keyboard'|'popup') {
+    const form = await formDocument(tabId,origin);
+    if (!form) return {problem:'no_record'};
+    await chrome.tabs.sendMessage(tabId,{do:'toggle-fields',via},{documentId:form.documentId}).catch(()=>{});
+    return {};
   }
   async function handle(m:any) {
     if (m.do === 'editor') {
@@ -248,8 +263,7 @@ export function start(offers = {needed,optional}) {
     }
     if (m.do === 'toggle-fields') {
       if (!origins.has(origin) || typeof m.tabId !== 'number') return {problem:'not_connected'};
-      await chrome.tabs.sendMessage(m.tabId,{do:'toggle-fields',via:m.via === 'keyboard' ? 'keyboard' : 'popup'}).catch(()=>{});
-      return {};
+      return toggleFields(m.tabId,origin,m.via === 'keyboard' ? 'keyboard' : 'popup');
     }
     if (m.do === 'switch-set') {
       if (!origins.has(origin)) return {ok:false,problem:'not_connected'};
@@ -275,7 +289,7 @@ export function start(offers = {needed,optional}) {
       origins.add(origin);
       await chrome.storage.local.set({origins:[...origins]});
       await syncContentScripts();
-      await injectOpenTabs(origin);
+      void injectOpenTabs(origin);
       await register(await identity(origin));
     }
     return {};
@@ -296,13 +310,19 @@ export function start(offers = {needed,optional}) {
     for (const origin of Array.isArray(saved.origins) ? saved.origins : []) {
       if (isOrigin(origin) && await chrome.permissions.contains(permission(origin))) origins.add(origin);
     }
+    // Revocation can wake a stopped worker. Its in-memory set never contained the lost origin.
+    if (Array.isArray(saved.origins) && saved.origins.length !== origins.size) {
+      await chrome.storage.local.set({origins:[...origins]});
+    }
+    await syncContentScripts();
     if (origins.size) {
-      await syncContentScripts();
+      for (const origin of origins) void injectOpenTabs(origin);
       await chrome.alarms.create('reconnect',{periodInMinutes:1});
       await restore();
-    }
+    } else await chrome.alarms.clear('reconnect');
   });
   chrome.alarms.onAlarm.addListener(a=>{ if (a.name === 'reconnect') void ready.then(restore); });
+  chrome.runtime.onInstalled.addListener(()=>{ void ready; });
   chrome.runtime.onStartup.addListener(()=>{ void ready; });
   chrome.permissions.onAdded.addListener(async p=>{
     await ready;
@@ -326,7 +346,7 @@ export function start(offers = {needed,optional}) {
     if (!isOrigin(origin)) return;
     if (command === 'show-fields') {
       if (!origins.has(origin)) return;
-      await chrome.tabs.sendMessage(tabId,{do:'toggle-fields',via:'keyboard'}).catch(()=>{});
+      await toggleFields(tabId,origin,'keyboard');
       return;
     }
     if (command !== 'open-in-editor') return;
