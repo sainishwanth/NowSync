@@ -56,6 +56,8 @@ COMMANDS                                                        *:NowSyncLocal*
                         from the instance and never sends the text again.
 :NowSyncLocal report    List the records in the current update set of the
                         instance that this file is from. This only reads.
+:NowSyncLocal review    List every entry of that update set, after what to
+                        look at. See |nowsync-client-review|.
 
 Open the field from the NowSync browser extension. The plugin focuses an
 existing window across tabs and splits if leaving would lose edits.
@@ -135,6 +137,24 @@ Nothing is sent twice by itself. If you leave Neovim or run :NowSyncLocal
 stop before a result is shown, look for it in the queue. Held and conflict
 jobs stay there until `nowsync job discard <id>`.
 
+REVIEW                                                 *nowsync-client-review*
+
+The review only reads. It has three parts.
+    Things to look at   Deletions, a Default set, a set that is not in
+                        progress, entries of another application, hidden
+                        entries and entries that name no single record. These
+                        checks read the list, not the scripts. They never
+                        show that a set is safe.
+    Possible overlaps   Entries with the same name in another update set in
+                        progress. This need not be a conflict. The page says
+                        which names were not checked.
+    Entries             All of them, by type. Press <CR> on one to open it as
+                        a file. This works for the tables that NowSync
+                        supports, not for deleted records. A record with
+                        several fields asks which one.
+Hidden from you counts the entries that the instance does not show to your
+account. Hidden characters in names are shown as codes such as <U+001B>.
+
 CONFLICT                                             *nowsync-client-conflict*
 
 Use this when the text on the instance has changed since the file was read.
@@ -164,6 +184,7 @@ Only these normal-mode targets are defined. Bind any of them yourself.
     <Plug>(NowSyncLocal-history)        <Plug>(NowSyncLocal-queue)
     <Plug>(NowSyncLocal-report)         <Plug>(NowSyncLocal-explorer)
     <Plug>(NowSyncLocal-open)           <Plug>(NowSyncLocal-pull)
+    <Plug>(NowSyncLocal-review)
 >
     vim.keymap.set('n', '<leader>nr', '<Plug>(NowSyncLocal-refresh)')
 <

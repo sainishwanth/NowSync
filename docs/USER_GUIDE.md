@@ -58,7 +58,7 @@ Letters, digits, space, dot, underscore and hyphen are kept in a name. Anything 
 
 - It does not sign in for you, and it does not store the session cookie.
 - It does not push when you save. Save, Save All and autosave write the local file only.
-- It does not push to an instance it treats as production. This limit applies to record changes, not to the scope and update set picker. You can still open, refresh, compare, pull and report it.
+- It does not push to an instance it treats as production. This limit applies to record changes, not to the scope and update set picker. You can still open, refresh, compare, pull, report and review it.
 - It does not call a push atomic. ServiceNow's Table API cannot say "save only if nobody else changed this". Someone else can change the record between the check and the update. The previous text stays in local history.
 - It does not open Workspace pages, lists, or a form that has not been saved. It recognises a saved record on a classic form, including the classic frame inside the navigation shell. A link with no sys_id, such as `/sys_script_include.do?sysparm_query=name=Greeting`, uses the record the saved form is showing. The name in the query does not have to be that record. That query withholds the form's record only when the URL has no sys_id and `sysparm_query` is exactly `sys_id=` plus a different 32-character id. If the URL already has a sys_id and the form is another record, nothing is offered.
 - It does not browse the instance from VS Code. Open a record from the browser, or pull a scope.
@@ -419,6 +419,25 @@ Both export forms require a new file. If the export fails, the job is not discar
 
 The 64 MiB queue limit counts the proposed and previous texts of all jobs except verified, saved and discarded ones. Held, conflict, rejected and abandoned jobs count until discarded. At startup, the service removes verified, saved and discarded jobs last updated more than 30 days ago. It keeps the highest job id to prevent reuse, but clears both texts if that row qualifies for cleanup. No other state expires by age.
 
+## Review an update set
+
+This is not in 0.2.1. It needs the program and the browser extension of the same newer version. It only reads.
+
+```text
+nowsync review https://acmedev.service-now.com
+nowsync review https://acmedev.service-now.com --set <sys_id>
+```
+
+The first command reviews your current update set, the second one any set that you may read. In Neovim use `:NowSyncLocal review` and in VS Code **NowSync: Review update set**, both in a file from that instance. Emacs has no review yet. The page has three parts:
+
+- **Things to look at.** Entries that delete something, a Default set, a set that is not in progress, entries of another application, hidden entries, and entries that name no single record, such as dictionary entries. The checks read only the list, not the scripts. If they find nothing, that does not show that the set is safe.
+- **Possible overlaps.** Entries with the same name in another update set in progress, with who changed them and when. The same name does not prove a conflict: look at both. NowSync checks up to 1000 names for up to a minute. It skips names with spaces or special characters. The page says what was not checked.
+- **All entries**, by type. Two entries of one record are both listed.
+
+The instance decides what you see. "Hidden from you" counts entries that it holds but does not show to your account. Text such as `[name not shown]` means the same for one value. NowSync cannot know about entries that the instance does not even count.
+
+In Neovim press Enter on an entry to open it as a file. In VS Code, Ctrl+click its underlined name (Cmd+click on macOS). This works for the fields in the tables above, not for deleted records. A set with more than 10,000 entries is too large for a review.
+
 ## Neovim
 
 Needs Neovim 0.10 or newer and the `nowsync` program. Unpack `nowsync-0.2.1-neovim.zip` into a folder that can stay, and add that folder to the runtime path in `init.lua`:
@@ -454,6 +473,7 @@ Then `:NowSyncLocal start`. `:checkhealth nowsync_client` shows the program, the
 | `:NowSyncLocal history` | View a saved version, read-only |
 | `:NowSyncLocal queue` | List jobs. Enter checks an unknown job. That only reads |
 | `:NowSyncLocal report` | List the current update set |
+| `:NowSyncLocal review` | Review the current update set. Enter opens a supported entry |
 | `:NowSyncLocal stop` | Stop this editor's child |
 | `:NowSyncLocal start` | Connect or retry now |
 
@@ -494,6 +514,7 @@ Open a file from the browser. The status bar shows the connection, the instance,
 | NowSync: Resolve conflict… | Keep your text or the instance text |
 | NowSync: Show saved versions | Open an earlier local copy, read-only |
 | NowSync: List current update set | Records in the current update set of this file's instance |
+| NowSync: Review update set | Every entry of that set, with what to look at. Click an underlined name to open it |
 | NowSync: Show record | Instance, record, field and revision |
 | NowSync: Reconnect | Start the connection again. It does not repeat a push |
 | NowSync: Open workspace folder | Open the NowSync folder |

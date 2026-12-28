@@ -66,6 +66,8 @@ const usage = `Usage: nowsync <command> [--json]
   pull <origin> <scope>
                      Read every supported field of one scope into the workspace (scope name or global)
   report <origin>    List the records in your current update set (read-only)
+  review <origin> [--set <sys_id>]
+                     List every entry of your current update set, or of another one, with what to look at (read-only)
   diff <file>        Compare the server version with the file
   diff <file> --history ID
                      Compare a saved version with the file (IDs: nowsync history <file>)
@@ -114,6 +116,7 @@ type options struct {
 	name, action         string
 	id                   string // of a job or a history entry
 	with                 string // origin of the instance to compare with
+	set                  string // sys_id of the update set to review
 	args                 []string
 	table, field         string
 	export               string
@@ -236,6 +239,9 @@ func parse(args []string) (options, bool) {
 	case "report":
 		o.args = words
 		return o, len(words) == 1 && instanceOrigin.MatchString(words[0])
+	case "review":
+		o.args, ok = flags(words, map[string]*string{"--set": &o.set})
+		return o, ok && len(o.args) == 1 && instanceOrigin.MatchString(o.args[0]) && (o.set == "" || setID.MatchString(o.set))
 	case "diff":
 		o.args, ok = flags(words, map[string]*string{"--history": &o.id, "--with": &o.with})
 		ok = ok && (o.id == "" || number(o.id)) && (o.with == "" || instanceOrigin.MatchString(o.with))
@@ -404,6 +410,8 @@ func run(args []string, out, stderr io.Writer) int {
 		return a.pull(ctx, c)
 	case "report":
 		return a.updates(ctx, c)
+	case "review":
+		return a.review(ctx, c)
 	case "diff":
 		return a.diff(ctx, c)
 	case "events":

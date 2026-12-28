@@ -764,6 +764,38 @@ export type ProviderRegisterRequest = {
 export type ProviderRegisterResult = {
   connection: Key;
 };
+export type ProviderReviewPageMethod = "provider.reviewPage";
+export type ProviderReviewPageParams = {
+  limit: Count;
+  names?: QueryName[];
+  offset: Count;
+  origin: Origin;
+  updateSetId: RecordID;
+};
+export type ProviderReviewPageReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: ProviderReviewPageResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type ProviderReviewPageRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: ProviderReviewPageMethod;
+  params: ProviderReviewPageParams;
+};
+export type ProviderReviewPageResult = {
+  access: Access;
+  count: Count;
+  entries: ReviewRow[];
+  offset: Count;
+  origin: Origin;
+  updateSet?: ReviewSet;
+  updateSetId: RecordID;
+  userId: RecordID;
+};
 export type ProviderScopeMethod = "provider.scope";
 export type ProviderScopeParams = {
   origin: Origin;
@@ -879,6 +911,7 @@ export type PushStatusResult = {
   guard: Guard;
   origin: Origin;
 };
+export type QueryName = string;
 export type RPC = "2.0";
 export type Reason = "unavailable" | "version_mismatch";
 export type RecordID = string;
@@ -911,6 +944,91 @@ export type ReportUpdatesResult = {
   unnamed: Count;
   updateSet: UpdateSet;
   user: User;
+};
+export type ReviewEntry = {
+  action?: Text;
+  fields: Field[];
+  id: RecordID;
+  name?: Text;
+  recordId?: RecordID;
+  replaceOnUpgrade?: Boolean;
+  scope?: ReviewScope;
+  table?: Table;
+  targetName?: Text;
+  type?: Text;
+  updatedBy?: Text;
+  updatedOn?: Stamp;
+};
+export type ReviewListMethod = "review.list";
+export type ReviewListParams = {
+  origin: Origin;
+  updateSetId?: RecordID;
+};
+export type ReviewListReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: ReviewListResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type ReviewListRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: ReviewListMethod;
+  params: ReviewListParams;
+};
+export type ReviewListResult = {
+  attention: ReviewPoint[];
+  entries: ReviewEntry[];
+  hidden: Count;
+  origin: Origin;
+  overlaps: ReviewOverlaps;
+  updateSet: ReviewSet;
+  user: User;
+};
+export type ReviewOverlap = {
+  id: RecordID;
+  name: QueryName;
+  updateSet: ReviewSet;
+  updatedBy?: Text;
+  updatedOn?: Stamp;
+};
+export type ReviewOverlaps = {
+  checked: Count;
+  complete: Boolean;
+  found: ReviewOverlap[];
+  notChecked: Count;
+  notes: Text[];
+  outcome?: Outcome;
+};
+export type ReviewPoint = {
+  kind: ReviewPointKind;
+  text: Text;
+};
+export type ReviewPointKind = "default_set" | "set_not_in_progress" | "set_unclear" | "deletes" | "other_scope" | "hidden" | "no_single_record" | "fields_not_shown";
+export type ReviewRow = {
+  action?: Text;
+  id: RecordID;
+  name?: Text;
+  replaceOnUpgrade?: Boolean;
+  scope?: ReviewScope;
+  targetName?: Text;
+  type?: Text;
+  updateSet?: ReviewSet;
+  updatedBy?: Text;
+  updatedOn?: Stamp;
+};
+export type ReviewScope = {
+  id: ScopeID;
+  name?: Text;
+};
+export type ReviewSet = {
+  id: RecordID;
+  isDefault?: Boolean;
+  name?: Text;
+  scope?: ReviewScope;
+  state?: Text;
 };
 export type Revision = string;
 export type Route = "delivered" | "launched" | "choose" | "none" | "not_configured" | "not_found" | "no_answer";
@@ -1115,4 +1233,4 @@ export type WorkspaceResolveResult = {
   state: LocalState;
   table: Table;
 };
-export type Message = Failure | SessionHelloRequest | SessionHelloReply | SessionDescribeRequest | SessionDescribeReply | EditorRegisterRequest | EditorRegisterReply | FieldOpenRequest | FieldOpenReply | EditStageRequest | EditStageReply | EditReviewRequest | EditReviewReply | EditCommitRequest | EditCommitReply | JobInspectRequest | JobInspectReply | JobReconcileRequest | JobReconcileReply | EventsResumeRequest | EventsResumeReply | ProviderRegisterRequest | ProviderRegisterReply | ProviderIdentityRequest | ProviderIdentityReply | ProviderReadRequest | ProviderReadReply | ProviderUpdateRequest | ProviderUpdateReply | ProviderCaptureRequest | ProviderCaptureReply | ProviderScopeRequest | ProviderScopeReply | ProviderListRequest | ProviderListReply | ScopeListRequest | ScopeListReply | ProviderUpdatesRequest | ProviderUpdatesReply | ReportUpdatesRequest | ReportUpdatesReply | EditorOpenRequest | EditorOpenReply | EditorStateRequest | EditorStateReply | FieldRefreshRequest | FieldRefreshReply | FieldDiffRequest | FieldDiffReply | FieldCompareRequest | FieldCompareReply | WorkspaceResolveRequest | WorkspaceResolveReply | ServiceInspectRequest | ServiceInspectReply | ServiceStopRequest | ServiceStopReply | JobExportRequest | JobExportReply | JobDiscardRequest | JobDiscardReply | JobAbandonRequest | JobAbandonReply | EditCancelRequest | EditCancelReply | JobListRequest | JobListReply | JobChangedRequest | JobChangedReply | PushStatusRequest | PushStatusReply | ConflictResolveRequest | ConflictResolveReply | HistoryListRequest | HistoryListReply | HistoryReadRequest | HistoryReadReply;
+export type Message = Failure | SessionHelloRequest | SessionHelloReply | SessionDescribeRequest | SessionDescribeReply | EditorRegisterRequest | EditorRegisterReply | FieldOpenRequest | FieldOpenReply | EditStageRequest | EditStageReply | EditReviewRequest | EditReviewReply | EditCommitRequest | EditCommitReply | JobInspectRequest | JobInspectReply | JobReconcileRequest | JobReconcileReply | EventsResumeRequest | EventsResumeReply | ProviderRegisterRequest | ProviderRegisterReply | ProviderIdentityRequest | ProviderIdentityReply | ProviderReadRequest | ProviderReadReply | ProviderUpdateRequest | ProviderUpdateReply | ProviderCaptureRequest | ProviderCaptureReply | ProviderScopeRequest | ProviderScopeReply | ProviderListRequest | ProviderListReply | ScopeListRequest | ScopeListReply | ProviderUpdatesRequest | ProviderUpdatesReply | ReportUpdatesRequest | ReportUpdatesReply | ProviderReviewPageRequest | ProviderReviewPageReply | ReviewListRequest | ReviewListReply | EditorOpenRequest | EditorOpenReply | EditorStateRequest | EditorStateReply | FieldRefreshRequest | FieldRefreshReply | FieldDiffRequest | FieldDiffReply | FieldCompareRequest | FieldCompareReply | WorkspaceResolveRequest | WorkspaceResolveReply | ServiceInspectRequest | ServiceInspectReply | ServiceStopRequest | ServiceStopReply | JobExportRequest | JobExportReply | JobDiscardRequest | JobDiscardReply | JobAbandonRequest | JobAbandonReply | EditCancelRequest | EditCancelReply | JobListRequest | JobListReply | JobChangedRequest | JobChangedReply | PushStatusRequest | PushStatusReply | ConflictResolveRequest | ConflictResolveReply | HistoryListRequest | HistoryListReply | HistoryReadRequest | HistoryReadReply;

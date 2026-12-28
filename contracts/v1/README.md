@@ -40,15 +40,15 @@ The browser extension separates what it wants into *needed* and *optional* opera
 Without a needed one it ends the session and asks for a newer service. Without an optional one the session goes on and only that
 operation is off: a request for it is answered with `method_not_found`. Each connection starts again from its own `hello`.
 The other way round, an extension that does not know an operation answers `method_not_found`. The service reports
-`provider_outdated` for that operation only. All operations of `browser` below are needed; none is optional yet.
+`provider_outdated` for that operation only. Of the operations of `browser` below, `provider.reviewPage` is optional. All others are needed.
 
 | Kind | Wants |
 |---|---|
-| `browser` | `provider.register`, `provider.read`, `provider.identity`, `provider.update`, `provider.capture`, `provider.scope`, `provider.list`, `provider.updates`, `field.open` |
+| `browser` | `provider.register`, `provider.read`, `provider.identity`, `provider.update`, `provider.capture`, `provider.scope`, `provider.list`, `provider.updates`, `field.open`, and as an option `provider.reviewPage` |
 | `neovim`, `vscode`, `emacs` | `editor.register`, `editor.open`, `editor.state`, `field.open`, `field.refresh`, `field.diff`, `workspace.resolve` |
 | `cli` | `field.open`, `field.refresh`, `field.diff`, `field.compare`, `scope.list`, `workspace.resolve`, `service.inspect`, `service.stop`, `job.export`, `job.discard`, `job.abandon` |
 
-`session.hello`, `job.inspect` and `events.resume` are available to every kind. Every kind but `browser` can also use `report.updates`, `push.status`, `edit.stage`,
+`session.hello`, `job.inspect` and `events.resume` are available to every kind. Every kind but `browser` can also use `report.updates`, `review.list`, `push.status`, `edit.stage`,
 `edit.review`, `edit.commit`, `edit.cancel`, `job.list`, `job.reconcile`, `history.list`, `history.read` and `conflict.resolve`. Editors can receive `job.changed`. An operation that belongs to another kind is answered with
 `unsupported`. In particular a browser cannot read local files: `field.diff` and `workspace.resolve` are refused.
 
@@ -65,6 +65,7 @@ The other way round, an extension that does not know an operation answers `metho
 | `field.compare` | cli | Path and exactly one of `historyId` and `origin` → `local` and `other` text with the origin and revision of both. `historyId` reads a saved version without a browser and returns its `history` entry. `origin` reads the same table, record and field there; it never looks for another record. Writes nothing, and does not count as the review for `conflict.resolve`. |
 | `scope.list` | cli | Origin and scope name → `fields` that can be opened, `skipped` tables that are not supported, and `problems`: supported tables whose records could not all be listed. Reads names only; writes nothing. It can take several reads, so allow minutes for a large scope. |
 | `report.updates` | editor, cli | Origin → `user`, `updateSet` and `records` of the current update set, read again now. `hidden` counts the entries that the instance does not show to this user; `unnamed` counts entries that name no single record by sys_id, such as dictionary entries. `set_unknown` when no current update set can be seen. Reads only; a page that fails fails the whole report. Allow minutes for a large set. |
+| `review.list` | editor, cli | Origin and optional `updateSetId` (default: the current set, read again now) → `user`, `updateSet`, `entries`, `hidden`, `attention` and `overlaps`. See [Review](#review). `set_unknown` when there is no current set, or the instance does not show the one with this ID. `too_large` above 10,000 entries. Reads only, and never the payload; a page of the list that fails fails the whole review. Allow minutes for a large set. |
 | `workspace.resolve` | editor, cli | Path → origin, table, record, field and whether the file differs from its base. After a push whose text did not become the base, a file with the old text is `modified` too, because the instance may have the pushed one. No network. |
 | `editor.register` | editor | Surface, actions, optional folder open in this editor → `sessionId`, `workspaceRoot`. Lasts as long as the connection. |
 | `service.inspect` | cli | → version, browsers with their instances, editors. |
@@ -87,6 +88,7 @@ When a user has several browsers on one instance, reads use the one that registe
 | `provider.scope` | browser | 20 s | Origin, scope name → `access`, and when present the scope and the number of records per table, unsupported tables included |
 | `provider.list` | browser | 20 s | Origin, table, scope ID, offset, limit (at most 1000) → `access` and one page of record IDs and names, ordered by ID |
 | `provider.updates` | browser | 20 s | Origin, update set ID, offset, limit (at most 1000) → `access`, the `count` of all entries in the set, and one page of entries, ordered by ID |
+| `provider.reviewPage` | browser | 20 s | Origin, update set ID, offset, limit (at most 1000) → `access`, `count`, one page of entries ordered by ID, and with offset 0 the set. With `names` (1 to 50) → the entries with exactly these names in other update sets in progress, each with its `updateSet` |
 | `editor.open` | editor | 5 s | File and record → `opened` |
 | `editor.state` | editor | 3 s | Path → `open`, `unsaved` |
 
@@ -124,6 +126,12 @@ See fixtures/messages.json for complete request and reply examples. session.desc
 - A page of `provider.list` may be short before the end, when the user may not see some records. The service compares the total with the count.
 - In `provider.updates`, `count` includes entries that the user may not read; `entries` leaves them out. Give `table` and `recordId` together, and only
   when the entry is named `{table}_{sys_id}`; otherwise send the `id` alone. `access: "denied"` means that not even the count could be read.
+- `provider.reviewPage` counts like `provider.updates`. `name`, `type`, `targetName`, `action`, `updatedBy` and the names of sets and scopes are the text of the
+  instance, unchanged, so it can hold control characters. Leave out each member that the instance does not show; an empty text is not the same. Never request
+  the payload. Leave out `updateSet` when the set cannot be read. Leave out an entry whose set is not shown; the count still holds it.
+- An instance ignores a condition that it does not know, without an error, and answers with all rows. So `provider.reviewPage` requests every field that its
+  condition uses and compares each row with the question: set, name and state. If one differs, answer `instance_unavailable`. An entry whose name differs only
+  in upper and lower case is no match; take it out of `count` too. An entry that does not show its name or the state of its set stays in `count` only.
 - `production` is a hint from the instance. Send `true` when in doubt.
 - When a read cannot be done, answer with an error whose `data.outcome` is one of `not_signed_in`, `tab_unavailable`, `instance_unavailable`,
   `identity_changed`, `timeout` or `too_large`. Any other outcome is treated as `instance_unavailable`. Never put response text, tokens or cookies into an error.
@@ -162,6 +170,25 @@ server text had changed since the base that the file had before this operation.
 | `none` | Only the file was written |
 | `not_configured`, `not_found` | No launch command, or its program is missing. The file is written; `choices` lists the editors that can be used |
 | `no_answer` | The editor is running but did not confirm |
+
+## Review
+
+`review.list` returns every entry. Two entries of one record stay two, unlike in `report.updates`. The order is type, target name, name.
+
+- `table` and `recordId` are there when the name is `{table}_{sys_id}`. `fields` names what `field.open` accepts for this entry. It is empty for an
+  unsupported table and for the action `DELETE`.
+- A member that is not there was not shown by the instance. Do not show it as empty.
+- `hidden` counts the entries that the instance does not show to this user. With no entries and `hidden` above 0, do not say that the set is empty.
+- `attention` holds the things to look at, each with one sentence in `text`. The service computes them from the list alone. No text of the instance is in them.
+  An empty list does not mean that the set is safe. Kinds: `default_set`, `set_not_in_progress`, `set_unclear` (the default flag, state or application of the
+  set is not shown), `deletes`, `other_scope`, `hidden`, `no_single_record`, `fields_not_shown`.
+- `overlaps.found` holds entries with the same `name` in other update sets in progress. The same name is only a candidate: call it a possible overlap, never a
+  conflict. The service asks for at most 50 names and 4000 characters per request, 1000 names per review and 200 matches per request, and stops after 60 seconds.
+  It only asks for names of the form `QueryName`.
+- `overlaps.complete` is true only when every name was checked and every match was shown. Otherwise `notes` says in sentences what is missing, `notChecked` counts
+  the names, and `outcome` is the reason when the check stopped early. This never fails the review.
+
+Texts of the instance can hold control characters and line breaks. Show them by their code, each within its line.
 
 ## Errors
 

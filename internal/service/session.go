@@ -22,7 +22,7 @@ const minor = 1
 // offers lists what each kind of client may use. It also keeps a browser away
 // from local files and from stopping the service.
 var offers = map[p.Kind][]string{
-	"browser": {"provider.register", "provider.read", "provider.identity", "provider.update", "provider.capture", "provider.scope", "provider.list", "provider.updates", "field.open"},
+	"browser": {"provider.register", "provider.read", "provider.identity", "provider.update", "provider.capture", "provider.scope", "provider.list", "provider.updates", "provider.reviewPage", "field.open"},
 	"neovim":  {"editor.register", "editor.open", "editor.state", "field.open", "field.refresh", "field.diff", "workspace.resolve"},
 	"vscode":  {"editor.register", "editor.open", "editor.state", "field.open", "field.refresh", "field.diff", "workspace.resolve"},
 	"emacs":   {"editor.register", "editor.open", "editor.state", "field.open", "field.refresh", "field.diff", "workspace.resolve"},
@@ -35,7 +35,7 @@ func available(kind p.Kind) []p.Capability {
 		list = append(list, p.Capability{Name: "job.changed", Version: 1})
 	}
 	if kind != "browser" {
-		for _, name := range []string{"job.reconcile", "edit.cancel", "job.list", "history.list", "history.read", "conflict.resolve", "edit.stage", "edit.review", "edit.commit", "push.status", "report.updates"} {
+		for _, name := range []string{"job.reconcile", "edit.cancel", "job.list", "history.list", "history.read", "conflict.resolve", "edit.stage", "edit.review", "edit.commit", "push.status", "report.updates", "review.list"} {
 			list = append(list, p.Capability{Name: name, Version: 1})
 		}
 	}
@@ -257,6 +257,8 @@ func (m *member) dispatch(ctx context.Context, id p.ID, method string, req any) 
 		return m.slow(id, func(ctx context.Context) (any, error) { return h.listScope(ctx, m, q.Params) })
 	case *p.ReportUpdatesRequest:
 		return m.slow(id, func(ctx context.Context) (any, error) { return h.reportUpdates(ctx, m, q.Params.Origin) })
+	case *p.ReviewListRequest:
+		return m.slow(id, func(ctx context.Context) (any, error) { return h.reviewList(ctx, m, q.Params) })
 	case *p.PushStatusRequest:
 		return quick(h.pushStatus(q.Params.Origin))
 	case *p.EditCommitRequest:

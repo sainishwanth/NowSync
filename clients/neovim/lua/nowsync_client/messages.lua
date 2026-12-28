@@ -76,4 +76,26 @@ function M.warn(text) vim.notify('NowSync: ' .. text, vim.log.levels.WARN) end
 --- The contract allows neither control characters nor invalid UTF-8 in a path.
 function M.printable(path) return not path:find('%c') and vim.fn.list2str(vim.fn.str2list(path)) == path end
 
+-- Unicode 17: control and format characters, and the two line separators.
+local hidden = { { 0, 0x1f }, { 0x7f, 0x9f }, { 0xad, 0xad }, { 0x600, 0x605 }, { 0x61c, 0x61c }, { 0x6dd, 0x6dd }, { 0x70f, 0x70f },
+  { 0x890, 0x891 }, { 0x8e2, 0x8e2 }, { 0x180e, 0x180e }, { 0x200b, 0x200f }, { 0x2028, 0x202e }, { 0x2060, 0x2064 }, { 0x2066, 0x206f },
+  { 0xfeff, 0xfeff }, { 0xfff9, 0xfffb }, { 0x110bd, 0x110bd }, { 0x110cd, 0x110cd }, { 0x13430, 0x1343f }, { 0x1bca0, 0x1bca3 },
+  { 0x1d173, 0x1d17a }, { 0xe0001, 0xe0001 }, { 0xe0020, 0xe007f } }
+
+--- Shows hidden characters by their code, also line breaks. So a name from the
+--- instance stays in its line, and no part of it looks like a line of its own.
+--- strtrans() leaves some of them as they are, such as U+2028.
+function M.line(text)
+  if not text:find('[%c\128-\255]') then return text end
+  local parts = {}
+  for _, code in ipairs(vim.fn.str2list(text)) do
+    local part = vim.fn.nr2char(code)
+    for _, range in ipairs(hidden) do
+      if code >= range[1] and code <= range[2] then part = ('<U+%04X>'):format(code) end
+    end
+    parts[#parts + 1] = part
+  end
+  return table.concat(parts)
+end
+
 return M

@@ -684,6 +684,35 @@ type ProviderRegisterRequest struct {
 type ProviderRegisterResult struct {
 	Connection Key `json:"connection"`
 }
+type ProviderReviewPageMethod = string
+type ProviderReviewPageParams struct {
+	Limit       Count        `json:"limit"`
+	Names       *[]QueryName `json:"names,omitempty"`
+	Offset      Count        `json:"offset"`
+	Origin      Origin       `json:"origin"`
+	UpdateSetID RecordID     `json:"updateSetId"`
+}
+type ProviderReviewPageReply struct {
+	ID      ID                       `json:"id"`
+	JSONRPC RPC                      `json:"jsonrpc"`
+	Result  ProviderReviewPageResult `json:"result"`
+}
+type ProviderReviewPageRequest struct {
+	ID      *ID                      `json:"id,omitempty"`
+	JSONRPC RPC                      `json:"jsonrpc"`
+	Method  ProviderReviewPageMethod `json:"method"`
+	Params  ProviderReviewPageParams `json:"params"`
+}
+type ProviderReviewPageResult struct {
+	Access      Access      `json:"access"`
+	Count       Count       `json:"count"`
+	Entries     []ReviewRow `json:"entries"`
+	Offset      Count       `json:"offset"`
+	Origin      Origin      `json:"origin"`
+	UpdateSet   *ReviewSet  `json:"updateSet,omitempty"`
+	UpdateSetID RecordID    `json:"updateSetId"`
+	UserID      RecordID    `json:"userId"`
+}
 type ProviderScopeMethod = string
 type ProviderScopeParams struct {
 	Origin Origin    `json:"origin"`
@@ -787,6 +816,7 @@ type PushStatusResult struct {
 	Guard      Guard   `json:"guard"`
 	Origin     Origin  `json:"origin"`
 }
+type QueryName = string
 type RPC = string
 type Reason = string
 type RecordID = string
@@ -816,6 +846,88 @@ type ReportUpdatesResult struct {
 	Unnamed   Count          `json:"unnamed"`
 	UpdateSet UpdateSet      `json:"updateSet"`
 	User      User           `json:"user"`
+}
+type ReviewEntry struct {
+	Action           *Text        `json:"action,omitempty"`
+	Fields           []Field      `json:"fields"`
+	ID               RecordID     `json:"id"`
+	Name             *Text        `json:"name,omitempty"`
+	RecordID         *RecordID    `json:"recordId,omitempty"`
+	ReplaceOnUpgrade *Boolean     `json:"replaceOnUpgrade,omitempty"`
+	Scope            *ReviewScope `json:"scope,omitempty"`
+	Table            *Table       `json:"table,omitempty"`
+	TargetName       *Text        `json:"targetName,omitempty"`
+	Type             *Text        `json:"type,omitempty"`
+	UpdatedBy        *Text        `json:"updatedBy,omitempty"`
+	UpdatedOn        *Stamp       `json:"updatedOn,omitempty"`
+}
+type ReviewListMethod = string
+type ReviewListParams struct {
+	Origin      Origin    `json:"origin"`
+	UpdateSetID *RecordID `json:"updateSetId,omitempty"`
+}
+type ReviewListReply struct {
+	ID      ID               `json:"id"`
+	JSONRPC RPC              `json:"jsonrpc"`
+	Result  ReviewListResult `json:"result"`
+}
+type ReviewListRequest struct {
+	ID      *ID              `json:"id,omitempty"`
+	JSONRPC RPC              `json:"jsonrpc"`
+	Method  ReviewListMethod `json:"method"`
+	Params  ReviewListParams `json:"params"`
+}
+type ReviewListResult struct {
+	Attention []ReviewPoint  `json:"attention"`
+	Entries   []ReviewEntry  `json:"entries"`
+	Hidden    Count          `json:"hidden"`
+	Origin    Origin         `json:"origin"`
+	Overlaps  ReviewOverlaps `json:"overlaps"`
+	UpdateSet ReviewSet      `json:"updateSet"`
+	User      User           `json:"user"`
+}
+type ReviewOverlap struct {
+	ID        RecordID  `json:"id"`
+	Name      QueryName `json:"name"`
+	UpdateSet ReviewSet `json:"updateSet"`
+	UpdatedBy *Text     `json:"updatedBy,omitempty"`
+	UpdatedOn *Stamp    `json:"updatedOn,omitempty"`
+}
+type ReviewOverlaps struct {
+	Checked    Count           `json:"checked"`
+	Complete   Boolean         `json:"complete"`
+	Found      []ReviewOverlap `json:"found"`
+	NotChecked Count           `json:"notChecked"`
+	Notes      []Text          `json:"notes"`
+	Outcome    *Outcome        `json:"outcome,omitempty"`
+}
+type ReviewPoint struct {
+	Kind ReviewPointKind `json:"kind"`
+	Text Text            `json:"text"`
+}
+type ReviewPointKind = string
+type ReviewRow struct {
+	Action           *Text        `json:"action,omitempty"`
+	ID               RecordID     `json:"id"`
+	Name             *Text        `json:"name,omitempty"`
+	ReplaceOnUpgrade *Boolean     `json:"replaceOnUpgrade,omitempty"`
+	Scope            *ReviewScope `json:"scope,omitempty"`
+	TargetName       *Text        `json:"targetName,omitempty"`
+	Type             *Text        `json:"type,omitempty"`
+	UpdateSet        *ReviewSet   `json:"updateSet,omitempty"`
+	UpdatedBy        *Text        `json:"updatedBy,omitempty"`
+	UpdatedOn        *Stamp       `json:"updatedOn,omitempty"`
+}
+type ReviewScope struct {
+	ID   ScopeID `json:"id"`
+	Name *Text   `json:"name,omitempty"`
+}
+type ReviewSet struct {
+	ID        RecordID     `json:"id"`
+	IsDefault *Boolean     `json:"isDefault,omitempty"`
+	Name      *Text        `json:"name,omitempty"`
+	Scope     *ReviewScope `json:"scope,omitempty"`
+	State     *Text        `json:"state,omitempty"`
 }
 type Revision = string
 type Route = string
@@ -1007,42 +1119,44 @@ var operations = map[string]struct {
 	name           string
 	request, reply func() any
 }{
-	"session.hello":     {"SessionHello", func() any { return new(SessionHelloRequest) }, func() any { return new(SessionHelloReply) }},
-	"session.describe":  {"SessionDescribe", func() any { return new(SessionDescribeRequest) }, func() any { return new(SessionDescribeReply) }},
-	"editor.register":   {"EditorRegister", func() any { return new(EditorRegisterRequest) }, func() any { return new(EditorRegisterReply) }},
-	"field.open":        {"FieldOpen", func() any { return new(FieldOpenRequest) }, func() any { return new(FieldOpenReply) }},
-	"edit.stage":        {"EditStage", func() any { return new(EditStageRequest) }, func() any { return new(EditStageReply) }},
-	"edit.review":       {"EditReview", func() any { return new(EditReviewRequest) }, func() any { return new(EditReviewReply) }},
-	"edit.commit":       {"EditCommit", func() any { return new(EditCommitRequest) }, func() any { return new(EditCommitReply) }},
-	"job.inspect":       {"JobInspect", func() any { return new(JobInspectRequest) }, func() any { return new(JobInspectReply) }},
-	"job.reconcile":     {"JobReconcile", func() any { return new(JobReconcileRequest) }, func() any { return new(JobReconcileReply) }},
-	"events.resume":     {"EventsResume", func() any { return new(EventsResumeRequest) }, func() any { return new(EventsResumeReply) }},
-	"provider.register": {"ProviderRegister", func() any { return new(ProviderRegisterRequest) }, func() any { return new(ProviderRegisterReply) }},
-	"provider.identity": {"ProviderIdentity", func() any { return new(ProviderIdentityRequest) }, func() any { return new(ProviderIdentityReply) }},
-	"provider.read":     {"ProviderRead", func() any { return new(ProviderReadRequest) }, func() any { return new(ProviderReadReply) }},
-	"provider.update":   {"ProviderUpdate", func() any { return new(ProviderUpdateRequest) }, func() any { return new(ProviderUpdateReply) }},
-	"provider.capture":  {"ProviderCapture", func() any { return new(ProviderCaptureRequest) }, func() any { return new(ProviderCaptureReply) }},
-	"provider.scope":    {"ProviderScope", func() any { return new(ProviderScopeRequest) }, func() any { return new(ProviderScopeReply) }},
-	"provider.list":     {"ProviderList", func() any { return new(ProviderListRequest) }, func() any { return new(ProviderListReply) }},
-	"scope.list":        {"ScopeList", func() any { return new(ScopeListRequest) }, func() any { return new(ScopeListReply) }},
-	"provider.updates":  {"ProviderUpdates", func() any { return new(ProviderUpdatesRequest) }, func() any { return new(ProviderUpdatesReply) }},
-	"report.updates":    {"ReportUpdates", func() any { return new(ReportUpdatesRequest) }, func() any { return new(ReportUpdatesReply) }},
-	"editor.open":       {"EditorOpen", func() any { return new(EditorOpenRequest) }, func() any { return new(EditorOpenReply) }},
-	"editor.state":      {"EditorState", func() any { return new(EditorStateRequest) }, func() any { return new(EditorStateReply) }},
-	"field.refresh":     {"FieldRefresh", func() any { return new(FieldRefreshRequest) }, func() any { return new(FieldRefreshReply) }},
-	"field.diff":        {"FieldDiff", func() any { return new(FieldDiffRequest) }, func() any { return new(FieldDiffReply) }},
-	"field.compare":     {"FieldCompare", func() any { return new(FieldCompareRequest) }, func() any { return new(FieldCompareReply) }},
-	"workspace.resolve": {"WorkspaceResolve", func() any { return new(WorkspaceResolveRequest) }, func() any { return new(WorkspaceResolveReply) }},
-	"service.inspect":   {"ServiceInspect", func() any { return new(ServiceInspectRequest) }, func() any { return new(ServiceInspectReply) }},
-	"service.stop":      {"ServiceStop", func() any { return new(ServiceStopRequest) }, func() any { return new(ServiceStopReply) }},
-	"job.export":        {"JobExport", func() any { return new(JobExportRequest) }, func() any { return new(JobExportReply) }},
-	"job.discard":       {"JobDiscard", func() any { return new(JobDiscardRequest) }, func() any { return new(JobDiscardReply) }},
-	"job.abandon":       {"JobAbandon", func() any { return new(JobAbandonRequest) }, func() any { return new(JobAbandonReply) }},
-	"edit.cancel":       {"EditCancel", func() any { return new(EditCancelRequest) }, func() any { return new(EditCancelReply) }},
-	"job.list":          {"JobList", func() any { return new(JobListRequest) }, func() any { return new(JobListReply) }},
-	"job.changed":       {"JobChanged", func() any { return new(JobChangedRequest) }, func() any { return new(JobChangedReply) }},
-	"push.status":       {"PushStatus", func() any { return new(PushStatusRequest) }, func() any { return new(PushStatusReply) }},
-	"conflict.resolve":  {"ConflictResolve", func() any { return new(ConflictResolveRequest) }, func() any { return new(ConflictResolveReply) }},
-	"history.list":      {"HistoryList", func() any { return new(HistoryListRequest) }, func() any { return new(HistoryListReply) }},
-	"history.read":      {"HistoryRead", func() any { return new(HistoryReadRequest) }, func() any { return new(HistoryReadReply) }},
+	"session.hello":       {"SessionHello", func() any { return new(SessionHelloRequest) }, func() any { return new(SessionHelloReply) }},
+	"session.describe":    {"SessionDescribe", func() any { return new(SessionDescribeRequest) }, func() any { return new(SessionDescribeReply) }},
+	"editor.register":     {"EditorRegister", func() any { return new(EditorRegisterRequest) }, func() any { return new(EditorRegisterReply) }},
+	"field.open":          {"FieldOpen", func() any { return new(FieldOpenRequest) }, func() any { return new(FieldOpenReply) }},
+	"edit.stage":          {"EditStage", func() any { return new(EditStageRequest) }, func() any { return new(EditStageReply) }},
+	"edit.review":         {"EditReview", func() any { return new(EditReviewRequest) }, func() any { return new(EditReviewReply) }},
+	"edit.commit":         {"EditCommit", func() any { return new(EditCommitRequest) }, func() any { return new(EditCommitReply) }},
+	"job.inspect":         {"JobInspect", func() any { return new(JobInspectRequest) }, func() any { return new(JobInspectReply) }},
+	"job.reconcile":       {"JobReconcile", func() any { return new(JobReconcileRequest) }, func() any { return new(JobReconcileReply) }},
+	"events.resume":       {"EventsResume", func() any { return new(EventsResumeRequest) }, func() any { return new(EventsResumeReply) }},
+	"provider.register":   {"ProviderRegister", func() any { return new(ProviderRegisterRequest) }, func() any { return new(ProviderRegisterReply) }},
+	"provider.identity":   {"ProviderIdentity", func() any { return new(ProviderIdentityRequest) }, func() any { return new(ProviderIdentityReply) }},
+	"provider.read":       {"ProviderRead", func() any { return new(ProviderReadRequest) }, func() any { return new(ProviderReadReply) }},
+	"provider.update":     {"ProviderUpdate", func() any { return new(ProviderUpdateRequest) }, func() any { return new(ProviderUpdateReply) }},
+	"provider.capture":    {"ProviderCapture", func() any { return new(ProviderCaptureRequest) }, func() any { return new(ProviderCaptureReply) }},
+	"provider.scope":      {"ProviderScope", func() any { return new(ProviderScopeRequest) }, func() any { return new(ProviderScopeReply) }},
+	"provider.list":       {"ProviderList", func() any { return new(ProviderListRequest) }, func() any { return new(ProviderListReply) }},
+	"scope.list":          {"ScopeList", func() any { return new(ScopeListRequest) }, func() any { return new(ScopeListReply) }},
+	"provider.updates":    {"ProviderUpdates", func() any { return new(ProviderUpdatesRequest) }, func() any { return new(ProviderUpdatesReply) }},
+	"report.updates":      {"ReportUpdates", func() any { return new(ReportUpdatesRequest) }, func() any { return new(ReportUpdatesReply) }},
+	"provider.reviewPage": {"ProviderReviewPage", func() any { return new(ProviderReviewPageRequest) }, func() any { return new(ProviderReviewPageReply) }},
+	"review.list":         {"ReviewList", func() any { return new(ReviewListRequest) }, func() any { return new(ReviewListReply) }},
+	"editor.open":         {"EditorOpen", func() any { return new(EditorOpenRequest) }, func() any { return new(EditorOpenReply) }},
+	"editor.state":        {"EditorState", func() any { return new(EditorStateRequest) }, func() any { return new(EditorStateReply) }},
+	"field.refresh":       {"FieldRefresh", func() any { return new(FieldRefreshRequest) }, func() any { return new(FieldRefreshReply) }},
+	"field.diff":          {"FieldDiff", func() any { return new(FieldDiffRequest) }, func() any { return new(FieldDiffReply) }},
+	"field.compare":       {"FieldCompare", func() any { return new(FieldCompareRequest) }, func() any { return new(FieldCompareReply) }},
+	"workspace.resolve":   {"WorkspaceResolve", func() any { return new(WorkspaceResolveRequest) }, func() any { return new(WorkspaceResolveReply) }},
+	"service.inspect":     {"ServiceInspect", func() any { return new(ServiceInspectRequest) }, func() any { return new(ServiceInspectReply) }},
+	"service.stop":        {"ServiceStop", func() any { return new(ServiceStopRequest) }, func() any { return new(ServiceStopReply) }},
+	"job.export":          {"JobExport", func() any { return new(JobExportRequest) }, func() any { return new(JobExportReply) }},
+	"job.discard":         {"JobDiscard", func() any { return new(JobDiscardRequest) }, func() any { return new(JobDiscardReply) }},
+	"job.abandon":         {"JobAbandon", func() any { return new(JobAbandonRequest) }, func() any { return new(JobAbandonReply) }},
+	"edit.cancel":         {"EditCancel", func() any { return new(EditCancelRequest) }, func() any { return new(EditCancelReply) }},
+	"job.list":            {"JobList", func() any { return new(JobListRequest) }, func() any { return new(JobListReply) }},
+	"job.changed":         {"JobChanged", func() any { return new(JobChangedRequest) }, func() any { return new(JobChangedReply) }},
+	"push.status":         {"PushStatus", func() any { return new(PushStatusRequest) }, func() any { return new(PushStatusReply) }},
+	"conflict.resolve":    {"ConflictResolve", func() any { return new(ConflictResolveRequest) }, func() any { return new(ConflictResolveReply) }},
+	"history.list":        {"HistoryList", func() any { return new(HistoryListRequest) }, func() any { return new(HistoryListReply) }},
+	"history.read":        {"HistoryRead", func() any { return new(HistoryReadRequest) }, func() any { return new(HistoryReadReply) }},
 }

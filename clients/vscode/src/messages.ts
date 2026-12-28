@@ -67,6 +67,12 @@ export function plain(text: string): string {
   return text.replaceAll('[', '(').replaceAll(']', ')');
 }
 
+// Shows control and other hidden characters by their code, also line breaks. So a name from the
+// instance stays in its line, and nobody takes a part of it for a line of its own.
+export function inLine(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, c => `<U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`);
+}
+
 export type Message = { level: 'info' | 'warning' | 'error'; text: string };
 
 export function isVerified(job: Job): boolean {

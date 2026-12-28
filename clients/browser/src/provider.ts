@@ -1,5 +1,5 @@
 // Reads through a signed-in tab. README.md lists every request.
-import type {FieldValue,Instance,ProviderCaptureParams,ProviderCaptureResult,ProviderListParams,ProviderListResult,ProviderReadParams,ProviderReadResult,ProviderScopeParams,ProviderScopeResult,ProviderUpdateParams,ProviderUpdateResult,ProviderUpdatesParams,ProviderUpdatesResult,Scope,UpdateEntry,UpdateSet,User} from '../../../contracts/v1/types.js';
+import type {FieldValue,Instance,ProviderCaptureParams,ProviderCaptureResult,ProviderListParams,ProviderListResult,ProviderReadParams,ProviderReadResult,ProviderReviewPageParams,ProviderReviewPageResult,ProviderScopeParams,ProviderScopeResult,ProviderUpdateParams,ProviderUpdateResult,ProviderUpdatesParams,ProviderUpdatesResult,ReviewRow,ReviewScope,ReviewSet,Scope,UpdateEntry,UpdateSet,User} from '../../../contracts/v1/types.js';
 import {Refusal,isLabel,isRecordId,within} from './contract.js';
 import {isDefinite,mark,unmark} from './marker.js';
 import {get,put,send,type Reply} from './page.js';
@@ -308,6 +308,56 @@ export async function updates({origin,updateSetId,offset,limit}:ProviderUpdatesP
       return [{id, ...(of && {table:of, recordId, ...(isLabel(label) && {name:label})})}];
     });
     return {...reply, access:'present', count, entries};
+  });
+}
+
+// Text for a review stays as the instance sent it, except for half a surrogate pair, which no message can hold.
+const shown = (v:unknown) => typeof v === 'string' ? v.replace(/\p{Surrogate}/gu, '\ufffd') : undefined;
+const flag = (v:unknown) => v === 'true' ? true : v === 'false' ? false : undefined;
+// present leaves out what the instance did not show, so that nobody takes it for an empty value.
+const present = <T extends object>(facts:T) => Object.fromEntries(Object.entries(facts).filter(([,v]) => v !== undefined)) as T;
+const application = (id:unknown, name:unknown): ReviewScope|undefined => id === 'global' || isRecordId(id) ? present({id, name:shown(name)}) : undefined;
+
+const reviewSet = (id:string, row:Row, at = '') => present<ReviewSet>({id, name:shown(row[at + 'name']), state:shown(row[at + 'state']),
+  isDefault:flag(row[at + 'is_default']), scope:application(row[at + 'application'], row[at + 'application.name'])});
+const reviewRow = (id:string, row:Row) => present<ReviewRow>({id, name:shown(row.name), type:shown(row.type), targetName:shown(row.target_name), action:shown(row.action),
+  scope:application(row.application, row['application.name']), replaceOnUpgrade:flag(row.replace_on_upgrade), updatedBy:shown(row.sys_updated_by),
+  updatedOn:typeof row.sys_updated_on === 'string' && stamp.test(row.sys_updated_on) ? row.sys_updated_on : undefined});
+
+const reviewFields = 'sys_id,name,type,target_name,action,application,application.name,replace_on_upgrade,update_set,sys_updated_by,sys_updated_on';
+const otherSetFields = ',update_set.name,update_set.state,update_set.application,update_set.application.name';
+
+// reviewPage lists one page of an update set with what a review shows of each entry. With names it lists the entries that have
+// exactly these names in other update sets in progress. It never requests the payload, which holds the record itself.
+// An instance ignores a condition that it does not know and answers with other rows. So each row is checked.
+export async function reviewPage({origin,updateSetId,offset,limit,names}:ProviderReviewPageParams): Promise<ProviderReviewPageResult> {
+  return inTab(origin, readTime, async fetch => {
+    const user = await signedIn(fetch), reply = {origin, updateSetId, offset, userId:user.id};
+    const set = names || offset ? undefined : await record(fetch, 'sys_update_set', updateSetId, 'sys_id,name,state,is_default,application,application.name');
+    const query = names ? `nameIN${names.join()}^update_set!=${updateSetId}^update_set.state=in progress` : `update_set=${updateSetId}`;
+    const total = await result(fetch, '/api/now/stats/sys_update_xml?' + new URLSearchParams({sysparm_query:query, sysparm_count:'true'}));
+    const got = 'access' in total ? total : await result(fetch, table('sys_update_xml', reviewFields + (names ? otherSetFields : ''),
+      query + '^ORDERBYsys_id', limit) + `&sysparm_offset=${offset}`);
+    if ((await signedIn(fetch)).id !== user.id) throw new Refusal('identity_changed');
+    const about = set && 'row' in set ? {updateSet:reviewSet(updateSetId, set.row)} : {};
+    if ('access' in total) return {...reply, ...about, access:total.access, count:0, entries:[]};
+    let count = Number(counted((total.value as any)?.stats?.count) ?? NaN);
+    if (!(count <= 0xffffffff)) throw new Refusal('instance_unavailable');
+    if ('access' in got) return {...reply, ...about, access:'present', count, entries:[]};
+    if (!Array.isArray(got.value) || got.value.length > limit) throw new Refusal('instance_unavailable');
+    const alike = new Set(names?.map(name => name.toLowerCase()));
+    const entries = (got.value as Row[]).flatMap((row):ReviewRow[] => {
+      const {sys_id:id, name, update_set:of} = row ?? {}, state = row?.['update_set.state'];
+      const wrong = names ? name !== undefined && !(typeof name === 'string' && alike.has(name.toLowerCase())) || of !== undefined && !isRecordId(of)
+        || of === updateSetId || !!state && state !== 'in progress' : of !== undefined && of !== updateSetId;
+      if (row === null || wrong || id !== undefined && !isRecordId(id)) throw new Refusal('instance_unavailable');
+      // The instance ignores upper and lower case, so such an entry is no match and not a hidden one either.
+      if (names && typeof name === 'string' && !names.includes(name)) { count = Math.max(0, count - 1); return []; }
+      // What the row does not show cannot be checked. The service sees from the count that something is missing.
+      if (!isRecordId(id) || !isRecordId(of) || names && (name === undefined || !state)) return [];
+      return [{...reviewRow(id, row), ...(names && {updateSet:reviewSet(of, row, 'update_set.')})}];
+    });
+    return {...reply, ...about, access:'present', count, entries};
   });
 }
 

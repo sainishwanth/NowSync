@@ -11,7 +11,10 @@ import (
 )
 
 // notReported replaces the advice that speaks of a file or a field.
-type notReported struct{ error }
+type notReported struct {
+	error
+	advice map[p.Outcome]string
+}
 
 func (e *notReported) Unwrap() error { return e.error }
 
@@ -26,7 +29,7 @@ var reportAdvice = map[p.Outcome]string{
 func (a app) updates(ctx context.Context, c *client.Client) int {
 	got, e := c.ReportUpdates(ctx, a.args[0])
 	if e != nil {
-		return a.failed(&notReported{e})
+		return a.failed(&notReported{e, reportAdvice})
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Update set: %s (%s) of %s on %s\n", got.UpdateSet.Name, got.UpdateSet.State, got.User.Name, got.Origin)
@@ -46,8 +49,8 @@ func (a app) updates(ctx context.Context, c *client.Client) int {
 
 func (e *notReported) explain() string {
 	var refusal *p.Refusal
-	if errors.As(e.error, &refusal) && reportAdvice[refusal.Data.Outcome] != "" {
-		return reportAdvice[refusal.Data.Outcome]
+	if errors.As(e.error, &refusal) && e.advice[refusal.Data.Outcome] != "" {
+		return e.advice[refusal.Data.Outcome]
 	}
 	return explain(e.error)
 }

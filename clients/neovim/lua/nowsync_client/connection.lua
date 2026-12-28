@@ -30,6 +30,7 @@ local calls = {
   ['edit.stage'] = 40000,
   ['editor.register'] = 10000,
   ['field.diff'] = 40000,
+  ['field.open'] = 40000,
   ['field.refresh'] = 40000,
   ['history.list'] = 10000,
   ['history.read'] = 10000,
@@ -37,6 +38,8 @@ local calls = {
   ['job.reconcile'] = 60000,
   ['push.status'] = 10000,
   ['report.updates'] = 300000,
+  -- The list, and up to a minute for the look into other update sets.
+  ['review.list'] = 360000,
   ['workspace.resolve'] = 10000,
 }
 -- Starting the service can take 10 seconds.

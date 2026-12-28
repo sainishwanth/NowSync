@@ -65,7 +65,7 @@ func hubFor(t *testing.T) *hub {
 	}
 	t.Cleanup(func() { s.Close() })
 	h := newHub(s, Options{Config: filepath.Join(dir, "config.json"), Workspace: filepath.Join(dir, "w"), Version: "test"})
-	h.wait = waits{read: 5 * time.Second, identity: 5 * time.Second, open: 5 * time.Second, state: 5 * time.Second}
+	h.wait = waits{read: 5 * time.Second, identity: 5 * time.Second, open: 5 * time.Second, state: 5 * time.Second, overlaps: 5 * time.Second}
 	return h
 }
 

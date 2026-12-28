@@ -26,13 +26,20 @@ All commands work on the active file and need a connection, except Reconnect.
 | Resolve conflict… | Shows base, local and instance text, then keeps the one you choose |
 | Show saved versions | Opens an earlier version of this file from the local history |
 | List current update set | Lists the records in your current update set on the instance of this file |
+| Review update set | Lists every entry of that set, after what to look at and possible overlaps with other sets in progress, see below |
 | Show record | Names the instance, record, field and revision |
 | Reconnect | Starts the connection again. It never repeats a push |
 | Open workspace folder | Opens the NowSync folder |
 
-Compared texts, saved versions and the list are read-only. They are kept in memory while their tab is open, and closing them never asks to save.
+Compared texts, saved versions, the list and the review are read-only. They are kept in memory while their tab is open, and closing them never asks to save.
 
 The status bar shows the connection, the instance, when the file differs from what was opened, and a production warning.
+
+## Review
+
+**NowSync: Review update set** only reads. It names entries that delete something, a Default or closed set, entries of another application, hidden entries and entries without a single record. These checks read the list, not the scripts, so they never show that a set is safe. A possible overlap is an entry with the same name in another update set in progress. It need not be a conflict.
+
+The name of an entry that NowSync supports is a link. Ctrl+click it (Cmd+click on macOS), or put the cursor on it and run **Open Link**. The file opens in this window. A record with several fields asks which one.
 
 ## Push
 

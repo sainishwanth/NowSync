@@ -238,3 +238,54 @@ func TestReadOnly(t *testing.T) {
 		t.Error("sent", f.sent)
 	}
 }
+
+// The rows of a review are checked again here, because an instance ignores a condition that it does not know.
+func TestReviewPage(t *testing.T) {
+	const (
+		other = "44444444444444444444444444444444"
+		name  = "sys_script_include_" + record
+		list  = `{"origin":"` + origin + `","updateSetId":"` + set + `","offset":0,"userId":"` + user + `","access":"present","count":1,"updateSet":{"id":"` + set + `"},"entries":[{"id":"` + record + `","name":"` + name + `"}]}`
+		found = `{"origin":"` + origin + `","updateSetId":"` + set + `","offset":0,"userId":"` + user + `","access":"present","count":1,"entries":[{"id":"` + record + `","name":"` + name + `","updateSet":{"id":"` + other + `","state":"in progress"}}]}`
+	)
+	names := []string{name}
+	b, f := setup(t, list)
+	if got, err := b.ReviewPage(t.Context(), set, 0, 1, nil); err != nil || len(got.Entries) != 1 || got.UpdateSet == nil {
+		t.Fatal(got, err)
+	}
+	if want := `provider.reviewPage {"limit":1,"offset":0,"origin":"` + origin + `","updateSetId":"` + set + `"}`; f.sent[0] != want {
+		t.Fatal(f.sent)
+	}
+	b, _ = setup(t, found)
+	if got, err := b.ReviewPage(t.Context(), set, 0, 1, names); err != nil || len(got.Entries) != 1 {
+		t.Fatal(got, err)
+	}
+	for what, x := range map[string]struct {
+		wire, old, new string
+		names          []string
+		want           domain.Outcome
+	}{
+		"origin":                {list, "acmedev", "acmetest", nil, domain.InvalidReply},
+		"set":                   {list, `"updateSetId":"` + set, `"updateSetId":"` + other, nil, domain.InvalidReply},
+		"offset":                {list, `"offset":0`, `"offset":1`, nil, domain.InvalidReply},
+		"user":                  {list, user, other, nil, domain.IdentityChanged},
+		"facts of another set":  {list, `{"id":"` + set, `{"id":"` + other, nil, domain.InvalidReply},
+		"too many":              {list, `"entries":[`, `"entries":[{"id":"` + other + `"},`, nil, domain.InvalidReply},
+		"entries while denied":  {list, `"present"`, `"denied"`, nil, domain.InvalidReply},
+		"entry of another set":  {list, `"name":"` + name + `"`, `"updateSet":{"id":"` + other + `"}`, nil, domain.InvalidReply},
+		"match of another name": {found, name, "sys_script_" + record, names, domain.InvalidReply},
+		"match without a name":  {found, `"name":"` + name + `",`, ``, names, domain.InvalidReply},
+		"match in this set":     {found, `{"id":"` + other, `{"id":"` + set, names, domain.InvalidReply},
+		"match in a closed set": {found, "in progress", "complete", names, domain.InvalidReply},
+		"match without a state": {found, `,"state":"in progress"`, ``, names, domain.InvalidReply},
+		"match without a set":   {found, `,"updateSet":{"id":"` + other + `","state":"in progress"}`, ``, names, domain.InvalidReply},
+	} {
+		wire := strings.Replace(x.wire, x.old, x.new, 1)
+		if wire == x.wire {
+			t.Fatal("no change for", what)
+		}
+		b, _ := setup(t, wire)
+		if got, err := b.ReviewPage(t.Context(), set, 0, 1, x.names); err != x.want || len(got.Entries) != 0 {
+			t.Error(what, got, err)
+		}
+	}
+}

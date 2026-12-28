@@ -18,8 +18,11 @@ type changed struct {
 	noSet   bool
 	count   int
 	entries []string
-	refuse  string // the outcome that provider.updates gets
-	methods []string
+	refuse  string // the outcome that provider.updates or provider.reviewPage gets
+	// For a review: entries of other update sets, and the outcome of the question for them.
+	overlaps       []string
+	refuseOverlaps string
+	methods        []string
 }
 
 func (s *changed) identity() string {

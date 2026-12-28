@@ -17,6 +17,9 @@ export class Instance {
       sys_mod_count:'7',sys_updated_on:'2026-01-02 03:04:05',sys_updated_by:'dev.example',active:'true'}],
   };
   hidden=new Set(); // "table.field" that the user may not read
+  withheld=new Set(); // sys_ids that are counted, but left out of every list
+  ignored=new Set(); // fields that a query does not know, so the instance drops their conditions without an error
+  broken; // {table, offset} of the one page that fails
   denied=new Set(); // tables or 'concoursepicker'
   shown={}; // "table.field" to its display value, where that differs
   links={}; // "table.field" to its reference link URL, when sysparm_exclude_reference_link=false
@@ -110,7 +113,7 @@ export class Instance {
       const row=rows.find(r=>r.sys_id===id);
       return row?json(200,{result:cut(row)}):failure(404,'No Record found');
     }
-    const query=url.searchParams.get('sysparm_query').split('^'), terms=query.filter(term=>!term.startsWith('ORDERBY'));
+    const query=url.searchParams.get('sysparm_query').split('^'), terms=query.filter(term=>!term.startsWith('ORDERBY') && !this.ignored.has(term.match(/^[\w.]+?(?=!=|=|LIKE|IN)/)?.[0]));
     const matchTerm=(row,term)=>{
       if (term==='sys_id=javascript:gs.getUserID()') return row.sys_id===this.user.sys_id;
       const [,name,op,value]=term.match(/^([\w.]+?)(!=|=|LIKE|IN)(.*)$/);
@@ -138,6 +141,8 @@ export class Instance {
     if (query.includes('ORDERBYname')) found.sort((a,b)=>a.name<b.name?-1:1);
     if (query.includes('ORDERBYDESCsys_updated_on')) found.sort((a,b)=>(b.sys_updated_on??'')<(a.sys_updated_on??'')?-1:1);
     const offset=Number(url.searchParams.get('sysparm_offset') ?? 0);
-    return json(200,{result:found.slice(offset,offset+Number(url.searchParams.get('sysparm_limit'))).map(cut)});
+    if (this.broken?.table===table && this.broken.offset===offset) return failure(500,'Transaction cancelled');
+    // As on a real instance, the page is cut first and access is checked afterwards.
+    return json(200,{result:found.slice(offset,offset+Number(url.searchParams.get('sysparm_limit'))).filter(row=>!this.withheld.has(row.sys_id)).map(cut)});
   }
 }
