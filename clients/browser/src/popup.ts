@@ -388,9 +388,15 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
     if (!live() || busy || !selected) return;
     current = selected;
     // The worker could not tell, but this popup has just read the pair. Ask the worker once more, or Undo could be missing.
-    if (rec?.problem === 'unread') {
+    if (rec?.problem === 'unread' || rec?.problem === 'overtaken') {
       const reply = await send({do:'recover-sets',origin}).catch(()=>undefined);
       if (!live() || busy || current !== selected) return;
+      // A write has finished meanwhile, so the pair on screen can be old. Only the pair in this reply is fresh.
+      if (reply?.recovery?.problem === 'overtaken') {
+        unknownResult(undefined,knownPair(reply.instance));
+        statusEl.textContent = 'The scope or set may have changed. Refresh to check.';
+        return;
+      }
       if (reply?.recovery && reply.recovery.problem !== 'unread') return show(reply.recovery,knownPair(reply.instance));
     }
     const undo = await lastSwitch(origin).catch(()=>undefined);

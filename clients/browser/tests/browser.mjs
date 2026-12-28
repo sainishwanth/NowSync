@@ -461,13 +461,14 @@ try {
  assert.equal(bigNodes.find(n=>n.name?.value==='Resize fields panel')?.role?.value,'separator');
  // A label that the form adds later gets its mark with Refresh, once. The keyboard focus stays on the button.
  await typeFilter('');
- await big.evaluate(()=>document.body.insertAdjacentHTML('beforeend','<div id="label.incident.u_field_1"><label>Late label</label></div>'));
+ await big.evaluate(()=>document.body.insertAdjacentHTML('beforeend','<div id="label.incident.u_field_1"><label><span class="read_only label_description" aria-label="Read Only"></span><a target="_blank"><span class="label-text">Late label</span><span class="sr-only">Opens in new tab</span></a></label></div>'));
  await inPanel(function(){[...this.querySelectorAll('button')].find(b=>b.textContent==='Refresh').focus()});
  for(let i=0;i<2;i++) {
    await big.keyboard.press('Enter');
    await until(()=>inPanel(function(){return /Late label/.test(this.textContent) && /read at/.test(this.textContent)}));
  }
  assert.equal(await big.locator('[data-nowsync-badge]').count(),5);
+ assert.equal(await inPanel(function(){return /Opens in new tab/.test(this.textContent)}),false);
  assert.equal(await inPanel(function(){return this.activeElement?.textContent}),'Refresh');
  // A new record: names only, and no request.
  calls.length=0;

@@ -282,11 +282,11 @@ export function start(offers = {needed,optional}) {
       finally { writing.delete(origin); }
     }
     // The unverified record blocks nothing, so a write can start during this read. Then the result is out of date:
-    // the record stays for the next check, and the popup asks again.
+    // the record stays for the next check, and the popup asks once more.
     const res = await recoverSwitch(origin,lastUnverified);
+    if (res && !res.problem) await remember(origin,res,same);
+    if (!same()) return running(origin) ?? {ok:false,problem:'overtaken'};
     if (res?.problem) return res;
-    if (res) await remember(origin,res,same);
-    if (!same()) return {ok:false,problem:'unread'};
     await forgetUnverified(origin);
     return res;
   }
@@ -355,7 +355,6 @@ export function start(offers = {needed,optional}) {
           || undo.previous.sys_id !== m.target.id || undo.previous.scope !== m.target.scopeId)) {
           return {ok:false,reason:'changed'};
         }
-        await forgetUnverified(origin);
         const res = await switchUpdateSet(origin,m.target,m.allowScopeChange,undo?.current,connected);
         // The previous set is gone or has moved, or the selection changed. This Undo can never work.
         if (undo && res.reason) await forgetUndo(origin).catch(()=>{});

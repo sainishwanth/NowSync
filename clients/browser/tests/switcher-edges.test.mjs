@@ -892,7 +892,7 @@ test('unverified recovery reads without holding the write lock and saves nothing
     assert.equal(pushed.result?.revision,'8');
     gate.resolve();
     const reply=await pending;
-    assert.deepEqual(reply.recovery,{ok:false,problem:'unread'});
+    assert.deepEqual(reply.recovery,{ok:false,problem:'overtaken'});
     assert.equal(session()[undoKey],undefined);
     assert.deepEqual(stored()?.recent ?? [],[]);
     // A push does not change the selection, so the next check can still use the record.
@@ -914,7 +914,7 @@ test('unverified recovery reads without holding the write lock and saves nothing
     assert.equal(sw.ok,true);
     gate.resolve();
     const reply=await pending;
-    assert.deepEqual(reply.recovery,{ok:false,problem:'unread'});
+    assert.deepEqual(reply.recovery,{ok:false,problem:'overtaken'});
     assert.equal(session()[undoKey].current.sys_id,target.id);
     assert.deepEqual(stored()?.recent,[saved(globalSet)]);
   }
@@ -949,7 +949,7 @@ test('a push that starts while recovery waits in the history queue keeps the rec
   assert.equal((await service.ask('provider.update',{...push,updateSetId:local.sys_id})).result?.revision,'8');
   gate.resolve();
   await pin;
-  assert.equal((await pending).recovery.problem,'unread');
+  assert.equal((await pending).recovery.problem,'overtaken');
   assert.deepEqual(stored().recent,[]);
   assert.equal((await ask({do:'recover-sets'})).recovery.ok,true);
   assert.deepEqual(stored().recent,[saved(local)]);
@@ -1094,7 +1094,31 @@ test('Sets refresh after a search-specific failure keeps the search box editable
   await reload(el);
   assert.equal(el['set-filter'].disabled,true);
   instance.denied.clear();
+  // A refused search alone does not: the base list can still be read.
   instance.before=p=>p.includes('nameLIKE') ? {status:403,type:'application/json',body:'{}'} : undefined;
+  await reload(el);
+  assert.equal(el['set-filter'].disabled,false);
+});
+
+test('a search text that the instance refuses with 403 can be changed and cleared after Sets',async()=>{
+  const {instance}=await setup();
+  const el=await popup();
+  instance.before=p=>p.includes('nameLIKEAlpha') ? {status:403,type:'application/json',body:'{}'} : undefined;
+  await type(el,'Alpha');
+  await reload(el);
+  await reload(el);
+  assert.equal(el['set-filter'].disabled,false);
+  assert.match(el['set-note'].textContent,/No access/);
+  assert.deepEqual(list(el),[]);
+  await type(el,'Zulu');
+  assert.deepEqual(list(el),['Zulu']);
+  await type(el,'Alpha');
+  await reload(el);
+  await type(el,'');
+  assert.equal(list(el).length,2);
+  // A sign-in that is lost between the base list and the search still disables the box.
+  await type(el,'Alpha');
+  instance.before=p=>p.includes('nameLIKE') ? {status:401,type:'application/json',body:'{}'} : undefined;
   await reload(el);
   assert.equal(el['set-filter'].disabled,true);
 });
@@ -1142,4 +1166,92 @@ test('failed worker recovery read retries at most once when the retry also fails
   assert.equal(el['set-current'].textContent,'Same scope · Acme App');
   assert.equal(button(el,'Undo'),undefined);
   assert.ok(session()[unverifiedKey]);
+});
+
+// A check that a write has overtaken
+
+// unverified leaves the instance in Same scope after a switch whose final read failed.
+async function unverified() {
+  const ctx=await setup();
+  ctx.rows.push({...local});
+  ctx.instance.before=p=>p.endsWith('/current') && puts(ctx.instance).length ? {timeout:true} : undefined;
+  assert.equal((await ask({do:'switch-set',target:{id:local.sys_id,name:local.name,scopeId:ids.scope,scopeName:'Acme App'}})).problem,'unknown');
+  ctx.instance.before=()=>{};
+  return ctx;
+}
+// holdRead keeps the answer to the nth read of the current pair until release is called.
+function holdRead(n) {
+  const entered=Promise.withResolvers(), gate=Promise.withResolvers();
+  let reads=0;
+  after(p=>p?.endsWith('/current') && ++reads===n,()=>{ entered.resolve(); return gate.promise; });
+  return {entered:entered.promise,release:gate.resolve};
+}
+
+test('a refused switch during recovery keeps the way back for the next check',async()=>{
+  const {instance,rows}=await unverified();
+  const before=puts(instance).length;
+  const read=holdRead(1);
+  const pending=ask({do:'recover-sets'});
+  await read.entered;
+  rows.find(row=>row.sys_id===target.id).state='complete';
+  assert.equal((await ask({do:'switch-set',target})).reason,'not_in_progress');
+  assert.equal(puts(instance).length,before,'nothing was written');
+  read.release();
+  assert.equal((await pending).recovery.problem,'overtaken');
+  assert.ok(session()[unverifiedKey]);
+  const el=await popup();
+  assert.ok(button(el,'Undo'));
+  assert.deepEqual(stored()?.recent,[saved(local)]);
+});
+
+// retryHeld opens a popup whose first check failed, and holds the answer to its second and last check.
+async function retryHeld() {
+  const ctx=await unverified();
+  let reads=0, asked=0;
+  ctx.instance.before=p=>p.endsWith('/current') && ++reads===1 ? {status:503,type:'text/plain',body:'down'} : undefined;
+  chrome.runtime.sendMessage=m=>{ if (m.do==='recover-sets') asked++; return ask(m); };
+  const read=holdRead(3);
+  const el=await popup();
+  await read.entered;
+  assert.equal(el['set-current'].textContent,'Same scope · Acme App');
+  return {...ctx,el,release:async()=>{ read.release(); await wait(30); assert.equal(asked,1,'no further check'); }};
+}
+
+test('a last check overtaken by a switch that still runs shows that and holds the rows',async()=>{
+  const {el,release}=await retryHeld();
+  const entered=Promise.withResolvers(), gate=Promise.withResolvers(), set=chrome.storage.session.set;
+  chrome.storage.session.set=async values=>{
+    await set(values);
+    if (values[markerKey]?.phase==='updateset') { entered.resolve(); await gate.promise; }
+  };
+  const running=ask({do:'switch-set',target});
+  await entered.promise;
+  await release();
+  assert.equal(el['set-current'].textContent,'Default · Global');
+  assert.match(el['set-warning'].textContent,/^Default:/);
+  assert.match(el['set-status'].textContent,/switch is still running/);
+  assert.ok(switches(el).length && switches(el).every(b=>b.disabled));
+  assert.deepEqual(el['set-actions'].all('button'),[]);
+  gate.resolve();
+  assert.equal((await running).ok,true);
+  await reload(el);
+  await wait(10);
+  assert.equal(el['set-current'].textContent,'Zulu · Global');
+  assert.ok(button(el,'Undo'));
+});
+
+for (const fresh of [true,false]) test(`a last check overtaken by a finished switch ${fresh?'shows the fresh pair':'without a fresh pair clears the current set'} and offers no action`,async()=>{
+  const {instance,el,release}=await retryHeld();
+  assert.equal((await ask({do:'switch-set',target})).ok,true);
+  if (!fresh) instance.signedIn=false;
+  await release();
+  assert.equal(el['set-current'].textContent,fresh?'Zulu · Global':'');
+  assert.match(el['set-status'].textContent,/may have changed.*Refresh/);
+  assert.ok(switches(el).every(b=>b.disabled));
+  assert.deepEqual(el['set-actions'].all('button'),[]);
+  instance.signedIn=true;
+  await reload(el);
+  await wait(10);
+  assert.equal(el['set-current'].textContent,'Zulu · Global');
+  assert.ok(button(el,'Undo'));
 });

@@ -71,6 +71,13 @@
     return button;
   }
 
+  // ServiceNow puts hints for screen readers into the label, for example "Opens in new tab".
+  function labelText(label:Element) {
+    const read = (node:Node):string => node.nodeType === 3 ? (node as Text).data
+      : node instanceof Element && node.classList.contains('sr-only') ? '' : [...node.childNodes].map(read).join('');
+    return (label.querySelector('.label-text')?.textContent ?? [...label.childNodes].map(read).join('')).replace(/\s+/g, ' ').trim();
+  }
+
   function findLabels(): LabelInfo[] {
     if (/_list\.do$/i.test(location.pathname)) return [];
     const found:LabelInfo[] = [];
@@ -78,8 +85,7 @@
       if (node.id.startsWith('label.ni.')) continue;
       const m = labelRe.exec(node.id);
       if (!m || m[1] === 'ni') continue;
-      const labelEl = node.querySelector('label');
-      const text = (labelEl?.textContent ?? node.textContent ?? '').replace(/\s+/g, ' ').trim();
+      const text = labelText(node.querySelector('label') ?? node);
       found.push({table:m[1], column:m[2], type:node.getAttribute('type')?.toLowerCase() ?? '', text, el:node});
     }
     return found;

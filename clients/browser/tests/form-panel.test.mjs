@@ -22,7 +22,18 @@ class Element {
   remove(){this.parent.children=this.parent.children.filter(c=>c!==this)}
   replaceChildren(...items){this.children=[];this.append(...items)}
   attachShadow(){return this.shadow=new Element('shadow')}
-  querySelector(){return null}
+  nodeType=1;
+  className='';
+  get classList(){return {contains:name=>this.className.split(' ').includes(name)}}
+  get childNodes(){return this.children.map(c=>typeof c==='string'?{nodeType:3,data:c}:c)}
+  // Only a tag or one class.
+  querySelector(selector){
+    for(const c of this.children) if(typeof c!=='string') {
+      const found=(selector[0]==='.'?c.classList.contains(selector.slice(1)):c.tagName===selector.toUpperCase())?c:c.querySelector(selector);
+      if(found) return found;
+    }
+    return null;
+  }
   closest(selector){return selector.split(',').includes(this.tagName.toLowerCase())?this:null}
   matches(selector){return !!this.closest(selector)}
   contains(node){return this===node}
@@ -366,4 +377,20 @@ test('a closed panel is let go, and Disconnect removes the resize listener',asyn
   assert.equal(closed.style.width,'380px');
   chrome.runtime.onMessage.emit({do:'fields-disconnect'});
   assert.equal(window.listeners.get('resize').size,0);
+});
+
+test('a label shows and filters by its own text, without the parts for screen readers',async()=>{
+  const make=(tag,className,...children)=>{const node=new Element(tag);node.className=className;node.append(...children);return node};
+  const {dbl,root,labels}=await panel({priority:{},state:{},hint:{}});
+  labels[0].append(make('label','',make('span','read_only label_description','Read only'),
+    make('a','',make('span','label-text','Priority'),make('span','sr-only','Opens in new tab'))));
+  labels[1].append(make('label','',make('span','sr-only','Mandatory'),' State ',make('b','','of it')));
+  labels[2].append(make('label','sr-only','Hint'));
+  await dbl();
+  assert.deepEqual(root().all('SPAN').filter(s=>s.className==='lbl').map(s=>s.textContent),['Priority','State of it','Hint']);
+  const input=root().all('INPUT')[0];
+  for(const [text,count] of [['Opens in',0],['priority',1],['mandatory',0]]) {
+    input.value=text;input.fire('input');
+    assert.equal(root().all('LI').length,count,text);
+  }
 });

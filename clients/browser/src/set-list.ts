@@ -131,7 +131,7 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
       + (skipped ? ` Left out ${skipped} unreadable ${skipped === 1 ? 'row' : 'rows'}.` : '');
   }
 
-  // search returns false if the access is lost. After any other failure another text can still work.
+  // search returns false if the sign-in is lost. After any other failure, also a refusal, another text can still work.
   async function search(id:number):Promise<boolean> {
     if (!active(id)) return false;
     const text = filter.value.trim();
@@ -145,7 +145,7 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
       return true;
     } catch (e) {
       if (active(id)) failure(e);
-      return !(e instanceof PickerError) && outcomeOf(e) !== 'not_signed_in';
+      return outcomeOf(e) !== 'not_signed_in';
     }
   }
   // The rows on screen can never prove that they are all, so typing always asks the instance.
