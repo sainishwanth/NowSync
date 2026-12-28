@@ -25,7 +25,7 @@ export function reloadPath(path: string, dirty: boolean, state: string): string 
 export function statusText(s: { connected: boolean; production: boolean; dirty: boolean; origin?: string }): string {
   if (!s.connected) return 'NowSync: not connected';
   const where = s.origin ?? 'connected';
-  const marks = [s.production ? 'production, read-only' : '', s.dirty ? 'differs from instance' : ''].filter(Boolean);
+  const marks = [s.production ? 'treated as production when opened' : '', s.dirty ? 'differs from instance' : ''].filter(Boolean);
   return 'NowSync: ' + where + (marks.length ? ' (' + marks.join(', ') + ')' : '');
 }
 

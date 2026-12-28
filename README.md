@@ -12,7 +12,7 @@ New users: [docs/USER_GUIDE.md](docs/USER_GUIDE.md). When something fails, [docs
 - Open a saved script, or one field of a widget, into a file under `~/NowSync`, or a folder you choose.
 - Refresh it. Local edits, including unsaved text in an editor, are kept and reported. They are never overwritten.
 - Compare the file with the instance.
-- Push a writable field after a review. Pushing is off until you turn it on for that instance. An instance that looks like production stays read-only.
+- Push a writable field after a review. Pushing is off until you turn it on for that instance. An instance that looks like production stays read-only, unless you mark that one instance as not production.
 
 These fields can be opened and pushed. The second table lists fields that can only be opened. Any other table or field is refused.
 
@@ -79,6 +79,7 @@ Use `brave`, `chromium` or `edge` instead of `chrome` if that is the browser you
 | `nowsync refresh <file>` | Read again, and keep local edits |
 | `nowsync diff <file>` | Show the server text beside the file |
 | `nowsync push enable <origin>` | Allow pushes for a `https://name.service-now.com` instance, after you confirm the limit below. Other domains can be opened but not enabled |
+| `nowsync push not-production <origin>` | Mark one known development or test instance, such as a clone, as not production. Asks for the host name. `--remove` takes it back |
 | `nowsync push <file>` | Review, then send that field once |
 | `nowsync history <file>` | Show text that a push replaced. The newest 50 entries are kept, and entries older than 90 days are removed |
 | `nowsync doctor` | Say what is missing and the next step |

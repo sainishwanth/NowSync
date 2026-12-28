@@ -17,7 +17,7 @@ test('a dirty document is not reloaded', () => {
 
 test('status names production and a local difference', () => {
   assert.equal(statusText({ connected: false, production: false, dirty: false }), 'NowSync: not connected');
-  assert.match(statusText({ connected: true, production: true, dirty: true, origin: 'https://acme.service-now.com' }), /production, read-only/);
+  assert.match(statusText({ connected: true, production: true, dirty: true, origin: 'https://acme.service-now.com' }), /\(treated as production when opened, differs/);
   assert.match(statusText({ connected: true, production: true, dirty: true, origin: 'https://acme.service-now.com' }), /differs from instance/);
 });
 

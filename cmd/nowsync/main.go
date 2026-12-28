@@ -57,6 +57,8 @@ const usage = `Usage: nowsync <command> [--json]
   open <origin> <sys_id> [--table T] [--field F]
                      Open a field in the default editor (a connected browser reads it)
   push enable <origin> [--yes] | push disable <origin>
+  push not-production <origin> [--remove]
+                     Mark one known development or test instance as not production (asks for the host name)
   push <file> [--yes]
   conflict <file> --keep local|remote
   history <file> [--show ID]
@@ -110,7 +112,7 @@ also: the versions differ (diff), local edits were kept (refresh), a field was n
 6 startup failure or timeout, 7 queue failure, 8 job not found, 9 operation refused.`
 
 type options struct {
-	yes, force           bool
+	yes, force, remove   bool
 	name, action         string
 	id                   string // of a job or a history entry
 	with                 string // origin of the instance to compare with
@@ -188,8 +190,18 @@ func parse(args []string) (options, bool) {
 			o.action = words[0]
 			words = words[1:]
 		}
+		// Nobody can answer yes to this question in advance.
+		if len(words) > 0 && words[0] == "not-production" {
+			o.action = words[0]
+			words = words[1:]
+			if i := slices.Index(words, "--remove"); i >= 0 {
+				o.remove = true
+				words = slices.Delete(words, i, i+1)
+			}
+			ok = !o.yes
+		}
 		o.args = words
-		return o, len(words) == 1 && words[0] != "" && !strings.HasPrefix(words[0], "--")
+		return o, ok && len(words) == 1 && words[0] != "" && !strings.HasPrefix(words[0], "--")
 	case "jobs":
 		return o, len(words) == 0
 	case "history":
@@ -371,6 +383,9 @@ func run(args []string, out, stderr io.Writer) int {
 	case "native-host":
 		return a.nativeHost()
 	case "push":
+		if o.action == "not-production" {
+			return a.notProduction()
+		}
 		if o.action != "" {
 			return a.setPush()
 		}

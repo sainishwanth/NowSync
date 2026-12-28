@@ -28,7 +28,7 @@ var advice = map[p.Outcome][2]string{
 	"wrong_state":           {"the state of this job does not allow it", "see the state of every job with nowsync jobs"},
 	"queue_full":            {"the local queue is full", "list its jobs with nowsync jobs, save a text with nowsync job export <id> <FILE> and make room with nowsync job discard <id>"},
 	"push_disabled":         {"push is off for this instance", "allow it with nowsync push enable <origin>"},
-	"production":            {"this is a production instance, which is read-only", "push to a development instance"},
+	"production":            {"the production check blocked this push", "only for a known development or test instance: nowsync push not-production <origin>. If it is already marked, update the clients and review again"},
 	"field_read_only":       {"NowSync cannot push this field", "edit it in ServiceNow"},
 	"provider_read_only":    {"the connected browser extension cannot push", "update the extension"},
 	"scope_unknown":         {"the scope of the session or the record is unknown", "check it in ServiceNow"},

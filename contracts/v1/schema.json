@@ -161,6 +161,7 @@
       ]
     },
     "Time": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "Date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
     "Guard": {"type": "string", "enum": ["checked"]},
     "ValueEvidence": {"type": "string", "enum": ["matched", "mismatch", "not_saved", "unknown"]},
     "CaptureEvidence": {"type": "string", "enum": ["proven", "not_proven", "unknown"]},
@@ -1008,6 +1009,9 @@
         },
         "production": {
           "$ref": "#/$defs/Boolean"
+        },
+        "notProductionSince": {
+          "$ref": "#/$defs/Date"
         },
         "guard": {
           "$ref": "#/$defs/Guard"
@@ -2152,6 +2156,7 @@
         "origin": {"$ref": "#/$defs/Origin"},
         "enabled": {"$ref": "#/$defs/Boolean"},
         "defaultSet": {"$ref": "#/$defs/Boolean"},
+        "notProductionSince": {"$ref": "#/$defs/Date"},
         "guard": {"$ref": "#/$defs/Guard"}
       },
       "required": ["origin", "enabled", "defaultSet", "guard"],

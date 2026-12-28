@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -42,7 +43,9 @@ type report struct {
 	Editors   []editorReport      `json:"editors"`
 	Workspace string              `json:"workspace"`
 	Config    string              `json:"config"`
-	Problems  []problem           `json:"problems"`
+	// NotProduction holds the dates on which the user marked instances.
+	NotProduction map[string]string `json:"notProduction,omitempty"`
+	Problems      []problem         `json:"problems"`
 }
 
 func (r *report) add(what, next string) { r.Problems = append(r.Problems, problem{what, next}) }
@@ -55,6 +58,12 @@ func (a app) doctor() int {
 	}
 	if settings.Workspace != "" {
 		r.Workspace = settings.Workspace
+	}
+	for origin, at := range settings.NotProduction {
+		if r.NotProduction == nil {
+			r.NotProduction = map[string]string{}
+		}
+		r.NotProduction[origin] = at.Date()
 	}
 	r.checkHosts()
 	found, e := a.inspect(r)
@@ -204,6 +213,9 @@ func (r *report) checkWorkspace() {
 func (r *report) text() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\nService: %s %s\nWorkspace: %s\nSettings: %s\n", named(), r.Service.State, r.Service.Version, r.Workspace, r.Config)
+	for _, origin := range slices.Sorted(maps.Keys(r.NotProduction)) {
+		fmt.Fprintf(&b, "Marked as not production: %s on %s\n", origin, r.NotProduction[origin])
+	}
 	for _, h := range r.Hosts {
 		fmt.Fprintf(&b, "Host for %s: %s %s\n", h.Browser, h.State, strings.Join(h.Extensions, " "))
 	}
@@ -218,7 +230,10 @@ func (r *report) text() string {
 				fmt.Fprintf(&b, ", update set %s (%s)", i.Instance.UpdateSet.Name, i.Instance.UpdateSet.State)
 			}
 			if i.Instance.Production {
-				b.WriteString(", production")
+				b.WriteString(", treated as production")
+				if date := r.NotProduction[i.Instance.Origin]; date != "" {
+					b.WriteString(" (marked as not production on " + date + ")")
+				}
 			}
 			b.WriteByte('\n')
 		}

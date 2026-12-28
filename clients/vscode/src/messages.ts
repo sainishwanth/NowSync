@@ -1,5 +1,5 @@
 // What the user reads. No editor types here, and never script text.
-import type { Job } from './contract';
+import type { Job, Review } from './contract';
 
 const words: Record<string, string> = {
   // The service refused or could not finish a request.
@@ -31,7 +31,7 @@ const words: Record<string, string> = {
   internal_error: 'The NowSync service failed. Run "nowsync doctor".',
   // Why a push was stopped, or what its evidence lacks.
   push_disabled: 'Push is turned off for this instance.',
-  production: 'This is a production instance, which is read-only.',
+  production: 'The production check blocked this push. Only for a known development or test instance: nowsync push not-production <origin>. If it is already marked, update the clients and review again.',
   field_read_only: 'NowSync only reads this field.',
   provider_read_only: 'The NowSync extension in the browser cannot push. Update it.',
   identity_changed: 'The signed-in user changed.',
@@ -56,6 +56,19 @@ const words: Record<string, string> = {
 
 export function explain(outcome: string): string {
   return words[outcome] ?? `The request failed (${outcome}).`;
+}
+
+// When the user marked an instance that NowSync treats as production. Anything but a date is no mark.
+export function markedSince({ production, notProductionSince: since }: Pick<Review, 'production' | 'notProductionSince'>): string | undefined {
+  return production && typeof since === 'string' && /^\d{4}-\d\d-\d\d$/.test(since) ? since : undefined;
+}
+
+export function markedText(since: string): string {
+  return `NowSync treats this instance as production. You marked it as not production on ${since}.`;
+}
+
+export function markedTitle(since: string): string {
+  return `Treated as production, marked as not production on ${since}`;
 }
 
 export function outcomeOf(error: unknown): string {

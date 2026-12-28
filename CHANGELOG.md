@@ -5,6 +5,13 @@
 - Fix scripts (`sys_script_fix.script`) can be pushed after a review, like the other writable fields. A push saves the text and does not run the script. Update the program and the browser extension together. The live check on a developer instance is still open.
 - An older browser extension that cannot push a field yet now gives "not sent, update the extension" instead of an unknown result.
 - `nowsync open` names Emacs too when no default editor is set.
+- NowSync often treats a clone of production as production too and refuses to push to it. If you know that it is a development or test instance, `nowsync push not-production <origin>` marks that one instance on your computer. It asks for the full host name. `nowsync push enable` is still a separate step. Every review and `nowsync doctor` show the mark and its date. `--remove` takes it back.
+- `nowsync push enable` refuses an instance that NowSync treats as production, if a connected browser can tell and you have not marked it. Every push is checked again.
+- An instance counts as production when any connected browser says so. A push is held if that decision or the mark is not the same as in its review. The settings are read once more right before the update goes to the browser.
+- Commands that change the settings at the same time no longer undo each other.
+- A review also ends when the clock is set back to before the review.
+- Update the program and the editor packages together. An older editor package cannot use the mark. The mark does not need a newer browser extension.
+- To go back to 0.2.1 or older, first remove every mark with `nowsync push not-production <origin> --remove`. Older programs refuse settings with a mark, so `nowsync install --rollback` stops before it changes anything and lists the marks.
 
 - Fixed four review findings in the browser extension: oversized 5xx replies to a PUT or PATCH now keep the 120-second write marker (oversized replies below 500 stay definite); **↻ Sets** now checks with the worker for a running or unclear write and shows the held state; a switch whose writes got definite answers but whose final check failed now keeps a non-blocking session record so the next verified read can still offer **Undo** or **Go back** (the record is ignored after 10 minutes and removed at the next check); and **↻ Sets** after an invalid search keeps the search box editable.
 

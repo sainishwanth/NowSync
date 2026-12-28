@@ -4,13 +4,13 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"github.com/sainishwanth/NowSync/internal/client"
 	"github.com/sainishwanth/NowSync/internal/diff"
 	p "github.com/sainishwanth/NowSync/internal/protocol"
 	"io"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/mattn/go-isatty"
@@ -27,16 +27,17 @@ func (a app) confirm() bool {
 	if a.yes {
 		return true
 	}
-	if !isatty.IsTerminal(os.Stdin.Fd()) {
+	typed, person := keyboard()
+	if !person {
 		fmt.Fprintln(a.stderr, "Non-interactive use requires --yes")
 		return false
 	}
 	fmt.Fprint(a.stderr, "Continue? [y/N] ")
-	answer, e := bufio.NewReader(os.Stdin).ReadString('\n')
+	answer, e := bufio.NewReader(typed).ReadString('\n')
 	return e == nil && strings.EqualFold(strings.TrimSpace(answer), "y")
 }
 
-var instanceOrigin = regexp.MustCompile(`^https://[a-z0-9][a-z0-9-]{0,62}\.service-now\.com$`)
+var instanceOrigin = config.Instance
 
 func (a app) setPush() int {
 	origin := a.args[0]
@@ -45,23 +46,35 @@ func (a app) setPush() int {
 		return 2
 	}
 	enable := a.action == "enable"
-	if enable {
-		if _, e := fmt.Fprintf(a.out, "Enable checked push for %s? An overlapping change between the last read and update can be overwritten. The revision check can only detect overlap afterwards. Production stays read-only.\n", origin); e != nil || !a.confirm() {
-			return 9
-		}
-	}
 	c, e := config.Load(a.places.Config)
 	if e != nil {
 		return a.fail(e, 1)
 	}
-	if c.Push == nil {
-		c.Push = map[string]config.Push{}
+	if enable {
+		if a.blockedByProduction(origin, c) {
+			return a.fail(errors.New("Push not enabled. NowSync treats "+origin+" as production.\nFor a known development or test instance, first run: nowsync push not-production "+origin), 9)
+		}
+		if _, e := fmt.Fprintf(a.out, "Enable checked push for %[1]s? An overlapping change between the last read and update can be overwritten. The revision check can only detect overlap afterwards. While NowSync treats an instance as production, it stays read-only unless you mark it with nowsync push not-production %[1]s\nEvery push is checked again.\n", origin); e != nil || !a.confirm() {
+			return 9
+		}
 	}
-	s := c.Push[origin]
-	s.Enabled = enable
-	c.Push[origin] = s
-	if e = config.Save(a.places.Config, c); e != nil {
-		return a.fail(e, 1)
+	var s config.Push
+	code, marked := 1, c.NotProduction[origin] != ""
+	_, e = config.Update(a.places.Config, func(c *config.Config) error {
+		if enable && marked && c.NotProduction[origin] == "" {
+			code = 9
+			return errors.New("Push not enabled. The mark of " + origin + " as not production was removed while the question was open. Nothing was changed.")
+		}
+		if c.Push == nil {
+			c.Push = map[string]config.Push{}
+		}
+		s = c.Push[origin]
+		s.Enabled = enable
+		c.Push[origin] = s
+		return nil
+	})
+	if e != nil {
+		return a.fail(e, code)
 	}
 	return a.print(s, fmt.Sprintf("%s checked push enabled=%t", origin, enable))
 }
@@ -176,16 +189,24 @@ func (a app) pushCommand(ctx context.Context, c *client.Client) int {
 	if r.UpdateSet != nil {
 		set = r.UpdateSet.Name + " " + r.UpdateSet.ID + " " + r.UpdateSet.State
 	}
-	_, e = fmt.Fprintf(a.out, "Checked push %s %s/%s.%s revision %s\nUser: %s %s\nScope: %s\nUpdate set: %s\nProduction: %t\n%s", r.Job.Origin, r.Job.Table, r.Job.RecordID, r.Job.Field, r.RemoteRevision, r.User.Name, r.User.ID, scope, set, r.Production, diff.Readable("server "+r.RemoteRevision, path, r.Remote, r.Local))
+	statement := ""
+	if r.NotProductionSince != nil {
+		statement = marked(*r.NotProductionSince) + "\n"
+	}
+	_, e = fmt.Fprintf(a.out, "Checked push %s %s/%s.%s revision %s\nUser: %s %s\nScope: %s\nUpdate set: %s\nTreat as production: %t\n%s%s", r.Job.Origin, r.Job.Table, r.Job.RecordID, r.Job.Field, r.RemoteRevision, r.User.Name, r.User.ID, scope, set, r.Production, statement, diff.Readable("server "+r.RemoteRevision, path, r.Remote, r.Local))
 	if e != nil {
 		return 1
 	}
 	if r.ReviewID == nil || len(r.Preconditions) > 0 {
 		return a.report(r.Job)
 	}
-	if !a.confirm() {
+	allowed := pushable(r)
+	if !allowed || !a.confirm() {
 		if _, e = call("edit.cancel", p.EditCancelParams{JobID: id}); e != nil {
 			return a.failed(e)
+		}
+		if !allowed {
+			return a.fail(&p.Refusal{Data: p.ErrorData{Outcome: "production"}}, 9)
 		}
 		return 9
 	}

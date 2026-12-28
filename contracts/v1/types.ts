@@ -51,6 +51,7 @@ export type ConflictResolveResult = {
   state: LocalState;
 };
 export type Count = number;
+export type Date = string;
 export type Disabled = {
   name: Key;
   reason: Reason;
@@ -116,6 +117,7 @@ export type EditReviewResult = {
   guard: Guard;
   job: Job;
   local: Text;
+  notProductionSince?: Date;
   preconditions: Outcome[];
   production: Boolean;
   remote: Text;
@@ -877,6 +879,7 @@ export type PushStatusResult = {
   defaultSet: Boolean;
   enabled: Boolean;
   guard: Guard;
+  notProductionSince?: Date;
   origin: Origin;
 };
 export type RPC = "2.0";
