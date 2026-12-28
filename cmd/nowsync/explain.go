@@ -37,6 +37,7 @@ var advice = map[p.Outcome][2]string{
 	"set_closed":            {"the current update set is not in progress", "choose another one in ServiceNow and push again"},
 	"default_set":           {"the current update set is the Default set of its scope", "choose another one in ServiceNow and push again"},
 	"default_set_unknown":   {"the browser did not say whether the current update set is the Default one", "update the extension, and check that you may read the update set in ServiceNow"},
+	"set_scope_unknown":     {"NowSync cannot read which application the current update set belongs to", "check the application of the set and your access to it in ServiceNow, then push again; if the read only failed just now, pushing again is enough"},
 	"stale_base":            {"the text on the instance has changed", "compare with nowsync diff <file> and choose with nowsync conflict <file>"},
 	"no_change":             {"the instance already has this text", "there is nothing to push"},
 	"approval_expired":      {"the review is too old", "push again to get a new one"},
@@ -51,8 +52,8 @@ var advice = map[p.Outcome][2]string{
 	"history_not_found":     {"this file has no saved version with this ID", "list the saved versions with nowsync history <file>"},
 	"scope_not_found":       {"the instance has no scope with this name, or does not show it to you", "check the name, such as x_acme_app or global"},
 	"provider_outdated":     {"the NowSync extension in the browser is too old for this", "update the extension"},
-	"set_unknown":           {"there is no current update set for you on this instance, or the instance does not show it", "choose one in ServiceNow and try again"},
-	"list_changed":          {"entries were added or removed while the update set was read, so no review is shown", "wait until nobody changes it and run the command again"},
+	"set_unknown":           {"there is no current update set for you on this instance, the instance does not show it, or it could not be read just now", "choose one in ServiceNow if there is none, and try again"},
+	"list_changed":          {"entries were added or removed while the update set was read, so nothing is shown", "wait until nobody changes it and run the command again"},
 	"unsupported":           {"the running service does not support this", "run nowsync stop and try again"},
 	"internal_error":        {"the service failed", "run nowsync doctor"},
 }

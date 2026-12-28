@@ -172,7 +172,14 @@ test('report explains a missing update set', function(t)
   local fake = opened(t)
   fake.answers['report.updates'] = function() return nil, 'set_unknown' end
   vim.cmd('NowSyncLocal report')
-  t.note('no current update set')
+  t.note('no current update set.*could not be read just now.*ry again')
+end)
+
+test('report explains that the entries changed meanwhile', function(t)
+  local fake = opened(t)
+  fake.answers['report.updates'] = function() return nil, 'list_changed' end
+  vim.cmd('NowSyncLocal report')
+  t.note('added or removed while the update set was read, so nothing is shown')
 end)
 
 test('report explains that the account may not read update sets', function(t)

@@ -58,13 +58,13 @@ The other way round, an extension that does not know an operation answers `metho
 
 | Operation | From | Input → output |
 |---|---|---|
-| `provider.register` | browser | Origin, user, session scope, update set, production flag → `connection`. Send it once per connected instance, and again whenever user, scope or update set changes: the newest registration replaces the previous one for that origin. If only scope or update set changed, the connection stays the same, but an approved push needs a new review. Leave `scope` or `updateSet` out when unknown; never guess. `updateSet.isDefault` is `is_default` of that set. Leave it out when it cannot be read: the push is then held with `default_set_unknown`. |
+| `provider.register` | browser | Origin, user, session scope, update set, production flag → `connection`. Send it once per connected instance, and again whenever user, scope or update set changes: the newest registration replaces the previous one for that origin. If only scope or update set changed, the connection stays the same, but an approved push needs a new review. Leave `scope` or `updateSet` out when unknown; never guess. `updateSet.isDefault` is `is_default` of that set. Leave it out when it cannot be read: the push is then held with `default_set_unknown`. `scope` is the application of that set. When there is a set but its application cannot be read, leave `scope` out, also if a preference names one: the push is then held with `set_scope_unknown`. |
 | `field.open` | any | Origin, table, record, field, `preferredEditor` → file and route. Reads the record, writes the file, opens the editor. |
 | `field.refresh` | editor, cli | Path → file state. Reads the record again and updates the file if nothing local would be lost. |
 | `field.diff` | editor, cli | Path → `base`, `local` and `remote` text. Reads the record; writes nothing. |
 | `field.compare` | cli | Path and exactly one of `historyId` and `origin` → `local` and `other` text with the origin and revision of both. `historyId` reads a saved version without a browser and returns its `history` entry. `origin` reads the same table, record and field there; it never looks for another record. Writes nothing, and does not count as the review for `conflict.resolve`. |
 | `scope.list` | cli | Origin and scope name → `fields` that can be opened, `skipped` tables that are not supported, and `problems`: supported tables whose records could not all be listed. Reads names only; writes nothing. It can take several reads, so allow minutes for a large scope. |
-| `report.updates` | editor, cli | Origin → `user`, `updateSet` and `records` of the current update set, read again now. `hidden` counts the entries that the instance does not show to this user; `unnamed` counts entries that name no single record by sys_id, such as dictionary entries. `set_unknown` when no current update set can be seen. Reads only; a page that fails fails the whole report. Allow minutes for a large set. |
+| `report.updates` | editor, cli | Origin → `user`, `updateSet` and `records` of the current update set, read again now. `hidden` counts the entries that the instance does not show to this user; `unnamed` counts entries that name no single record by sys_id, such as dictionary entries. `set_unknown` when no current update set can be seen. `list_changed` when entries came or went during two readings, by the same rule as in a [review](#review). Reads only; a page that fails fails the whole report. Allow minutes for a large set. |
 | `review.list` | editor, cli | Origin and optional `updateSetId` (default: the current set, read again now) → `user`, `updateSet`, `entries`, `hidden`, `attention` and `overlaps`. See [Review](#review). `set_unknown` when there is no current set, or the instance does not show the one with this ID. `field_unavailable` with `access: "denied"` when the user may not read update sets, also when that is why no current set is known. `too_large` above 10,000 entries, or when the entries do not fit into one message. `list_changed` when entries came or went during two readings. Reads only, and never the payload; a page of the list that fails fails the whole review. Allow minutes for a large set. |
 | `workspace.resolve` | editor, cli | Path → origin, table, record, field and whether the file differs from its base. After a push whose text did not become the base, a file with the old text is `modified` too, because the instance may have the pushed one. No network. |
 | `editor.register` | editor | Surface, actions, optional folder open in this editor → `sessionId`, `workspaceRoot`. Lasts as long as the connection. |
@@ -99,7 +99,8 @@ For provider.capture return all sys_update_xml entries for exactly the requested
 the entry’s own sys_mod_count. Return [] only for known absence. Report inaccessible evidence as capture_unknown.
 For provider.update check the supplied account, scope, set and record revision, and again that the set is in progress, belongs
 to the supplied scope and is not a default one (`is_default`, or the name "Default"), then PATCH the single allowlisted field
-once. Store whatever has to be stored before these checks, so that nothing waits between them and the PATCH. Never retry.
+once. Read the signed-in user first and again with the last of these checks, and refuse if it changed. Store whatever has to be
+stored before these checks, so that nothing waits between them and the PATCH, and count the time for that towards the deadline. Never retry.
 Return the updated record metadata. Use update_rejected only for a definite refusal.
 
 Once the PATCH was handed to the instance, answer every failure with `instance_unavailable`. The service relies on it:
@@ -237,7 +238,7 @@ Every error has `error.data.outcome`. `message` repeats it and is not meant for 
 | -32000 | `scope_not_found` | The instance has no scope with this name, or does not show it: check the name |
 | -32000 | `provider_outdated` | The browser extension does not know this operation: update it |
 | -32000 | `list_changed` | Entries were added or removed while the update set was read: try again when nobody changes it |
-| -32000 | `set_unknown` | No current update set can be seen for this user: choose one in ServiceNow |
+| -32000 | `set_unknown` | No current update set can be seen for this user, or it could not be read just now: try again, or choose one in ServiceNow |
 | -32000 | `job_active` | Only held, conflict, rejected and abandoned jobs can be discarded: cancel a job that was not sent, check an unknown one |
 | -32000 | `no_text` | The job no longer holds its text |
 | -32000 | `queue_full` | Unfinished, rejected and abandoned jobs fill the queue: export and discard some |
@@ -248,6 +249,7 @@ Reasons in `preconditions` and `problems` that need an explanation:
 |---|---|
 | `default_set` | The current update set is a default one, whatever its name. No setting allows this |
 | `default_set_unknown` | The browser did not say whether it is, as with an older extension or an unreadable set |
+| `set_scope_unknown` | The browser named the set but no scope, because it could not read the application of the set. The last check before the PATCH needs it. A service from before this reason holds the push with `scope_unknown`. A client from before it refuses the reply or shows the bare reason, and gets no `reviewId` |
 | `not_sent` | The update never left the browser. The next problem is the reason |
 
 ## Worked example: open

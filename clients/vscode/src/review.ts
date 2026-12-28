@@ -9,7 +9,7 @@ import type { Link } from './versions';
 // Where the general words speak of a field.
 const words: Record<string, string> = {
   field_unavailable: noSets,
-  set_unknown: 'There is no current update set, or the instance does not show it. Choose one in ServiceNow and check your roles. Reading update sets usually needs an administrator role.',
+  set_unknown: 'There is no current update set, the instance does not show it, or it could not be read just now. Try again, choose one in ServiceNow if there is none, and check your roles. Reading update sets usually needs an administrator role.',
   too_large: 'The update set is too large for a review: it has more than 10,000 entries or more than 8 MiB of text. Open it in ServiceNow.',
   account_ambiguous: 'Two browsers are signed in to this instance with different accounts. Disconnect the instance in one of them.',
 };

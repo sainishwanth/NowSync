@@ -208,8 +208,8 @@ export async function identity(origin:string): Promise<Instance> {
       ? 'global' : valueOf(preferences, 'apps.current_app');
     // apps.current_app can still name the old scope after the picker has switched.
     const current = await optional(updateSet(fetch, setId));
-    const application = current?.application;
-    const scope = await optional(sessionScope(fetch, application === 'global' || isRecordId(application) ? application : chosen));
+    // A set without a readable application gets no scope. The service then holds a push at the review, because the last check would refuse it.
+    const scope = await optional(sessionScope(fetch, current ? current.application : chosen));
     return {origin, user, ...(scope && {scope}), ...(current && {updateSet:current.set}), production:isProduction(origin, properties)};
   });
 }
@@ -392,16 +392,19 @@ export async function update(p:ProviderUpdateParams, connected = ()=>true): Prom
   const begun = {sent:false};
   // Storing the marker takes time in which the user can choose another set. So it comes before the checks, not between them
   // and the request. If the worker is stopped during the checks, the marker stays and only makes the next write wait.
+  // The marker counts from the time before it is stored, and so does the deadline: a request must not outlive its marker.
+  const end = Date.now() + readTime;
   await mark(p.origin, {phase:'push'});
   try {
-    return await inTab(p.origin, readTime, async fetch => {
+    return await inTab(p.origin, end - Date.now(), async fetch => {
       const user = await signedIn(fetch);
       const got = await updateSet(fetch, p.updateSetId), set = got?.set;
       // The same rules as in the service, applied again right before the request.
       if (!set || set.isDefault !== false || namedDefault(set.name) || set.state !== 'in progress' || got.application !== p.scopeId) throw new Refusal('update_rejected');
       const target = await record(fetch, p.table, p.recordId, 'sys_id,sys_mod_count,sys_scope');
-      const current = await currentSet(fetch, user);
-      if (user.id !== p.userId || !('row' in target) || target.row.sys_mod_count !== p.revision || target.row.sys_scope !== p.scopeId || current !== p.updateSetId) throw new Refusal('update_rejected');
+      // The user can change between the checks, and an administrator may read the preference of the old one. So ask again who it is.
+      const [current,after] = await Promise.all([currentSet(fetch, user), signedIn(fetch)]);
+      if (user.id !== p.userId || after.id !== user.id || !('row' in target) || target.row.sys_mod_count !== p.revision || target.row.sys_scope !== p.scopeId || current !== p.updateSetId) throw new Refusal('update_rejected');
       const body = JSON.stringify({[p.field]:p.text});
       // Disconnect can come at any time. Nothing may wait between this check and the request.
       if (!connected()) throw new Unsent();

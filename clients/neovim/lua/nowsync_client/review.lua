@@ -11,7 +11,7 @@ local M = {}
 local problems = {
   account_ambiguous = 'two browsers are signed in with different accounts. Disconnect the instance in one of them',
   field_unavailable = messages.no_sets,
-  set_unknown = 'no current update set can be seen. Choose one in ServiceNow and check your roles. Reading update sets usually needs an administrator role',
+  set_unknown = 'no current update set can be seen, or it could not be read just now. Try again, choose one in ServiceNow if there is none, and check your roles. Reading update sets usually needs an administrator role',
   too_large = 'the update set is too large for a review: it has more than 10,000 entries or more than 8 MiB of text. Open it in ServiceNow',
 }
 

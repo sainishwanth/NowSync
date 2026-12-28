@@ -18,7 +18,7 @@ var setID = regexp.MustCompile(`^[a-f0-9]{32}$`)
 var reviewAdvice = func() map[p.Outcome]string {
 	advice := maps.Clone(reportAdvice)
 	advice["too_large"] = "the update set is too large for a review: it has more than 10,000 entries or more than 8 MiB of text; open it in ServiceNow"
-	advice["set_unknown"] = "there is no current update set for you on this instance, or the instance does not show it; choose one in ServiceNow and check your roles: reading update sets usually needs an administrator role"
+	advice["set_unknown"] = "there is no current update set for you on this instance, the instance does not show it, or it could not be read just now; try again, choose one in ServiceNow if there is none, and check your roles: reading update sets usually needs an administrator role"
 	return advice
 }()
 

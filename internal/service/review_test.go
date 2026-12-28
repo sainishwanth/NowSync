@@ -363,6 +363,30 @@ func TestReviewSurvivesFailedOverlaps(t *testing.T) {
 	}
 }
 
+// The time for the overlaps is one for all requests. Each of them alone stays far below its own limit here.
+func TestReviewStopsTheOverlapsAfterTheirTime(t *testing.T) {
+	if limit := newHub(nil, Options{}).wait.overlaps; limit != time.Minute {
+		t.Error("the contract promises 60 seconds, not", limit)
+	}
+	s := &reviewed{set: reviewSet}
+	for i := range 1000 {
+		s.entries = append(s.entries, entry(i+1, include(i+1)))
+	}
+	h, b, c := reviewParties(t, "cli", s)
+	h.wait.overlaps = 300 * time.Millisecond
+	b.on("provider.reviewPage", func(params string) string {
+		if strings.Contains(params, `"names"`) {
+			time.Sleep(100 * time.Millisecond)
+		}
+		return s.answer(params)
+	})
+	// 20 requests of 100 ms each.
+	r := c.reviewList(reviewAcme)
+	if o := r.Overlaps; len(r.Entries) != 1000 || o.Checked > 150 || o.Checked+o.NotChecked != 1000 || o.Complete || o.Outcome == nil || *o.Outcome != "timeout" || !strings.Contains(o.Notes[0], "took too long") {
+		t.Fatalf("%d entries, %+v", len(r.Entries), o)
+	}
+}
+
 // Without a current set, the question whether the user may read sets can fail for other reasons. The user needs to hear those.
 func TestReviewWithoutASetPassesOnTheProblem(t *testing.T) {
 	h, b, c := reviewParties(t, "cli", &reviewed{set: reviewSet, entries: []string{entry(1, include(9))}})

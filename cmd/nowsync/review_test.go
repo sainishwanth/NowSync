@@ -239,6 +239,7 @@ func TestReviewWithoutAnAnswer(t *testing.T) {
 	s := &changed{noSet: true}
 	reviewBrowser(t, bin, s)
 	refused("no current update set")
+	refused("could not be read just now; try again")
 	refused("usually needs an administrator role")
 	refused("no update set with this sys_id", "--set", recordID(9))
 	refused("usually needs an administrator role", "--set", recordID(9))
@@ -262,7 +263,7 @@ func TestReviewWithoutAnAnswer(t *testing.T) {
 	s.set(func() {
 		s.refuse, s.count, s.entries = "", 1, []string{`{"id":"` + recordID(101) + `"}`, `{"id":"` + recordID(102) + `"}`}
 	})
-	refused("entries were added or removed while the update set was read, so no review is shown; wait until nobody changes it and run the command again")
+	refused("entries were added or removed while the update set was read, so nothing is shown; wait until nobody changes it and run the command again")
 	s.set(func() { s.count, s.entries = 4_000_000_000, nil })
 	refused("more than 10,000 entries or more than 8 MiB of text")
 }

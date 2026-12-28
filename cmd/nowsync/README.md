@@ -157,6 +157,8 @@ Records: 2; hidden: 1; entries without a sys_id: 1
   content, so there is no sys_id to print. They are counted, not listed.
 - If no browser is connected, or there is no current update set that NowSync can see, the command says so, prints no
   records and exits with 9. A report that fails half-way prints no records either.
+- If entries are added or removed while the list is read, the command reads it once more. If that happens again, it gives 9 and
+  prints no records. It notices a changed count, order or repeated entry, not every possible change.
 - With `--json` the report is one object: `origin`, `user`, `updateSet`, `records`, `hidden` and `unnamed`.
 - The extension must be of the same version as nowsync.
 

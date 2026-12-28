@@ -139,7 +139,8 @@
         "default_set_unknown",
         "no_text",
         "not_sent",
-        "list_changed"
+        "list_changed",
+        "set_scope_unknown"
       ]
     },
     "State": {

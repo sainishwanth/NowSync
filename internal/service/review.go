@@ -115,46 +115,55 @@ func (h *hub) whyNoSet(ctx context.Context, b *browser.Provider) error {
 	return domain.SetUnknown
 }
 
-// reviewRows reads the pages after the first one. Entries can come and go meanwhile, so
-// that a page repeats or skips some. When that shows, the list is read once more from
-// the start. It returns the first page of the reading that the rows are from.
+// reviewRows reads the pages after the first one, as wholeList does.
 func (h *hub) reviewRows(ctx context.Context, from *browser.Provider, first p.ProviderReviewPageResult) (p.ProviderReviewPageResult, []p.ReviewRow, error) {
+	return wholeList(first, func(offset uint32) (p.ProviderReviewPageResult, error) {
+		return h.reviewPage(ctx, from, first.UpdateSetID, offset)
+	}, func(page p.ProviderReviewPageResult) (uint32, []p.ReviewRow) { return page.Count, page.Entries }, func(row p.ReviewRow) string { return row.ID })
+}
+
+// wholeList reads the pages after the first one. Entries can come and go meanwhile, so
+// that a page repeats or skips some. When that shows, the list is read once more from
+// the start. It returns the first page of the reading that the entries are from.
+func wholeList[P, E any](first P, read func(offset uint32) (P, error), look func(P) (count uint32, entries []E), id func(E) string) (P, []E, error) {
 	for again := false; ; again = true {
 		if again {
 			var err error
-			if first, err = h.reviewPage(ctx, from, first.UpdateSetID, 0); err != nil {
+			if first, err = read(0); err != nil {
 				return first, nil, err
 			}
 		}
-		rows, err := h.reviewScan(ctx, from, first)
+		entries, err := scanList(first, read, look, id)
 		if err != domain.ListChanged || again {
-			return first, rows, err
+			return first, entries, err
 		}
 	}
 }
 
-// reviewScan fails with ListChanged when the pages do not fit together. It cannot see
+// scanList fails with ListChanged when the pages do not fit together. It cannot see
 // every change: one entry less and one more can leave the count and the order alone.
-func (h *hub) reviewScan(ctx context.Context, from *browser.Provider, page p.ProviderReviewPageResult) ([]p.ReviewRow, error) {
-	var rows []p.ReviewRow
-	count, set, last := page.Count, page.UpdateSetID, ""
+func scanList[P, E any](page P, read func(offset uint32) (P, error), look func(P) (count uint32, entries []E), id func(E) string) ([]E, error) {
+	var all []E
+	total, _ := look(page)
+	last := ""
 	for offset := uint32(0); ; {
-		if page.Count != count || len(page.Entries) > int(count-offset) {
+		count, entries := look(page)
+		if count != total || len(entries) > int(total-offset) {
 			return nil, domain.ListChanged
 		}
-		for _, row := range page.Entries {
+		for _, entry := range entries {
 			// The entries are in order of the ID, so none can come twice.
-			if row.ID <= last {
+			if id(entry) <= last {
 				return nil, domain.ListChanged
 			}
-			last = row.ID
-			rows = append(rows, row)
+			last = id(entry)
+			all = append(all, entry)
 		}
-		if offset += pageSize; offset >= count {
-			return rows, nil
+		if offset += pageSize; offset >= total {
+			return all, nil
 		}
 		var err error
-		if page, err = h.reviewPage(ctx, from, set, offset); err != nil {
+		if page, err = read(offset); err != nil {
 			return nil, err
 		}
 	}

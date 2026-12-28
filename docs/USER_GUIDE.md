@@ -368,7 +368,7 @@ nowsync push enable https://acmedev.service-now.com
 
 Read the question. It says that an overlapping change between the last read and the update can be overwritten, and that the revision check can only detect that afterwards. Production stays read-only. Answer `y` to turn it on. Any other answer leaves it off. `nowsync push disable https://acmedev.service-now.com` turns it off again. In a script, add `--yes` to the enable command. Without a terminal, enable and push refuse to continue unless you passed `--yes`.
 
-Use an in-progress update set. NowSync blocks a set marked as default even if renamed, and any set named `Default` (ignoring case and surrounding spaces). It checks at review and again before sending. A missing or unreadable `is_default` flag blocks approval (`default_set_unknown`); the old `defaultSet` setting cannot override this. The application scope must match the record and the signed-in user must match the one who opened the file. Changing scope or update set invalidates the approval, not the connection. Start a fresh review.
+Use an in-progress update set. NowSync blocks a set marked as default even if renamed, and any set named `Default` (ignoring case and surrounding spaces). It checks at review and again before sending. A missing or unreadable `is_default` flag blocks approval (`default_set_unknown`); the old `defaultSet` setting cannot override this. If the application of the set cannot be read, the review holds the push too (`set_scope_unknown`). The application scope must match the record and the signed-in user must match the one who opened the file. Changing scope or update set invalidates the approval, not the connection. Start a fresh review.
 
 Then:
 

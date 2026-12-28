@@ -36,6 +36,9 @@
 (ert-deftest nowsync-explains-every-outcome ()
   (should (string-match-p "update set switch.*earlier push.*two minutes.*NowSync popup"
                           (nowsync--explain '((outcome . "provider_unavailable")))))
+  (should (string-match-p "cannot read which application the current update set belongs to.*push again"
+                          (nowsync--explain '((outcome . "set_scope_unknown")))))
+  (should (string-match-p "could not be read just now.*try again" (nowsync--explain '((outcome . "set_unknown")))))
   (let* ((schema (with-temp-buffer (insert-file-contents (concat nowsync-test--repo "contracts/v1/schema.json")) (nowsync--parse (encode-coding-string (buffer-string) 'utf-8))))
          (outcomes (alist-get 'enum (alist-get 'Outcome (alist-get '$defs schema)))))
     (should (> (length outcomes) 30))

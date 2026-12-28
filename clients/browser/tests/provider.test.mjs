@@ -36,10 +36,12 @@ test('identity: an unreadable default flag is left out, not guessed',async()=>{
   remote.hidden.add('sys_update_set.is_default');
   assert.deepEqual((await identity(origin)).updateSet,known);
 });
-test('identity: a hidden, empty or invalid set application falls back to the preference',async()=>{
+// The last check before a push needs the application of the set. The service holds the push at the review when no scope comes with a set.
+test('identity: the preference does not stand in for a hidden, empty or invalid set application',async()=>{
   for (const application of [undefined,'','invalid']) {
     remote.tables.sys_update_set[0].application=application;
-    assert.equal((await identity(origin)).scope?.id,ids.scope);
+    const got=await identity(origin);
+    assert.deepEqual([got.updateSet?.id,got.scope],[ids.set,undefined]);
   }
 });
 

@@ -160,7 +160,7 @@ test('each reason for a missing review has its own text', async t => {
   const texts = new Set();
   const reasons = {
     field_unavailable: /Your account may not read update sets on this instance\. This usually needs an administrator role/, not_signed_in: /not signed in/,
-    too_large: /more than 10,000 entries or more than 8 MiB of text/, set_unknown: /no current update set.*usually needs an administrator role/, list_changed: /added or removed while the update set was read.*again/,
+    too_large: /more than 10,000 entries or more than 8 MiB of text/, set_unknown: /no current update set.*could not be read just now.*try again.*usually needs an administrator role/i, list_changed: /added or removed while the update set was read.*again/,
     provider_unavailable: /No browser is connected/, provider_disconnected: /disconnected/, provider_outdated: /extension in the browser is too old/, account_ambiguous: /different accounts/,
   };
   for (const [outcome, text] of Object.entries(reasons)) {

@@ -143,7 +143,7 @@ end)
 -- In a fixed order, because the runner starts each test by its number.
 for outcome, text in vim.spairs({ field_unavailable = 'your account may not read update sets on this instance%. This usually needs an administrator role',
   not_signed_in = 'not signed in', too_large = 'more than 10,000 entries or more than 8 MiB of text',
-  list_changed = 'added or removed while the update set was read.*again', set_unknown = 'no current update set.*usually needs an administrator role', provider_unavailable = 'no browser is connected', provider_disconnected = 'the browser disconnected',
+  list_changed = 'added or removed while the update set was read.*again', set_unknown = 'no current update set.*could not be read just now.*ry again.*usually needs an administrator role', provider_unavailable = 'no browser is connected', provider_disconnected = 'the browser disconnected',
   provider_outdated = 'extension does not know this operation', account_ambiguous = 'Disconnect the instance in one' }) do
   test('review explains ' .. outcome, function(t)
     opened(t, function() return nil, outcome, outcome == 'field_unavailable' and { access = 'denied' } or nil end)

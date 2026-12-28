@@ -149,4 +149,6 @@ func TestReportWithoutAnAnswer(t *testing.T) {
 	refused("your account may not read update sets on this instance; this usually needs an administrator role")
 	s.set(func() { s.refuse, s.count = "", 4_000_000_000 })
 	refused("too many entries")
+	s.set(func() { s.count, s.entries = 1, append(s.entries, `{"id":"`+recordID(102)+`"}`) })
+	refused("entries were added or removed while the update set was read, so nothing is shown; wait until nobody changes it and run the command again")
 }
