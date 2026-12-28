@@ -41,6 +41,9 @@ func (s *changed) reply(method string, params []byte) string {
 	case "provider.identity":
 		return `"result":` + s.identity()
 	case "provider.updates":
+		if s.refuse == "denied" {
+			return fmt.Sprintf(`"result":{"origin":"%s","userId":"%s","updateSetId":"%s","offset":0,"access":"denied","count":0,"entries":[]}`, origin, devUser, acmeSet)
+		}
 		if s.refuse != "" {
 			return refusal(s.refuse)
 		}
@@ -142,6 +145,8 @@ func TestReportWithoutAnAnswer(t *testing.T) {
 	refused("no current update set")
 	s.set(func() { s.noSet, s.refuse = false, "method_not_found" })
 	refused("extension in the browser is too old")
+	s.set(func() { s.refuse = "denied" })
+	refused("your account may not read update sets on this instance; this usually needs an administrator role")
 	s.set(func() { s.refuse, s.count = "", 4_000_000_000 })
 	refused("too many entries")
 }

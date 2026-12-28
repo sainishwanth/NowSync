@@ -183,23 +183,31 @@ function isProduction(origin:string, properties:Row[]|undefined) {
 // own returns the preferences only when each one is of this user and has a name that was asked for. An instance that ignores
 // a condition answers with rows of other users, and their update set must not count as the one of this user.
 const own = (rows:Row[], user:User, names:string[]) => rows.every(row => row?.user === user.id && names.includes(row.name as string)) ? rows : undefined;
+const valueOf = (rows:Row[]|undefined, name:string) => {
+  const values = new Set(rows?.filter(row => row.name === name).map(row => row.value));
+  return values.size === 1 ? [...values][0] : undefined;
+};
+
+// currentSet asks for the preference of the current update set alone.
+async function currentSet(fetch:Fetch, user:User) {
+  const rows = await list(fetch, 'sys_user_preference', `user=${user.id}^name=sys_update_set`, 'user,name,value', 10);
+  return valueOf(own(rows, user, ['sys_update_set']), 'sys_update_set');
+}
 
 export async function identity(origin:string): Promise<Instance> {
   return inTab(origin, identityTime, async fetch => {
     const user = await signedIn(fetch);
-    const [preferences,properties] = await Promise.all([
-      optional(list(fetch, 'sys_user_preference', `user=${user.id}^nameINsys_update_set,apps.current_app`, 'user,name,value', 10)
-        .then(rows => own(rows, user, ['sys_update_set','apps.current_app']))),
+    const [rows,properties] = await Promise.all([
+      optional(list(fetch, 'sys_user_preference', `user=${user.id}^nameINsys_update_set,apps.current_app`, 'user,name,value', 10)),
       optional(list(fetch, 'sys_properties', 'name=glide.installation.production', 'value'))]);
-    const preference = (name:string) => {
-      const values = new Set(preferences?.filter(p => p.name === name).map(p => p.value));
-      return values.size === 1 ? [...values][0] : undefined;
-    };
+    const preferences = rows && own(rows, user, ['sys_update_set','apps.current_app']);
+    // One odd row spoils the whole answer. If it is the scope preference, the set can still be read alone.
+    const setId = rows && !preferences ? await optional(currentSet(fetch, user)) : valueOf(preferences, 'sys_update_set');
     // Without a saved choice the session works in global. An empty list proves nothing: access rules may have hidden the rows.
     const chosen = preferences?.some(p => p.name === 'sys_update_set') && preferences.every(p => p.name === 'sys_update_set')
-      ? 'global' : preference('apps.current_app');
+      ? 'global' : valueOf(preferences, 'apps.current_app');
     // apps.current_app can still name the old scope after the picker has switched.
-    const current = await optional(updateSet(fetch, preference('sys_update_set')));
+    const current = await optional(updateSet(fetch, setId));
     const application = current?.application;
     const scope = await optional(sessionScope(fetch, application === 'global' || isRecordId(application) ? application : chosen));
     return {origin, user, ...(scope && {scope}), ...(current && {updateSet:current.set}), production:isProduction(origin, properties)};
@@ -299,10 +307,11 @@ export async function updates({origin,updateSetId,offset,limit}:ProviderUpdatesP
     const got = 'access' in total ? total : await result(fetch, table('sys_update_xml', 'sys_id,name,target_name,update_set',
       `update_set=${updateSetId}^ORDERBYsys_id`, limit) + `&sysparm_offset=${offset}`);
     if ((await signedIn(fetch)).id !== user.id) throw new Refusal('identity_changed');
-    if ('access' in total) return {...reply, access:total.access, count:0, entries:[]};
+    // The count can be there although the entries are refused. That is neither an empty set nor a set of hidden entries.
+    if ('access' in got && got.access === 'denied') return {...reply, access:'denied', count:0, entries:[]};
+    if ('access' in total || 'access' in got) throw new Refusal('instance_unavailable');
     const count = Number(counted((total.value as any)?.stats?.count) ?? NaN);
     if (!(count <= 0xffffffff)) throw new Refusal('instance_unavailable');
-    if ('access' in got) return {...reply, access:'present', count, entries:[]};
     if (!Array.isArray(got.value) || got.value.length > limit) throw new Refusal('instance_unavailable');
     const entries = (got.value as Row[]).flatMap((row):UpdateEntry[] => {
       const {sys_id:id, name, target_name:label, update_set:set} = row ?? {};
@@ -379,42 +388,42 @@ const counted = (v:unknown) => typeof v === 'string' && /^[0-9]{1,10}$/.test(v) 
 // The marker answers another question: can this request still arrive later? After an answer it cannot.
 export async function update(p:ProviderUpdateParams, connected = ()=>true): Promise<ProviderUpdateResult> {
   const begun = {sent:false};
-  return inTab(p.origin, readTime, async fetch => {
-    const user = await signedIn(fetch);
-    const set = (await updateSet(fetch, p.updateSetId))?.set;
-    // The same rule as in the service, applied again right before the request.
-    if (!set || set.isDefault !== false || namedDefault(set.name)) throw new Refusal('update_rejected');
-    const got = await record(fetch, p.table, p.recordId, 'sys_id,sys_mod_count,sys_scope');
-    const prefs = await result(fetch, table('sys_user_preference', 'user,name,value', `user=${user.id}^name=sys_update_set`, 10));
-    const values = !('access' in prefs) && Array.isArray(prefs.value) ? own(prefs.value, user, ['sys_update_set'])?.map(row => row.value) : undefined;
-    const current = values && new Set(values).size === 1 ? values[0] : undefined;
-    if (user.id !== p.userId || !('row' in got) || got.row.sys_mod_count !== p.revision || got.row.sys_scope !== p.scopeId || current !== p.updateSetId) throw new Refusal('update_rejected');
-    let body:string;
-    try { body = JSON.stringify({[p.field]:p.text}); }
-    catch { throw new Refusal('update_rejected'); }
-    await mark(p.origin, {phase:'push'});
-    // Disconnect can come at any time. Nothing may wait between this check and the request.
-    if (!connected()) {
-      await unmark(p.origin);
-      throw new Unsent();
-    }
-    begun.sent = true;
-    let reply;
-    try { reply = await fetch(`/api/now/table/${p.table}/${p.recordId}`, body); }
-    catch (e) {
-      if (isDefinite(e)) await unmark(p.origin);
-      throw e;
-    }
-    if (isDefinite(reply)) await unmark(p.origin);
-    let answer:any;
-    try { answer = JSON.parse(reply.body); } catch { throw new Refusal('instance_unavailable'); }
-    const row = answer?.result;
-    const revision = counted(row?.sys_mod_count);
-    const updatedOn = typeof row?.sys_updated_on === 'string' ? row.sys_updated_on : '';
-    const updatedBy = typeof row?.sys_updated_by === 'string' ? row.sys_updated_by : '';
-    if (reply.status !== 200 || row?.sys_id !== p.recordId || !revision || !stamp.test(updatedOn) || !isLabel(updatedBy)) throw new Refusal('instance_unavailable');
-    return {origin:p.origin, table:p.table, recordId:p.recordId, revision, updatedOn, updatedBy};
-  }, begun);
+  // Storing the marker takes time in which the user can choose another set. So it comes before the checks, not between them
+  // and the request. If the worker is stopped during the checks, the marker stays and only makes the next write wait.
+  await mark(p.origin, {phase:'push'});
+  try {
+    return await inTab(p.origin, readTime, async fetch => {
+      const user = await signedIn(fetch);
+      const got = await updateSet(fetch, p.updateSetId), set = got?.set;
+      // The same rules as in the service, applied again right before the request.
+      if (!set || set.isDefault !== false || namedDefault(set.name) || set.state !== 'in progress' || got.application !== p.scopeId) throw new Refusal('update_rejected');
+      const target = await record(fetch, p.table, p.recordId, 'sys_id,sys_mod_count,sys_scope');
+      const current = await currentSet(fetch, user);
+      if (user.id !== p.userId || !('row' in target) || target.row.sys_mod_count !== p.revision || target.row.sys_scope !== p.scopeId || current !== p.updateSetId) throw new Refusal('update_rejected');
+      const body = JSON.stringify({[p.field]:p.text});
+      // Disconnect can come at any time. Nothing may wait between this check and the request.
+      if (!connected()) throw new Unsent();
+      begun.sent = true;
+      let reply;
+      try { reply = await fetch(`/api/now/table/${p.table}/${p.recordId}`, body); }
+      catch (e) {
+        if (isDefinite(e)) await unmark(p.origin);
+        throw e;
+      }
+      if (isDefinite(reply)) await unmark(p.origin);
+      let answer:any;
+      try { answer = JSON.parse(reply.body); } catch { throw new Refusal('instance_unavailable'); }
+      const row = answer?.result;
+      const revision = counted(row?.sys_mod_count);
+      const updatedOn = typeof row?.sys_updated_on === 'string' ? row.sys_updated_on : '';
+      const updatedBy = typeof row?.sys_updated_by === 'string' ? row.sys_updated_by : '';
+      if (reply.status !== 200 || row?.sys_id !== p.recordId || !revision || !stamp.test(updatedOn) || !isLabel(updatedBy)) throw new Refusal('instance_unavailable');
+      return {origin:p.origin, table:p.table, recordId:p.recordId, revision, updatedOn, updatedBy};
+    }, begun);
+  } finally {
+    // Nothing was sent, so nothing can arrive later.
+    if (!begun.sent) await unmark(p.origin);
+  }
 }
 
 // capture lists the update-set entries for this record. It does not decide whether one of them is ours.

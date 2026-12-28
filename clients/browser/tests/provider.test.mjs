@@ -93,6 +93,41 @@ test('identity: preferences without a visible owner are not used',async()=>{
   const got=await identity(origin);
   assert.deepEqual([got.updateSet,got.scope],[undefined,undefined]);
 });
+// The scope preference is read together with the set. When it is odd, the set is read once more alone.
+const combined=(rows,alone)=>{remote.before=path=>{
+  const query=new URL(path,origin).searchParams.get('sysparm_query'), result=query?.includes('^nameIN')?rows:query?.includes('^name=sys_update_set')?alone:undefined;
+  return result && {status:200,type:'application/json',body:JSON.stringify({result})};
+}};
+const preferenceReads=()=>remote.calls.filter(c=>c.includes('/sys_user_preference?')).map(c=>new URL(c,origin).searchParams.get('sysparm_query'));
+for (const [name,row] of [
+  ['its name in other letters',{user:ids.user,name:'Apps.Current_App',value:'global'}],['no visible name',{user:ids.user,value:'global'}],
+  ['no visible owner',{name:'apps.current_app',value:'global'}],['another owner',{user:ids.other,name:'apps.current_app',value:'global'}],
+]) test('identity: an odd scope preference does not hide the current set: '+name,async()=>{
+  combined([remote.tables.sys_user_preference[0],row]);
+  const got=await identity(origin);
+  assert.deepEqual([got.updateSet?.id,got.scope],[ids.set,{id:ids.scope,name:'Acme App'}]);
+  assert.deepEqual(preferenceReads(),[`user=${ids.user}^nameINsys_update_set,apps.current_app`,`user=${ids.user}^name=sys_update_set`]);
+  // Without the application of the set nothing says which scope it is, not even that it is global.
+  remote.hidden.add('sys_update_set.application');
+  const unknown=await identity(origin);
+  assert.deepEqual([unknown.updateSet?.id,unknown.scope],[ids.set,undefined]);
+});
+for (const [name,rows] of [
+  ['no visible owner',[{name:'sys_update_set',value:ids.set}]],['another owner',[{user:ids.other,name:'sys_update_set',value:ids.set}]],
+  ['a name in other letters',[{user:ids.user,name:'Sys_Update_Set',value:ids.set}]],
+  ['a good row and one of another user',[ids.user,ids.other].map(user=>({user,name:'sys_update_set',value:ids.set}))],
+  ['two values',[ids.set,ids.other].map(value=>({user:ids.user,name:'sys_update_set',value}))],
+]) test('identity: the set that is read alone needs the same proof: '+name,async()=>{
+  combined([...rows,{user:ids.user,name:'Apps.Current_App',value:ids.scope}],rows);
+  const got=await identity(origin);
+  assert.deepEqual([got.updateSet,got.scope],[undefined,undefined]);
+  assert.equal(preferenceReads().length,2);
+});
+test('identity: a failed read of the preferences is not repeated',async()=>{
+  remote.before=path=>path.includes('/sys_user_preference?')?{status:500,type:'text/plain',body:'no'}:undefined;
+  assert.equal((await identity(origin)).updateSet,undefined);
+  assert.equal(preferenceReads().length,1);
+});
 test('identity: a user without a readable name keeps the login name, then the ID',async()=>{
   remote.hidden.add('sys_user.name');
   assert.equal((await identity(origin)).user.name,'dev.example');
@@ -340,11 +375,24 @@ test('updates: what the user may not read is counted but not described',async()=
   changes();remote.hidden.add('sys_update_xml.name');
   assert.deepEqual(await seen(),{access:'present',count:3,entries:[]});
   remote.hidden.clear();
-  // The records are refused, their number is not.
-  remote.before=path=>path.includes('/table/sys_update_xml')?{status:403,type:'application/json',body:'{}'}:undefined;
-  assert.deepEqual(await seen(),{access:'present',count:3,entries:[]});
-  remote.before=()=>{};remote.denied.add('sys_update_xml');
+  remote.denied.add('sys_update_xml');
   assert.deepEqual(await seen(),{access:'denied',count:0,entries:[]});
+});
+for (const empty of [true,false]) for (const offset of [0,2]) test(`updates: a refused table is denied, not ${empty?'empty':'hidden'}: page at ${offset}`,async()=>{
+  // The count can still be there: the instance does not filter it.
+  changes();
+  if (empty) remote.tables.sys_update_xml=[];
+  const only=reply=>{remote.before=path=>path.includes('/table/sys_update_xml')?reply:undefined};
+  only({status:403,type:'application/json',body:'{}'});
+  const {access,count,entries}=await updates({...part,offset});
+  assert.deepEqual([access,count,entries],['denied',0,[]]);
+  // A missing table or page says nothing about the entries.
+  only({status:404,type:'application/json',body:'{"error":{"message":"No Record found"},"status":"failure"}'});
+  await refused(updates({...part,offset}),'instance_unavailable');
+});
+test('updates: a count that is missing is no answer',async()=>{
+  remote.before=path=>path.includes('/stats/')?{status:404,type:'application/json',body:'{}'}:undefined;
+  await refused(updates(part),'instance_unavailable');
 });
 test('updates: an entry of another update set, a bad count or a changed user is not trusted',async()=>{
   changes();

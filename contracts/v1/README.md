@@ -97,9 +97,10 @@ When a user has several browsers on one instance, reads use the one that registe
 Negotiate version 1 of provider.identity, provider.read, provider.update and provider.capture for checked push.
 For provider.capture return all sys_update_xml entries for exactly the requested record and set. Each revision is
 the entry’s own sys_mod_count. Return [] only for known absence. Report inaccessible evidence as capture_unknown.
-For provider.update check the supplied account, scope, set and record revision, and again that the set is not a default
-one (`is_default`, or the name "Default"), then PATCH the single allowlisted field once. Never retry. Return the updated
-record metadata. Use update_rejected only for a definite refusal.
+For provider.update check the supplied account, scope, set and record revision, and again that the set is in progress, belongs
+to the supplied scope and is not a default one (`is_default`, or the name "Default"), then PATCH the single allowlisted field
+once. Store whatever has to be stored before these checks, so that nothing waits between them and the PATCH. Never retry.
+Return the updated record metadata. Use update_rejected only for a definite refusal.
 
 Once the PATCH was handed to the instance, answer every failure with `instance_unavailable`. The service relies on it:
 `not_signed_in`, `tab_unavailable`, `provider_unavailable`, `unsupported_field`, `too_large`, `method_not_found`,
@@ -125,18 +126,20 @@ See fixtures/messages.json for complete request and reply examples. session.desc
 - In `provider.scope`, `access: "missing"` means that no scope has exactly this name. `tables` and `records` are empty unless `access` is `present`.
 - A page of `provider.list` may be short before the end, when the user may not see some records. The service compares the total with the count.
 - In `provider.updates`, `count` includes entries that the user may not read; `entries` leaves them out. Give `table` and `recordId` together, and only
-  when the entry is named `{table}_{sys_id}`; otherwise send the `id` alone. `access: "denied"` means that not even the count could be read.
+  when the entry is named `{table}_{sys_id}`; otherwise send the `id` alone. A refused or missing page is handled as in `provider.reviewPage` below.
 - `provider.reviewPage` counts like `provider.updates`. `name`, `type`, `targetName`, `action`, `updatedBy` and the names of sets and scopes are the text of the
   instance, unchanged, so it can hold control characters. Leave out each member that the instance does not show; an empty text is not the same. Never request
   the payload. Leave out `updateSet` when the set cannot be read. Leave out an entry whose set is not shown; the count still holds it.
-- The count can be readable although the entries are not. When the entries of a page are refused, `provider.reviewPage` answers `access: "denied"`, whatever the
-  count says. When the page or the count is missing, answer `instance_unavailable`. A page that was read and has no rows is `present`: its entries are hidden.
+- The count can be readable although the entries are not. When the entries of a page are refused, `provider.updates` and `provider.reviewPage` answer
+  `access: "denied"`, whatever the count says. When the page or the count is missing, answer `instance_unavailable`. A page that was read and has no rows is
+  `present`: its entries are hidden.
 - An instance ignores a condition that it does not know, without an error, and answers with all rows. So `provider.reviewPage` requests every field that its
   condition uses and compares each row with the question: set, name and state. If one differs, answer `instance_unavailable`. An entry whose name differs only
   in upper and lower case is no match. Leave it out, keep it in `count` and count it in `otherCase`, because it uses up a place of the page. An entry that does
   not show its name or the state of its set stays in `count` only.
 - `updateSet` and `scope` of an instance come from the preferences of the signed-in user. Check that each row belongs to this user and has a name that was asked for.
-  Otherwise leave both out: the set of somebody else must never look like the current one.
+  Otherwise use none of them: the set of somebody else must never look like the current one. The preference of the set may then be read once more alone, with
+  the same check. Leave out what stays unknown.
 - `production` is a hint from the instance. Send `true` when in doubt.
 - When a read cannot be done, answer with an error whose `data.outcome` is one of `not_signed_in`, `tab_unavailable`, `instance_unavailable`,
   `identity_changed`, `timeout` or `too_large`. Any other outcome is treated as `instance_unavailable`. Never put response text, tokens or cookies into an error.

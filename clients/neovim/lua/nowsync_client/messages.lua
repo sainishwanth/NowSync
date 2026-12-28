@@ -58,6 +58,9 @@ local fields = {
   missing = 'the record or field does not exist on the instance',
 }
 
+--- For a report or a review, where the refusal is not about a field.
+M.no_sets = 'your account may not read update sets on this instance. This usually needs an administrator role'
+
 function M.explain(err)
   if err.outcome == 'incompatible_major' then
     if err.upgrade == 'client' then

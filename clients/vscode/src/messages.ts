@@ -59,6 +59,9 @@ export function explain(outcome: string): string {
   return words[outcome] ?? `The request failed (${outcome}).`;
 }
 
+// For a report or a review, where the refusal is not about a field.
+export const noSets = 'Your account may not read update sets on this instance. This usually needs an administrator role.';
+
 export function outcomeOf(error: unknown): string {
   return error && typeof error === 'object' && 'outcome' in error ? String(error.outcome) : 'failed';
 }

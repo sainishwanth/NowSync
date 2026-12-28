@@ -2,13 +2,13 @@
 import * as vscode from 'vscode';
 import type { EntryTarget, ReviewEntry, ReviewScope, Resolved, SetReview } from './contract';
 import { reloadPath, sameFile } from './decisions';
-import { explain, inLine, outcomeOf } from './messages';
+import { explain, inLine, noSets, outcomeOf } from './messages';
 import { activeFile, busy, say, wait, type Session } from './session';
 import type { Link } from './versions';
 
 // Where the general words speak of a field.
 const words: Record<string, string> = {
-  field_unavailable: 'Your account may not read update sets on this instance. This usually needs an administrator role.',
+  field_unavailable: noSets,
   set_unknown: 'There is no current update set, or the instance does not show it. Choose one in ServiceNow and check your roles. Reading update sets usually needs an administrator role.',
   too_large: 'The update set is too large for a review: it has more than 10,000 entries or more than 8 MiB of text. Open it in ServiceNow.',
   account_ambiguous: 'Two browsers are signed in to this instance with different accounts. Disconnect the instance in one of them.',

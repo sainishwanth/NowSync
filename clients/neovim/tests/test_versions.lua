@@ -175,6 +175,13 @@ test('report explains a missing update set', function(t)
   t.note('no current update set')
 end)
 
+test('report explains that the account may not read update sets', function(t)
+  local fake = opened(t)
+  fake.answers['report.updates'] = function() return nil, 'field_unavailable', { access = 'denied' } end
+  vim.cmd('NowSyncLocal report')
+  t.note('your account may not read update sets on this instance%. This usually needs an administrator role')
+end)
+
 test('a comparison shows mixed line endings', function(t)
   local fake = opened(t)
   fake.answers['field.diff'] = function()

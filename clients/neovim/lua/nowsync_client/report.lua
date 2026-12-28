@@ -32,7 +32,7 @@ function M.show()
   buffers.request('workspace.resolve', function(_, record)
     messages.info('reading the update set. A large one takes a while')
     connection.request('report.updates', { origin = record.origin }, function(err, result)
-      if err then return messages.warn(messages.explain(err)) end
+      if err then return messages.warn(err.outcome == 'field_unavailable' and messages.no_sets or messages.explain(err)) end
       show(result)
     end)
   end)

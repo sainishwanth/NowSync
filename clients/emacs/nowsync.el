@@ -1053,7 +1053,9 @@ It has the major mode of the buffer LIKE."
      (nowsync--request
       "report.updates" `((origin . ,(alist-get 'origin record)))
       (lambda (err result)
-        (if err (nowsync--warn (nowsync--explain err))
+        (if err (nowsync--warn (if (equal (alist-get 'outcome err) "field_unavailable")
+                                   "your account may not read update sets on this instance. This usually needs an administrator role"
+                                 (nowsync--explain err)))
           (let-alist result
             (nowsync--page
              "report"
