@@ -203,6 +203,8 @@ func TestUpdateThatNeverLeft(t *testing.T) {
 		{refusal("too_large"), domain.NotSent{Reason: domain.TooLarge}},
 		{refusal("not_signed_in"), domain.NotSent{Reason: domain.NotSignedIn}},
 		{refusal("update_rejected"), domain.InvalidUpdate},
+		// An older extension does not push a field that this program already pushes.
+		{refusal("field_read_only"), domain.NotSent{Reason: domain.ProviderOutdated}},
 		{refusal("busy"), domain.DeliveryUnknown},
 		{refusal("timeout"), domain.DeliveryUnknown},
 		{refusal("instance_unavailable"), domain.DeliveryUnknown},

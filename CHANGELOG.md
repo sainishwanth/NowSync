@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fix scripts (`sys_script_fix.script`) can be pushed after a review, like the other writable fields. A push saves the text and does not run the script. Update the program and the browser extension together. The live check on a developer instance is still open.
+- An older browser extension that cannot push a field yet now gives "not sent, update the extension" instead of an unknown result.
+- `nowsync open` names Emacs too when no default editor is set.
+
 - Fixed four review findings in the browser extension: oversized 5xx replies to a PUT or PATCH now keep the 120-second write marker (oversized replies below 500 stay definite); **↻ Sets** now checks with the worker for a running or unclear write and shows the held state; a switch whose writes got definite answers but whose final check failed now keeps a non-blocking session record so the next verified read can still offer **Undo** or **Go back** (the record is ignored after 10 minutes and removed at the next check); and **↻ Sets** after an invalid search keeps the search box editable.
 
 - Fixed the last review findings in the update set switcher. Checking a switch whose final read failed no longer refuses a push or another switch. A late check no longer brings back Undo or recent sets after Disconnect. **↻ Sets** still shows the current set and the Default warning without access to the picker. The search box stays editable when only the search failed. If the worker cannot read the current set but the popup can, the popup asks once more, so **Undo** is not missing. A read with an oversized answer always reports that it is too large.
@@ -17,7 +21,7 @@
 - Find a script searches all 16 supported tables. Catalog client scripts and headers or footers appear once, under their own type.
 - Classic forms on a connected instance now show technical column names beside labels and a right-hand fields panel on double-click, Alt+Shift+F, or **Show fields** in the popup. It shows stored values, display values, unsaved form changes, same-origin reference links, and safe encoded query copies inside closed shadow roots, without reading `sys_dictionary`. A switch in the popup turns double-click off.
 - The popup now has an update set switcher for connected instances. It shows the current scope and set, warns on default sets, lists in-progress sets across readable scopes with search, pins and last 5 recent sets, switches across scopes in order (application then set), verifies what is current afterwards, and offers **Undo**, **Go back**, and **Reload active tab**.
-- Nineteen more fields can be opened, refreshed, compared and pulled: widget client scripts and link functions, UI actions, UI pages, UI macros, catalog client scripts, scheduled scripts, fix scripts, script actions, scripted REST resources, Angular providers, Service Portal style sheets, and headers and footers. They cannot be pushed yet.
+- Nineteen more fields can be opened, refreshed, compared and pulled: widget client scripts and link functions, UI actions, UI pages, UI macros, catalog client scripts, scheduled scripts, fix scripts, script actions, scripted REST resources, Angular providers, Service Portal style sheets, and headers and footers. Only fix scripts can be pushed yet.
 
 ## 0.2.1
 

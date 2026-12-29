@@ -257,7 +257,8 @@ func undelivered(err error) error {
 		return domain.NotSent{Reason: outcome}
 	case domain.TooLarge: // the native host, or a read before the PATCH
 		return domain.NotSent{Reason: outcome}
-	case "method_not_found", "invalid_params", "invalid_request":
+	// The service pushes this field, so an extension that only reads it is an older one.
+	case "method_not_found", "invalid_params", "invalid_request", "field_read_only":
 		return domain.NotSent{Reason: domain.ProviderOutdated}
 	}
 	return domain.DeliveryUnknown

@@ -27,6 +27,9 @@ These fields can be opened and pushed. Each one is its own file. A second table 
 | Widget HTML template (`sp_widget`) | `template` | `.template.html` |
 | Widget CSS (`sp_widget`) | `css` | `.css.css` |
 | UI script (`sys_ui_script`) | `script` | `.script.js` |
+| Fix script (`sys_script_fix`), not in 0.2.1 | `script` | `.script.js` |
+
+**A push of a fix script saves its text and never runs it.** To run it, use ServiceNow. Update the program and the browser extension together: an older extension refuses this push and sends nothing.
 
 **Unreleased:** The following fields are not in 0.2.1. Update the program and browser extension together to open, refresh and compare them. A scope pull can now create additional files. These fields cannot be pushed, even when push is enabled for the instance.
 
@@ -41,7 +44,6 @@ These fields can be opened and pushed. Each one is its own file. A second table 
 | UI macro (`sys_ui_macro`) | `xml` | `.xml.xml` |
 | Catalog client script (`catalog_script_client`) | `script` | `.script.js` |
 | Scheduled script (`sysauto_script`) | `script` | `.script.js` |
-| Fix script (`sys_script_fix`) | `script` | `.script.js` |
 | Script action (`sysevent_script_action`) | `script` | `.script.js` |
 | Scripted REST resource (`sys_ws_operation`) | `operation_script` | `.operation_script.js` |
 | Angular provider (`sp_angular_provider`) | `script` | `.script.js` |

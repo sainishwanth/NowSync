@@ -104,6 +104,7 @@ var catalog = []struct{ table, field, file string }{
 	{"sp_widget", "template", "Acme greeting.template.html"},
 	{"sp_widget", "css", "Acme greeting.css.css"},
 	{"sys_ui_script", "script", "Acme greeting.script.js"},
+	{"sys_script_fix", "script", "Acme greeting.script.js"},
 }
 
 func allowPush(t *testing.T, h *hub) {
@@ -189,6 +190,7 @@ func TestCatalogOpensWithoutPush(t *testing.T) {
 	for _, f := range []struct{ table, field, file string }{
 		{"sp_widget", "client_script", "Acme greeting.client_script.js"},
 		{"sys_ui_action", "script", "Acme greeting.script.js"},
+		{"sysauto_script", "script", "Acme greeting.script.js"},
 		{"sys_ui_page", "html", "Acme greeting.html.html"},
 		{"sys_ui_macro", "xml", "Acme greeting.xml.xml"},
 		{"sys_ws_operation", "operation_script", "Acme greeting.operation_script.js"},

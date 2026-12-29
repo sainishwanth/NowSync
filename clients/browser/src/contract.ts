@@ -19,7 +19,7 @@ export const supported = [
   {table:'sys_ui_macro', field:'xml'},
   {table:'catalog_script_client', field:'script'},
   {table:'sysauto_script', field:'script'},
-  {table:'sys_script_fix', field:'script'},
+  {table:'sys_script_fix', field:'script', writable:true},
   {table:'sysevent_script_action', field:'script'},
   {table:'sys_ws_operation', field:'operation_script'},
   {table:'sp_angular_provider', field:'script'},

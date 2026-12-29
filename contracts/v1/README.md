@@ -101,7 +101,7 @@ record metadata. Use update_rejected only for a definite refusal.
 
 Once the PATCH was handed to the instance, answer every failure with `instance_unavailable`. The service relies on it:
 `not_signed_in`, `tab_unavailable`, `provider_unavailable`, `unsupported_field`, `too_large`, `method_not_found`,
-`invalid_params` and `invalid_request` prove that nothing was sent. The job is then `rejected` with the problems `not_sent` and the
+`field_read_only`, `invalid_params` and `invalid_request` prove that nothing was sent. The job is then `rejected` with the problems `not_sent` and the
 reason, and the record is free. Any other outcome, a timeout and a missing reply mean delivery_unknown.
 A request that would exceed the 1 MiB to the browser is already held at the review with `too_large`.
 Both operations have a 20 second deadline.
