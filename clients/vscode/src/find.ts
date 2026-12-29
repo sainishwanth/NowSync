@@ -17,6 +17,8 @@ const advice: Record<string, string> = {
 
 // Quick picks otherwise interpret $(...) as icons.
 const label = (text: string) => inLine(text).replaceAll('$(', '<U+0024>(');
+// An account without admin rights can be refused by most tables.
+const short = (tables: string[]) => tables.length > 3 ? `${tables[0]}, ${tables[1]} and ${tables.length - 2} more` : tables.join(', ');
 let generation = 0;
 
 export async function find(session: Session) {
@@ -55,11 +57,11 @@ export async function find(session: Session) {
     });
     if (!current()) return;
     const notes = [];
-    if (page.denied.length) notes.push('Access denied: ' + page.denied.join(', '));
-    if (page.missing.length) notes.push('Missing: ' + page.missing.join(', '));
-    if (page.more.length) notes.push('Results cut: ' + page.more.join(', '));
-    if (page.hidden.length) notes.push('Some matching scripts are hidden from your account: ' + page.hidden.join(', '));
-    if (page.unsearched.length) notes.push('Not searched: ' + page.unsearched.join(', '));
+    if (page.denied.length) notes.push('Your account cannot read: ' + short(page.denied));
+    if (page.missing.length) notes.push('Not on this instance: ' + short(page.missing));
+    if (page.more.length) notes.push('More matches exist, use a longer text: ' + short(page.more));
+    if (page.hidden.length) notes.push('Some matching scripts are hidden from your account: ' + short(page.hidden));
+    if (page.unsearched.length) notes.push('Not searched: ' + short(page.unsearched));
     if (notes.length) void vscode.window.showWarningMessage('NowSync: ' + notes.join('. '));
     if (!page.matches.length) {
       if (!notes.length) void vscode.window.showInformationMessage('NowSync: None that your account can see.');

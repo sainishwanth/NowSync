@@ -65,7 +65,7 @@ func TestFind(t *testing.T) {
 	b.ask("session.hello", hello("browser", "provider.register", "provider.read", "provider.find"))
 	b.ask("provider.register", (&changed{}).identity())
 	out := tool(t, bin, 0, "find", origin, "Greet")
-	for _, want := range []string{"Greet<U+000A><U+001B>", "sys_script_include", recordID(1), "script", "Denied: sys_script", "Cut: sp_widget", "hidden from your account: sys_script_include", "Not searched: sys_ui_action"} {
+	for _, want := range []string{"Greet<U+000A><U+001B>", "sys_script_include", recordID(1), "script", "Your account cannot read: sys_script", "More matches exist, use a longer text: sp_widget", "hidden from your account: sys_script_include", "Not searched: sys_ui_action"} {
 		if !strings.Contains(out, want) {
 			t.Fatal(out)
 		}

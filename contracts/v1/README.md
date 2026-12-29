@@ -282,6 +282,7 @@ Every error has `error.data.outcome`. `message` repeats it and is not meant for 
 | -32000 | `history_not_found` | The file has no saved version with this ID: list them again |
 | -32000 | `scope_not_found` | The instance has no scope with this name, or does not show it: check the name |
 | -32000 | `provider_outdated` | The browser extension does not know this operation: update it |
+| -32000 | `search_replaced` | Another search of the same instance was started: ignore it if it was yours, else try again |
 | -32000 | `list_changed` | Entries were added or removed while the update set was read: try again when nobody changes it |
 | -32000 | `set_unknown` | No current update set can be seen for this user, or it could not be read just now: try again, or choose one in ServiceNow |
 | -32000 | `job_active` | Only held, conflict, rejected and abandoned jobs can be discarded: cancel a job that was not sent, check an unknown one |

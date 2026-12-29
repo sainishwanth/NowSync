@@ -28,12 +28,14 @@ end
 
 local function results(page, host, picked)
   local notes = {}
+  -- An account without admin rights can be refused by most tables. A long message hides the results.
   local function note(title, tables)
-    if #tables > 0 then notes[#notes + 1] = title .. table.concat(tables, ', ') end
+    local names = #tables > 3 and ('%s, %s and %d more'):format(tables[1], tables[2], #tables - 2) or table.concat(tables, ', ')
+    if #tables > 0 then notes[#notes + 1] = title .. names end
   end
-  note('Access denied: ', page.denied)
-  note('Missing: ', page.missing)
-  note('Results cut: ', page.more)
+  note('Your account cannot read: ', page.denied)
+  note('Not on this instance: ', page.missing)
+  note('More matches exist, use a longer text: ', page.more)
   note('Some matching scripts are hidden from your account: ', page.hidden or {})
   note('Not searched: ', page.unsearched or {})
   if #notes > 0 then messages.warn(table.concat(notes, '. ')) end

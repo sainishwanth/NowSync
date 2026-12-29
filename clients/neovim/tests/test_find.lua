@@ -125,6 +125,13 @@ test('hidden matches and unsearched tables are named', function(t)
   t.note('hidden from your account: sp_widget.*Not searched: sys_script')
 end)
 
+test('a long list of refused tables stays on one line', function(t)
+  local fake = setup()
+  fake.answers['script.find'] = function() return { matches = {}, denied = { 'a', 'b', 'c', 'd', 'e' }, missing = {}, more = { 'f', 'g', 'h' } } end
+  vim.cmd('NowSyncLocal find Greeting')
+  t.note('Your account cannot read: a, b and 3 more%. More matches exist, use a longer text: f, g, h$')
+end)
+
 for _, case in ipairs({ { 'account_ambiguous', 'Disconnect the instance' }, { 'identity_changed', 'signed%-in user changed' }, { 'search_replaced', 'another search was started' } }) do
   local outcome, pattern = unpack(case)
   test('search advice for ' .. outcome, function(t)

@@ -27,6 +27,13 @@ test('all fields names unreadable fields and opens the next one', async t => {
   assert.match(w.said().join(' '), /could not open: script/i);
 });
 
+test('a long list of refused tables stays short', async t => {
+  const w = await launch(t, { answers: { ...answers, 'script.find': { ...page, matches: [], denied: ['a', 'b', 'c', 'd', 'e'], more: ['f', 'g', 'h'] } } });
+  w.api.window.showInputBox = async () => 'Greeting';
+  await w.run('nowsync.find');
+  assert.match(w.said().join(' '), /Your account cannot read: a, b and 3 more\. More matches exist, use a longer text: f, g, h$/);
+});
+
 test('find distinguishes hidden and unfinished tables from a complete empty answer', async t => {
   const empty = { origin, searched: ['sp_widget'], matches: [], denied: [], missing: [], more: [], unsearched: [], hidden: [] };
   const w = await launch(t, { answers: { ...answers, 'script.find': () => empty } });
