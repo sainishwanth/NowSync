@@ -25,15 +25,15 @@ These fields can be opened and pushed. The second table lists fields that can on
 | Widget, HTML template | `sp_widget.template` | `<name>.template.html` |
 | Widget, CSS | `sp_widget.css` | `<name>.css.css` |
 | UI script | `sys_ui_script.script` | `<name>.script.js` |
-| Fix script, not in 0.2.1 | `sys_script_fix.script` | `<name>.script.js` |
-| Widget client script, not in 0.2.1 | `sp_widget.client_script` | `<name>.client_script.js` |
-| Widget link function, not in 0.2.1 | `sp_widget.link` | `<name>.link.js` |
-| UI action, not in 0.2.1 | `sys_ui_action.script` | `<name>.script.js` |
-| Catalog client script, not in 0.2.1 | `catalog_script_client.script` | `<name>.script.js` |
+| Fix script | `sys_script_fix.script` | `<name>.script.js` |
+| Widget client script | `sp_widget.client_script` | `<name>.client_script.js` |
+| Widget link function | `sp_widget.link` | `<name>.link.js` |
+| UI action | `sys_ui_action.script` | `<name>.script.js` |
+| Catalog client script | `catalog_script_client.script` | `<name>.script.js` |
 
 Update the program and browser extension together. If either only reads a field, the push stops before the instance gets an update.
 
-**Unreleased:** The following fields are not in 0.2.1. You can open, refresh and compare them. A scope pull can now create additional files. These fields cannot be pushed, even when push is enabled for the instance.
+The following fields can only be opened, refreshed and compared. A scope pull also creates files for them. They cannot be pushed, even when push is enabled for the instance.
 
 | Record | Field | File |
 |---|---|---|

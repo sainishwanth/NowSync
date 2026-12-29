@@ -1,7 +1,7 @@
 ;;; nowsync.el --- Edit ServiceNow scripts through NowSync -*- lexical-binding: t; -*-
 
 ;; Copyright (c) 2026 NowSync contributors
-;; Version: 0.2.1
+;; Version: 0.3.0
 ;; Package-Requires: ((emacs "28.1"))
 ;; Keywords: tools, languages
 
