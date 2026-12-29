@@ -342,6 +342,8 @@ An editor that is already connected is used first. Otherwise NowSync starts the 
 
 ## Edit
 
+In VS Code, use **NowSync: Open in browser**, **Copy link** or **Copy sys_id**. In Neovim use `:NowSyncLocal browser`, `link` or `sys_id` on the file. The system default browser opens. It may use another profile.
+
 Change the file in your editor and save it. Saving does not push.
 
 `nowsync refresh <file>` reads the record again. If the file has local edits, or an editor has unsaved text, the file is left as it is and the command exits with 1. It tells you when the server version is also newer.
@@ -349,6 +351,20 @@ Change the file in your editor and save it. Saving does not push.
 If you restore the pre-push text after sending a change, refresh treats the restoration as a local edit rather than replacing it with the pushed text.
 
 `nowsync pull https://acmedev.service-now.com x_acme_app` reads every supported field of one scope. The scope is its technical name, or `global`. There is no way to pull every scope at once. A pull never pushes. At most four fields are read at a time. The command exits with 0 only when every supported field was opened and every supported table was listed. Ctrl+C starts no new reads. A second Ctrl+C leaves at once.
+
+### Check where you are
+
+Look for `acmedev · Global · Greeting work · 2m ago`. The age tells you when the browser last reported the scope and update set. NowSync does not contact the instance for this display. `?` means unknown. `Default?` means the browser did not say whether the set is Default. If you see **Default**, **closed** or **production**, check the instance before you push. **production (last known)** stays when the browser or the service is no longer connected. Change sets in ServiceNow, not in the editor. Push still runs its own checks.
+
+- **Browser not connected**: connect the browser for this instance. **Browsers differ**: check the signed-in accounts, scopes and sets. NowSync does not pick one for you.
+- In VS Code, hover over the status to see the user, set state, production flag, any not-production mark and the push setting. Click for Compare, Push and the record commands.
+- In Neovim, use `:NowSyncLocal context` for the same details. Add this to your configuration to show the summary without a plugin:
+
+```lua
+vim.opt.statusline:append(" %{v:lua.require'nowsync_client'.statusline()}")
+```
+
+With an older service you still see file status and **context unavailable**. Update the program and reconnect for context. The same words appear when the service did not answer.
 
 ## Diff
 
@@ -500,6 +516,8 @@ Then `:NowSyncLocal start`. `:checkhealth nowsync_client` shows the program, the
 | `:NowSyncLocal explorer` | Browse local files by instance, scope and table |
 | `:NowSyncLocal open <path>` | Open a workspace file |
 | `:NowSyncLocal pull <origin> <scope>` | Read that scope into the workspace |
+| `:NowSyncLocal context` | Show the last reported context and push setting |
+| `:NowSyncLocal browser`, `link`, `sys_id` | Open the record, copy its link or copy its ID |
 | `:NowSyncLocal info` | Show the record and base revision of this file |
 | `:NowSyncLocal status` | Connection, workspace and this file |
 | `:NowSyncLocal refresh` | Read again, and keep local and unsaved edits |
@@ -540,7 +558,7 @@ Needs VS Code 1.150 or newer. Install `nowsync-0.2.1-vscode.vsix`: in the Extens
 
 Set NowSync: Binary (`nowsync.binary`) to the program, for this computer. A workspace setting cannot choose it. If a workspace tries, the extension ignores it and says so. In an untrusted workspace the extension stays off.
 
-Open a file from the browser. The status bar shows the connection, the instance, when the file differs from what was opened, and a production warning. The NowSync sidebar has Files and Job queue. Files are the ones already opened, by instance, scope, table and file. The queue lists pushes, newest first. An unknown job has Check the result. That only reads.
+Open a projected file from disk or the browser. The status bar shows the instance, scope, update set and whether the file differs. The NowSync sidebar has Files and Job queue. Files are the ones already opened, by instance, scope, table and file. The queue lists pushes, newest first. An unknown job has Check the result. That only reads.
 
 | Command | What it does |
 |---|---|
@@ -551,6 +569,7 @@ Open a file from the browser. The status bar shows the connection, the instance,
 | NowSync: Show saved versions | Open an earlier local copy, read-only |
 | NowSync: List current update set | Records in the current update set of this file's instance |
 | NowSync: Review update set | Every entry of that set, with what to look at. Click an underlined name to open it |
+| NowSync: Open in browser, Copy link, Copy sys_id | Open the record or copy its address or ID |
 | NowSync: Show record | Instance, record, field and revision |
 | NowSync: Reconnect | Start the connection again. It does not repeat a push |
 | NowSync: Open workspace folder | Open the NowSync folder |

@@ -22,13 +22,6 @@ export function reloadPath(path: string, dirty: boolean, state: string): string 
   return refreshAction(dirty, state) === 'reload' ? path : undefined;
 }
 
-export function statusText(s: { connected: boolean; production: boolean; dirty: boolean; origin?: string }): string {
-  if (!s.connected) return 'NowSync: not connected';
-  const where = s.origin ?? 'connected';
-  const marks = [s.production ? 'treated as production when opened' : '', s.dirty ? 'differs from instance' : ''].filter(Boolean);
-  return 'NowSync: ' + where + (marks.length ? ' (' + marks.join(', ') + ')' : '');
-}
-
 // How the disk is read. The tests pass their own.
 export type Disk = { platform: string; realpath: (path: string) => string; lstat: (path: string) => unknown };
 const local: Disk = { platform: process.platform, realpath: realpathSync.native, lstat: lstatSync };

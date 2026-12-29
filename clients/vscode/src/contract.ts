@@ -18,7 +18,7 @@ export type Review = {
 
 export type PushStatus = { enabled: boolean };
 
-export type Resolved = { origin: string; name: string; table: string; field: string; revision: string; state: 'synced' | 'modified' | 'missing' };
+export type Resolved = { path: string; recordId: string; origin: string; name: string; table: string; field: string; revision: string; state: 'synced' | 'modified' | 'missing' };
 export type Difference = { base: string; local: string; remote: string; revision: string; remoteRevision: string };
 export type HistoryEntry = { id: string; revision: string; savedAt: string; source: 'replaced' | 'server' | 'local' };
 export type ReviewScope = { id: string; name?: string };

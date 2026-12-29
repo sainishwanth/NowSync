@@ -396,6 +396,7 @@ end)
 
 test('saving never pushes', function(t)
   local _, s = edited(t)
+  t.eq({ origin = origin }, s:next('editor.context')) -- the lookup on open, before any write
   vim.o.autowriteall = true
   for _, write in ipairs({ 'write', 'wall', 'update', 'doautocmd <nomodeline> FocusLost' }) do
     vim.fn.setline(1, write)

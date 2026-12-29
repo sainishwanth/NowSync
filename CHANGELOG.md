@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- VS Code and Neovim show the last reported scope and update set, their age and warnings for Default, closed sets and production. Older services still work without these details. Push checks are unchanged.
+- Open a record or copy its link or sys_id in VS Code and Neovim. VS Code also recognises files opened from disk. The system default browser opens. It may use another profile.
+
 - You can review and push widget client scripts, widget link functions, UI action scripts and catalog client scripts. Each push changes one field. Update the program and browser extension together. On 2026-12-29 one push of each field was checked live on a personal developer instance, as admin: the text matched and the chosen update set captured it.
 - A push of a widget, UI action, client script or catalog client script stops if the record’s class is hidden or differs from the reviewed table. Nothing is sent, and the message gives the class as a possible reason.
 - When NowSync's own last check stops a push (`update_rejected`), the command line and all three editors now say so, and that nothing was sent. Before, they said that the update was refused.

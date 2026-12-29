@@ -51,6 +51,23 @@ type ConflictResolveResult struct {
 	Revision Revision   `json:"revision"`
 	State    LocalState `json:"state"`
 }
+type ContextChangedMethod = string
+type ContextChangedParams struct {
+	Origin Origin `json:"origin"`
+}
+type ContextChangedReply struct {
+	ID      ID                   `json:"id"`
+	JSONRPC RPC                  `json:"jsonrpc"`
+	Result  ContextChangedResult `json:"result"`
+}
+type ContextChangedRequest struct {
+	ID      *ID                  `json:"id,omitempty"`
+	JSONRPC RPC                  `json:"jsonrpc"`
+	Method  ContextChangedMethod `json:"method"`
+	Params  ContextChangedParams `json:"params"`
+}
+type ContextChangedResult struct {
+}
 type Count = uint32
 type Date = string
 type Disabled struct {
@@ -140,6 +157,33 @@ type EditStageRequest struct {
 }
 type Editor = string
 type EditorChoice = string
+type EditorContextMethod = string
+type EditorContextParams struct {
+	Origin Origin `json:"origin"`
+}
+type EditorContextReply struct {
+	ID      ID                  `json:"id"`
+	JSONRPC RPC                 `json:"jsonrpc"`
+	Result  EditorContextResult `json:"result"`
+}
+type EditorContextRequest struct {
+	ID      *ID                 `json:"id,omitempty"`
+	JSONRPC RPC                 `json:"jsonrpc"`
+	Method  EditorContextMethod `json:"method"`
+	Params  EditorContextParams `json:"params"`
+}
+type EditorContextResult struct {
+	AgeSeconds         *Count     `json:"ageSeconds,omitempty"`
+	Ambiguous          Boolean    `json:"ambiguous"`
+	Connected          Boolean    `json:"connected"`
+	NotProductionSince *Date      `json:"notProductionSince,omitempty"`
+	Origin             Origin     `json:"origin"`
+	Production         Boolean    `json:"production"`
+	PushEnabled        Boolean    `json:"pushEnabled"`
+	Scope              *Scope     `json:"scope,omitempty"`
+	UpdateSet          *UpdateSet `json:"updateSet,omitempty"`
+	User               *User      `json:"user,omitempty"`
+}
 type EditorInfo struct {
 	Actions   []Key  `json:"actions"`
 	SessionID Key    `json:"sessionId"`
@@ -1159,6 +1203,8 @@ var operations = map[string]struct {
 	"edit.cancel":         {"EditCancel", func() any { return new(EditCancelRequest) }, func() any { return new(EditCancelReply) }},
 	"job.list":            {"JobList", func() any { return new(JobListRequest) }, func() any { return new(JobListReply) }},
 	"job.changed":         {"JobChanged", func() any { return new(JobChangedRequest) }, func() any { return new(JobChangedReply) }},
+	"editor.context":      {"EditorContext", func() any { return new(EditorContextRequest) }, func() any { return new(EditorContextReply) }},
+	"context.changed":     {"ContextChanged", func() any { return new(ContextChangedRequest) }, func() any { return new(ContextChangedReply) }},
 	"push.status":         {"PushStatus", func() any { return new(PushStatusRequest) }, func() any { return new(PushStatusReply) }},
 	"conflict.resolve":    {"ConflictResolve", func() any { return new(ConflictResolveRequest) }, func() any { return new(ConflictResolveReply) }},
 	"history.list":        {"HistoryList", func() any { return new(HistoryListRequest) }, func() any { return new(HistoryListReply) }},

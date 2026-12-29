@@ -43,7 +43,7 @@ export async function until(condition) {
 class Uri {
   constructor(scheme, path, query = '') { Object.assign(this, { scheme, path, query }); }
   static file(path) { return new Uri('file', path); }
-  static parse(text) { const [, scheme, path, query] = text.match(/^([a-z]+):([^?]*)(?:\?(.*))?$/); return new Uri(scheme, path, query && decodeURIComponent(query)); }
+  static parse(text) { const [, scheme, path, query] = text.match(/^([a-z]+):([^?]*)(?:\?(.*))?$/); return Object.defineProperty(new Uri(scheme, path, query && decodeURIComponent(query)), 'toString', { value: () => text }); }
   static from(parts) { return new Uri(parts.scheme, parts.path, parts.query); }
   static joinPath(base, ...parts) { return new Uri(base.scheme, [base.path, ...parts].join('/'), base.query); }
   get fsPath() { return this.path; }
@@ -193,6 +193,11 @@ export async function launch(t, { answers = {}, files = {}, folders = {}, truste
   world.diffs = [];
 
   const api = {
+    env: {
+      clipboard: { writeText: async value => { world.clipboard = value; } },
+      openExternal: async uri => { world.external = uri.toString(); return true; },
+    },
+    ThemeColor: class { constructor(id) { this.id = id; } },
     Uri, Range, DocumentLink, EventEmitter: Emitter, TreeItem, ThemeIcon, TabInputText, TabInputTextDiff,
     StatusBarAlignment: { Left: 1 }, TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
     FileType: { Unknown: 0, File: 1, Directory: 2, SymbolicLink: 64 }, ProgressLocation: { Notification: 15 },

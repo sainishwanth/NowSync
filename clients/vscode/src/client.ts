@@ -3,7 +3,7 @@ import { Peer } from './rpc';
 const calls = ['editor.register', 'editor.open', 'editor.state', 'field.open', 'field.refresh', 'field.diff', 'workspace.resolve',
   'push.status', 'edit.stage', 'edit.review', 'edit.commit', 'edit.cancel',
   'conflict.resolve', 'history.list', 'history.read', 'report.updates', 'review.list',
-  'job.list', 'job.reconcile', 'job.changed',
+  'job.list', 'job.reconcile', 'job.changed', 'editor.context', 'context.changed',
   // Not a request: the push review shows when the user marked an instance as not production.
   // Without it the service refuses such a push. An older service does not know it.
   'push.not-production'];
@@ -17,6 +17,7 @@ export type Handlers = {
   open: (request: OpenRequest) => Promise<{ opened: boolean }>;
   state: (path: string) => { open: boolean; unsaved: boolean };
   jobChanged: () => void;
+  contextChanged: (origin: string) => void;
 };
 
 export async function greet(peer: Peer, workspace: string | undefined) {
@@ -39,6 +40,7 @@ export function editorHandlers(handlers: Handlers): Record<string, (params: unkn
   return {
     'editor.open': params => handlers.open(params as OpenRequest),
     'editor.state': params => handlers.state((params as { path: string }).path),
+    'context.changed': params => { handlers.contextChanged((params as { origin: string }).origin); return {}; },
     'job.changed': () => { handlers.jobChanged(); return {}; },
   };
 }
