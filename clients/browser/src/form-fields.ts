@@ -141,7 +141,7 @@
   function decorateLabels(labels:LabelInfo[]) {
     removeBadges();
     const styleText = tokens+`
-      button{font:500 11px/15px var(--mono);padding:1px 5px;margin-left:6px;border:0;border-radius:4px;background:var(--accent-soft);color:var(--accent);cursor:pointer;vertical-align:middle;transition:background var(--fast)}
+      button{font:500 11px/15px var(--mono);padding:1px 5px;margin-left:6px;border:0;border-radius:4px;background:var(--accent-soft);color:var(--accent);cursor:pointer;vertical-align:middle}
       button:hover{background:var(--accent);color:var(--on-accent)}
       button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
       @media (forced-colors:active){button{border:1px solid ButtonText}}
@@ -203,7 +203,7 @@
     .hdr{flex:none;padding:12px 14px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
     .bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between}
     .bar:empty{display:none}
-    .title{font:600 15px/20px var(--mono)}
+    .title{min-width:0;font:600 15px/20px var(--mono);overflow-wrap:anywhere}
     .meta{font:12px/17px var(--mono);color:var(--text-2);word-break:break-all}
     .note{font-size:12px;line-height:17px;color:var(--text-2);overflow-wrap:anywhere}
     .values{display:flex;flex-direction:column;gap:4px}
@@ -231,7 +231,9 @@
     a{color:var(--accent);font-size:12px;text-decoration:underline}
     @media (forced-colors:active){
       aside,button,input,.val{border:1px solid ButtonText}
-      .tabs button[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-2px}
+      .tabs button[aria-pressed="true"]{border-bottom:3px solid Highlight}
+      .edge{border:1px solid CanvasText}
+      .edge:hover,.edge:focus-visible{forced-color-adjust:none;background:Highlight}
     }
   `;
 

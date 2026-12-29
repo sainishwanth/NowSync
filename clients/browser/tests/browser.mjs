@@ -235,6 +235,7 @@ try {
  assert.ok(calls.every(([method,,signed])=>method==='GET' && signed));
  assert.ok(!remote.calls.some(c=>/script[,&]|%2Cscript/.test(new URL(c,origin).searchParams.get('sysparm_fields')+'&')),'no script text');
  assert.equal(await evaluate('document.querySelectorAll("#matches b").length'),0);
+ assert.ok(await evaluate(`(()=>{const list=document.querySelector('#matches').getBoundingClientRect(),row=document.querySelector('#matches button').getBoundingClientRect();return row.left-list.left>=4 && list.right-row.right>=4})()`),'the focus ring of a result is not cut off');
  assert.match(await evaluate('document.querySelectorAll("#matches button")[1].textContent'),/^Greeting <b>rule<\/b> Business rule · global$/);
  const names=async role=>(await send('Accessibility.getFullAXTree',{})).nodes.filter(n=>!n.ignored && n.role?.value===role).map(n=>n.name?.value);
  assert.ok((await names('textbox')).includes('Find a script'));
@@ -401,14 +402,14 @@ try {
  await big.setViewportSize({width:1000,height:760});
  const bigCdp=await ctx.newCDPSession(big);
  // Only the debugger can look into the closed shadow root.
- async function panelNode() {
+ async function panelNode(marker) {
    const {root}=await bigCdp.send('DOM.getDocument',{depth:-1,pierce:true});
-   const find=node=>node.attributes?.includes('data-nowsync-panel') ? node.shadowRoots[0]
+   const find=node=>node.attributes?.includes(marker) ? node.shadowRoots[0]
      : (node.children ?? []).map(find).find(Boolean);
    return find(root);
  }
- async function inPanel(fn,...args) {
-   const node=await panelNode();
+ async function inShadow(marker,fn,...args) {
+   const node=await panelNode(marker);
    if(!node) return;
    const {object}=await bigCdp.send('DOM.resolveNode',{backendNodeId:node.backendNodeId});
    const {result,exceptionDetails}=await bigCdp.send('Runtime.callFunctionOn',{objectId:object.objectId,returnByValue:true,
@@ -416,6 +417,12 @@ try {
    assert.ok(!exceptionDetails,exceptionDetails?.exception?.description);
    return result.value;
  }
+ const inPanel=(fn,...args)=>inShadow('data-nowsync-panel',fn,...args), inBadge=(fn,...args)=>inShadow('data-nowsync-badge',fn,...args);
+ const look=function(selector){const s=getComputedStyle(this.querySelector(selector));return [s.backgroundColor,s.color,s.webkitTextFillColor]};
+ const drawn=async selector=>{
+   const [x,y,width,height]=await inPanel(function(selector){const b=this.querySelector(selector).getBoundingClientRect();return [b.x-4,b.y-4,b.width+8,Math.min(b.height+8,200)]},selector);
+   return (await big.screenshot({clip:{x,y:Math.max(y,0),width,height}})).toString('base64');
+ };
  const visibleRows=()=>inPanel(function(){return [...this.querySelectorAll('li')].filter(li=>li.checkVisibility()).length});
  async function pressPanel(name) {
    const [x,y]=await inPanel(function(name){
@@ -482,6 +489,20 @@ try {
  // A label that the form adds later gets its mark with Refresh, once. The keyboard focus stays on the button.
  await typeFilter('');
  await big.evaluate(()=>document.body.insertAdjacentHTML('beforeend','<div id="label.incident.u_field_1"><label><span class="read_only label_description" aria-label="Read Only"></span><a target="_blank"><span class="label-text">Late label</span><span class="sr-only">Opens in new tab</span></a></label></div>'));
+ // High contrast removes backgrounds. The keyboard focus must still differ from the state without it.
+ // The picture counts, because computed styles do not tell what these colours replace.
+ await big.mouse.move(5,5);
+ await bigCdp.send('Emulation.setFocusEmulationEnabled',{enabled:true});
+ await big.emulateMedia({forcedColors:'active',reducedMotion:'reduce'});
+ for(const place of ['[role=separator]','[aria-pressed=true]']) {
+   await inPanel(function(){this.querySelector('input').focus()});
+   const before=await drawn(place);
+   await inPanel(function(place){this.querySelector(place).focus()},place);
+   assert.ok(await inPanel(function(place){return this.querySelector(place).matches(':focus-visible')},place),place);
+   const after=await drawn(place);
+   assert.notEqual(after,before,'focus shows in forced colors: '+place);
+ }
+ await big.emulateMedia({forcedColors:'none',reducedMotion:'no-preference'});
  await inPanel(function(){[...this.querySelectorAll('button')].find(b=>b.textContent==='Refresh').focus()});
  for(let i=0;i<2;i++) {
    await big.keyboard.press('Enter');
@@ -497,6 +518,17 @@ try {
  await until(async()=>await visibleRows()===4);
  assert.deepEqual(await inPanel(function(){return [...new Set([...this.querySelectorAll('button')].filter(b=>b.checkVisibility()).map(b=>b.textContent))]}),
    ['Refresh','Close','Copy column']);
+ // Each surface has the light look on its own, also where the page turns its text white.
+ await big.addStyleTag({content:'body,label{-webkit-text-fill-color:#fff}'});
+ assert.deepEqual(await inPanel(look,'aside'),['rgb(243, 245, 246)','rgb(20, 33, 43)','rgb(20, 33, 43)']);
+ assert.deepEqual(await inBadge(look,'button'),['rgb(220, 240, 234)','rgb(8, 112, 90)','rgb(8, 112, 90)']);
+ assert.equal(await inPanel(function(){
+   const title=this.querySelector('.title'), old=title.textContent, body=this.querySelector('.body');
+   title.textContent='x_'+'w'.repeat(60);
+   const fits=body.scrollWidth<=body.clientWidth;
+   title.textContent=old;
+   return fits;
+ }),true,'a long table name wraps');
  assert.equal(calls.filter(call=>call[1].includes('/incident')).length,0);
  await big.close();
  remote.tables.incident=[small];
@@ -769,6 +801,10 @@ try {
  await openPalette();
  await until(async()=>(await paletteRows()).length>0);
  assert.ok(!(await paletteRows()).includes('Copy sys_id'),'no record commands');
+ assert.deepEqual(await inPalette(function(){
+   const color=(selector,name)=>getComputedStyle(this.querySelector(selector))[name];
+   return [color('.box','backgroundColor'),color('.box','color'),color('[aria-selected=true]','backgroundColor'),color('[aria-selected=true]','color')];
+ }),['rgb(255, 255, 255)','rgb(20, 33, 43)','rgb(8, 112, 90)','rgb(255, 255, 255)']);
  const footer=await inPalette(function(){const box=this.querySelector('footer').getBoundingClientRect();return [box.x+20,box.y+box.height/2]});
  await tab.mouse.click(...footer);
  await tab.keyboard.type('system log');

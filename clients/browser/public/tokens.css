@@ -14,6 +14,7 @@
   --sans:system-ui,-apple-system,"Segoe UI",sans-serif;
   --mono:ui-monospace,"Cascadia Mono","DejaVu Sans Mono",monospace;
   color-scheme:light;
+  -webkit-text-fill-color:currentColor; /* inherited from the page otherwise, and stronger than color */
 }
 @media (prefers-contrast:more) {
   :root,:host>* {--text-2:#33414b; --line:#7c8891; --accent:#045543;}
