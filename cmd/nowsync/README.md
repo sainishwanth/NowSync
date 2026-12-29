@@ -95,6 +95,24 @@ An editor that is already connected is always used first. Otherwise nowsync star
   Windows would interpret their arguments; use `Code.exe` instead of `code.cmd`.
 - The command comes from this file only. A browser can name an editor, never a command.
 
+`push` and `notProduction` in the same file belong to `nowsync push`. Do not edit them by hand: NowSync
+trusts this file, so a mark that is written there counts. Commands that change the settings take turns with the lock file
+`config.json.lock` beside it, which stays there and is empty.
+
+## Mark an instance as not production
+
+`nowsync push not-production <origin>` is for a known development or test instance that NowSync treats as production, such as a
+clone. It asks the connected browsers about the instance, shows what will be possible, and goes on only when you type the
+full host name. It needs a terminal, has no `--yes`, and takes one exact `https://name.service-now.com`. It does not enable
+push. `--remove` takes the mark back without a question.
+
+- The mark is on this computer only. Reviews of a push and `nowsync doctor` show it with its date.
+- Exit code 9 means that nothing was changed: no terminal, another answer, no browser that is signed in to the instance, or
+  settings that changed while the question was open.
+  Exit code 5 means that an older service is running. Run `nowsync stop` and try again.
+- A program of 0.2.1 or older refuses settings with a mark. `install --rollback` to such a program stops before it changes
+  anything and lists the `--remove` commands to run first.
+
 ## Files
 
 Scripts are at `<workspace>/<instance>/<scope>/<table>/<name>.<field>.js`. The template of a widget ends in
@@ -157,8 +175,50 @@ Records: 2; hidden: 1; entries without a sys_id: 1
   content, so there is no sys_id to print. They are counted, not listed.
 - If no browser is connected, or there is no current update set that NowSync can see, the command says so, prints no
   records and exits with 9. A report that fails half-way prints no records either.
+- If entries are added or removed while the list is read, the command reads it once more. If that happens again, it gives 9 and
+  prints no records. It notices a changed count, order or repeated entry, not every possible change.
 - With `--json` the report is one object: `origin`, `user`, `updateSet`, `records`, `hidden` and `unnamed`.
 - The extension must be of the same version as nowsync.
+
+## Review an update set
+
+`nowsync review <origin>` lists every entry of your current update set, after what you should look at before you hand it
+over. `--set <sys_id>` reviews another set.
+
+```text
+$ nowsync review https://acmedev.service-now.com
+Update set: Greeting work (in progress), application Acme App
+Instance: https://acmedev.service-now.com, read as Dev Example
+Entries: 2; hidden from you: 1
+
+Things to look at
+  - 1 entry has the action DELETE.
+  - 1 entry is hidden from you, so this review does not cover it.
+
+Possible overlaps: the same name in another update set in progress
+  - Greeting (sys_script_include_11111111111111111111111111111111): in Other work, application Global, changed by other.example on 2026-01-03 03:04:05 UTC
+  - 1 entry is hidden from you, so its name was not checked.
+
+Script Include (2)
+  DELETE Farewell (sys_script_include_22222222222222222222222222222222), changed by dev.example on 2026-01-02 03:04:05 UTC
+  INSERT_OR_UPDATE Greeting (sys_script_include_11111111111111111111111111111111), changed by dev.example on 2026-01-02 03:04:05 UTC
+```
+
+- It only reads, like `report`, and works for instances that look like production. It never reads the payload of an entry.
+- The checks know only this list. They do not say that a set is safe.
+- A possible overlap is an entry with the same name in another update set in progress. It need not be a conflict. At most
+  1000 names are checked, for at most a minute. The command says how many were not checked and why. That never hides the list.
+- Reading update sets usually needs an administrator role. Without it the command says so and gives 9.
+- If entries are added or removed while the list is read, the command reads it once more. If that happens again, it gives 9 and
+  shows no list. It notices a changed count, order or repeated entry, not every possible change.
+- `hidden from you` is the number of entries that the instance counts but does not show you. `[... not shown]` stands for a
+  value that the instance does not show you, `[... empty]` for one that is empty.
+- Characters that could hide or reorder text are shown as codes such as `<U+001B>`, line breaks as well. `--json` keeps the
+  text, and has the sys_id of each entry.
+- Exit codes are those of `report`: 0 when the list was read, whatever is in it, and 9 when it was refused. A set with more
+  than 10,000 entries or more than 8 MiB of text is refused. If only the possible overlaps do not fit, some of them are left
+  out and the command says how many. A lost connection to the service gives 1. A service from before this command gives 5.
+- An extension from before this command gives a message to update it. Everything else goes on working.
 
 ## Compare
 

@@ -1,5 +1,5 @@
 // What the user reads. No editor types here, and never script text.
-import type { Job } from './contract';
+import type { Job, Review } from './contract';
 
 const words: Record<string, string> = {
   // The service refused or could not finish a request.
@@ -31,16 +31,18 @@ const words: Record<string, string> = {
   internal_error: 'The NowSync service failed. Run "nowsync doctor".',
   // Why a push was stopped, or what its evidence lacks.
   push_disabled: 'Push is turned off for this instance.',
-  production: 'This is a production instance, which is read-only.',
+  production: 'The production check blocked this push. Only for a known development or test instance: nowsync push not-production <origin>. If it is already marked, update the clients and review again.',
   field_read_only: 'NowSync only reads this field.',
   provider_read_only: 'The NowSync extension in the browser cannot push. Update it.',
   identity_changed: 'The signed-in user changed.',
   scope_unknown: 'The application scope is not known.',
   wrong_scope: 'The record belongs to another application scope than the current one.',
-  set_unknown: 'There is no current update set, or the instance does not show it.',
+  set_unknown: 'There is no current update set, the instance does not show it, or it could not be read just now. Choose one in ServiceNow if there is none, and try again.',
+  set_scope_unknown: 'NowSync cannot read which application the current update set belongs to. Check the application of the set and your access to it in ServiceNow, then push again. If the read only failed just now, pushing again is enough.',
   set_changed: 'The current update set changed.',
   set_closed: 'The current update set is not in progress.',
   default_set_unknown: 'Cannot tell whether this is the default update set. Check the browser extension version and read access.',
+  list_changed: 'Entries were added or removed while the update set was read, so nothing is shown. Wait until nobody changes it and try again.',
   no_text: 'This job no longer holds its text.',
   not_sent: 'The update did not leave this computer.',
   default_set: 'The current update set is the Default set.',
@@ -58,6 +60,22 @@ export function explain(outcome: string): string {
   return words[outcome] ?? `The request failed (${outcome}).`;
 }
 
+// For a report or a review, where the refusal is not about a field.
+export const noSets = 'Your account may not read update sets on this instance. This usually needs an administrator role.';
+
+// When the user marked an instance that NowSync treats as production. Anything but a date is no mark.
+export function markedSince({ production, notProductionSince: since }: Pick<Review, 'production' | 'notProductionSince'>): string | undefined {
+  return production && typeof since === 'string' && /^\d{4}-\d\d-\d\d$/.test(since) ? since : undefined;
+}
+
+export function markedText(since: string): string {
+  return `NowSync treats this instance as production. You marked it as not production on ${since}.`;
+}
+
+export function markedTitle(since: string): string {
+  return `Treated as production, marked as not production on ${since}`;
+}
+
 export function outcomeOf(error: unknown): string {
   return error && typeof error === 'object' && 'outcome' in error ? String(error.outcome) : 'failed';
 }
@@ -65,6 +83,12 @@ export function outcomeOf(error: unknown): string {
 // Notifications turn [text](target) into a link, and names come from the instance.
 export function plain(text: string): string {
   return text.replaceAll('[', '(').replaceAll(']', ')');
+}
+
+// Shows control and other hidden characters by their code, also line breaks. So a name from the
+// instance stays in its line, and nobody takes a part of it for a line of its own.
+export function inLine(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, c => `<U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`);
 }
 
 export type Message = { level: 'info' | 'warning' | 'error'; text: string };

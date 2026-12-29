@@ -76,7 +76,7 @@ func exchange(ctx context.Context, c net.Conn, method string, params any, limit 
 	return reply, nil
 }
 
-var wanted = []string{"job.inspect", "events.resume", "field.open", "field.refresh", "field.diff", "field.compare", "scope.list", "report.updates", "service.inspect", "service.stop", "job.export", "job.discard", "job.abandon", "job.list", "edit.stage", "edit.review", "edit.commit", "edit.cancel", "job.reconcile", "history.list", "history.read", "conflict.resolve"}
+var wanted = []string{"job.inspect", "events.resume", "field.open", "field.refresh", "field.diff", "field.compare", "scope.list", "report.updates", "review.list", "service.inspect", "service.stop", "job.export", "job.discard", "job.abandon", "job.list", "edit.stage", "edit.review", "edit.commit", "edit.cancel", "job.reconcile", "history.list", "history.read", "conflict.resolve", p.NotProduction}
 
 func hello(ctx context.Context, c net.Conn) (*Client, error) {
 	h := p.SessionHelloParams{Kind: "cli", ClientID: "nowsync", Major: Major, Minor: Minor}
@@ -95,6 +95,11 @@ func hello(ctx context.Context, c net.Conn) (*Client, error) {
 		return nil, ErrUpgradeServer
 	}
 	return &Client{c, v}, nil
+}
+
+// KnowsNotProduction tells whether the service knows the user's statement "not production".
+func (c *Client) KnowsNotProduction() bool {
+	return slices.Contains(c.Version.Enabled, p.Capability{Name: p.NotProduction, Version: 1})
 }
 
 func (c *Client) call(ctx context.Context, name string, params any, limit time.Duration) (any, error) {

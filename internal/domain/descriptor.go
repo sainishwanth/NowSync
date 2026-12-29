@@ -17,6 +17,7 @@ var descriptors = []Descriptor{
 	{Table: "sp_widget", Field: "template", Extension: "html", Writable: true},
 	{Table: "sp_widget", Field: "css", Extension: "css", Writable: true},
 	{Table: "sys_ui_script", Field: "script", Extension: "js", Writable: true},
+	{Table: "sys_script_fix", Field: "script", Extension: "js", Writable: true}, // a push saves the text and never runs it
 
 	// These can be opened but not pushed. Set Writable after a push of the table and
 	// its update set entry were confirmed on an instance.
@@ -29,7 +30,6 @@ var descriptors = []Descriptor{
 	{Table: "sys_ui_macro", Field: "xml", Extension: "xml"},
 	{Table: "catalog_script_client", Field: "script", Extension: "js"},
 	{Table: "sysauto_script", Field: "script", Extension: "js"},
-	{Table: "sys_script_fix", Field: "script", Extension: "js"},
 	{Table: "sysevent_script_action", Field: "script", Extension: "js"},
 	{Table: "sys_ws_operation", Field: "operation_script", Extension: "js"},
 	{Table: "sp_angular_provider", Field: "script", Extension: "js"},

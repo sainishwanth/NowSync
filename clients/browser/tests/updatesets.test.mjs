@@ -624,6 +624,32 @@ for (const reconnect of [false,true]) test('Disconnect during the checks of a pu
   assert.equal((await service.ask('provider.update',push)).result.revision,'8','a new push works');
 });
 
+test('a worker that is stopped during the checks of a push sends nothing, and the next one waits',async t=>{
+  const {instance}=setup();
+  const service=await connected();
+  let now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  const reached=Promise.withResolvers();
+  chrome.scripting.executeScript=i=>{
+    if (!decodeURIComponent(i.args?.[1] ?? '').includes('^name=sys_update_set')) return chrome.execute(i);
+    reached.resolve();
+    return new Promise(()=>{});
+  };
+  void service.ask('provider.update',push);
+  await reached.promise;
+  assert.equal(marker()?.phase,'push');
+  chrome.reloadExtension();
+  chrome.scripting.executeScript=i=>chrome.execute(i);
+  const next=await connected();
+  // The new worker cannot know that nothing was sent.
+  now+=119999;
+  assert.equal((await next.ask('provider.update',push)).error?.data.outcome,'provider_unavailable');
+  now++;
+  assert.equal((await next.ask('provider.update',push)).result?.revision,'8');
+  assert.equal(writes(instance).length,1);
+  assert.equal(marker(),undefined);
+});
+
 test('a push sends nothing if the marker of an earlier write cannot be read',async()=>{
   const {instance}=setup();
   const service=await connected();

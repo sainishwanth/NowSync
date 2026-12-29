@@ -65,6 +65,7 @@ A bare name is looked up in the absolute folders of `exec-path' only."
     ("invalid_config" . "the settings of nowsync are not valid. Run nowsync config list")
     ("invalid_reply" . "an unexpected answer. Update nowsync, the browser extension and nowsync.el")
     ("job_not_found" . "this job no longer exists. Run nowsync-queue again")
+    ("list_changed" . "entries were added or removed while the update set was read. Wait until nobody changes it and try again")
     ("no_change" . "the instance already has this text")
     ("no_conflict" . "the instance has not changed since the last read")
     ("not_connected" . "not connected. Run nowsync-start")
@@ -73,7 +74,7 @@ A bare name is looked up in the absolute folders of `exec-path' only."
     ("not_signed_in" . "the browser is not signed in to this instance. Sign in and try again")
     ("operation_reused" . "this push was already submitted. Run nowsync-queue")
     ("overlap_possible" . "someone else may have edited the record at the same time. Run nowsync-diff")
-    ("production" . "this is a production instance, which is read-only")
+    ("production" . "the production check blocked this push. Only for a known development or test instance: nowsync push not-production <origin>. If it is already marked, update the clients and review again")
     ("provider_disconnected" . "the browser disconnected during the request. Try again")
     ("provider_outdated" . "the browser extension does not know this operation. Update it")
     ("provider_read_only" . "the connected browser extension cannot push. Update it")
@@ -84,7 +85,8 @@ A bare name is looked up in the absolute folders of `exec-path' only."
     ("scope_unknown" . "the scope of the session or the record is unknown. Check it in ServiceNow")
     ("set_changed" . "the current update set is another one than before. Push again to review it")
     ("set_closed" . "the current update set is not in progress. Choose another one in ServiceNow")
-    ("set_unknown" . "no current update set can be seen. Choose one in ServiceNow")
+    ("set_scope_unknown" . "NowSync cannot read which application the current update set belongs to. Check the application of the set and your access to it in ServiceNow, then push again. If the read only failed just now, pushing again is enough")
+    ("set_unknown" . "no current update set can be seen, or it could not be read just now. Choose one in ServiceNow if there is none, and try again")
     ("stale_base" . "the text on the instance has changed. Run nowsync-conflict")
     ("tab_unavailable" . "the browser has no usable tab for this instance. Open the instance in a tab")
     ("timeout" . "no answer in time. Try again")
@@ -320,7 +322,11 @@ The buffer ERRORS gets the diagnostics."
   (let* ((peer (nowsync--link-peer link))
          (needed (cons "editor.register" (mapcar #'car nowsync--handlers)))
          (wanted (vconcat (mapcar (lambda (name) `((name . ,name) (version . 1)))
-                                  (append (mapcar #'car nowsync--calls) (mapcar #'car nowsync--handlers))))))
+                                  (append (mapcar #'car nowsync--calls) (mapcar #'car nowsync--handlers)
+                                          ;; Not a request: the review shows when the user marked an instance as not
+                                          ;; production.  Without it the service refuses such a push.  An older
+                                          ;; service does not know it.
+                                          '("push.not-production"))))))
     (nowsync--ask
      peer "session.hello" `((major . 1) (minor . 1) (clientId . ,(format "emacs-%d" (emacs-pid))) (kind . "emacs") (wanted . ,wanted)) 20
      (lambda (err hello)
@@ -840,7 +846,11 @@ RET calls ENTER, and KEYS is an alist of other keys.  Return the buffer."
 (defun nowsync--show-review (review result)
   "Show RESULT, the answer to edit.review, for REVIEW."
   (let-alist result
-    (let* ((reasons (append .preconditions (when (and (not (eq .production :false)) (not (member "production" .preconditions))) '("production"))))
+    (let* ((production (not (eq .production :false)))
+           ;; Anything but a date is no statement of the user.
+           (marked (and production (stringp .notProductionSince)
+                        (string-match-p "\\`[0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}\\'" .notProductionSince) .notProductionSince))
+           (reasons (append .preconditions (when (and production (not marked) (not (member "production" .preconditions))) '("production"))))
            (waiting (equal .job.state "awaiting_approval"))
            (allowed (and waiting .reviewId (not reasons))))
       (setf (nowsync--review-waiting review) waiting
@@ -856,6 +866,8 @@ RET calls ENTER, and KEYS is an alist of other keys.  Return the buffer."
                        "Scope       " (nowsync--named .scope) "\n"
                        "Update set  " (nowsync--named .updateSet) (if .updateSet (concat ", " .updateSet.state) "") "\n"
                        "Instance    revision " .remoteRevision "\n\n")
+               (when marked
+                 (insert "NowSync treats this instance as production. You marked it as not production on " marked ".\n\n"))
                (if allowed (insert "Press RET to decide. q closes this review and cancels it.\n")
                  (insert (propertize "This push is blocked. Nothing was sent.\n" 'face 'nowsync-warning))
                  (dolist (reason reasons) (insert "- " (nowsync--explain `((outcome . ,reason))) "\n")))
@@ -1053,7 +1065,9 @@ It has the major mode of the buffer LIKE."
      (nowsync--request
       "report.updates" `((origin . ,(alist-get 'origin record)))
       (lambda (err result)
-        (if err (nowsync--warn (nowsync--explain err))
+        (if err (nowsync--warn (if (equal (alist-get 'outcome err) "field_unavailable")
+                                   "your account may not read update sets on this instance. This usually needs an administrator role"
+                                 (nowsync--explain err)))
           (let-alist result
             (nowsync--page
              "report"

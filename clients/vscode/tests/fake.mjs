@@ -43,6 +43,7 @@ export async function until(condition) {
 class Uri {
   constructor(scheme, path, query = '') { Object.assign(this, { scheme, path, query }); }
   static file(path) { return new Uri('file', path); }
+  static parse(text) { const [, scheme, path, query] = text.match(/^([a-z]+):([^?]*)(?:\?(.*))?$/); return new Uri(scheme, path, query && decodeURIComponent(query)); }
   static from(parts) { return new Uri(parts.scheme, parts.path, parts.query); }
   static joinPath(base, ...parts) { return new Uri(base.scheme, [base.path, ...parts].join('/'), base.query); }
   get fsPath() { return this.path; }
@@ -55,6 +56,8 @@ class Emitter {
   dispose() { this.listeners.clear(); }
 }
 class TreeItem { constructor(label, collapsibleState) { Object.assign(this, { label, collapsibleState }); } }
+class Range { constructor(line, from, toLine, to) { Object.assign(this, { line, from, toLine, to }); } }
+class DocumentLink { constructor(range, target) { Object.assign(this, { range, target }); } }
 class ThemeIcon { constructor(id) { this.id = id; } }
 class TabInputText { constructor(uri) { this.uri = uri; } }
 class TabInputTextDiff { constructor(original, modified) { Object.assign(this, { original, modified }); } }
@@ -190,7 +193,7 @@ export async function launch(t, { answers = {}, files = {}, folders = {}, truste
   world.diffs = [];
 
   const api = {
-    Uri, EventEmitter: Emitter, TreeItem, ThemeIcon, TabInputText, TabInputTextDiff,
+    Uri, Range, DocumentLink, EventEmitter: Emitter, TreeItem, ThemeIcon, TabInputText, TabInputTextDiff,
     StatusBarAlignment: { Left: 1 }, TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
     FileType: { Unknown: 0, File: 1, Directory: 2, SymbolicLink: 64 }, ProgressLocation: { Notification: 15 },
     window: {
@@ -227,6 +230,9 @@ export async function launch(t, { answers = {}, files = {}, folders = {}, truste
         },
       },
     },
+    languages: {
+      registerDocumentLinkProvider: (selector, provider) => { world.linkers.push({ selector, provider }); return { dispose() {} }; },
+    },
     commands: {
       registerCommand: (name, run) => { commands.set(name, run); return { dispose: () => commands.delete(name) }; },
       executeCommand: async (name, ...args) => {
@@ -238,10 +244,22 @@ export async function launch(t, { answers = {}, files = {}, folders = {}, truste
     },
   };
   world.listed = [];
+  world.linkers = [];
   Object.assign(world, {
     api, commands, providers,
     run: (name, ...args) => api.commands.executeCommand(name, ...args),
     open: path => show(Uri.file(path)),
+    // The links that the editor would underline in a document, with the text under each.
+    links(document) {
+      const providers = world.linkers.filter(item => item.selector.scheme === document.uri.scheme);
+      return providers.flatMap(item => item.provider.provideDocumentLinks(document)).map(({ range, target }) =>
+        ({ text: document.text.split('\n')[range.line].slice(range.from, range.to), target }));
+    },
+    // Follows a link as the editor does: the query of a command link holds its arguments.
+    follow({ target }) {
+      assert.equal(target.scheme, 'command');
+      return api.commands.executeCommand(target.path, ...JSON.parse(target.query));
+    },
     type(path, text) {
       const doc = world.documents.find(item => item.uri.path === path);
       Object.assign(doc, { text, isDirty: true });

@@ -57,6 +57,8 @@ const usage = `Usage: nowsync <command> [--json]
   open <origin> <sys_id> [--table T] [--field F]
                      Open a field in the default editor (a connected browser reads it)
   push enable <origin> [--yes] | push disable <origin>
+  push not-production <origin> [--remove]
+                     Mark one known development or test instance as not production (asks for the host name)
   push <file> [--yes]
   conflict <file> --keep local|remote
   history <file> [--show ID]
@@ -66,6 +68,8 @@ const usage = `Usage: nowsync <command> [--json]
   pull <origin> <scope>
                      Read every supported field of one scope into the workspace (scope name or global)
   report <origin>    List the records in your current update set (read-only)
+  review <origin> [--set <sys_id>]
+                     List every entry of your current update set, or of another one, with what to look at (read-only)
   diff <file>        Compare the server version with the file
   diff <file> --history ID
                      Compare a saved version with the file (IDs: nowsync history <file>)
@@ -110,10 +114,11 @@ also: the versions differ (diff), local edits were kept (refresh), a field was n
 6 startup failure or timeout, 7 queue failure, 8 job not found, 9 operation refused.`
 
 type options struct {
-	yes, force           bool
+	yes, force, remove   bool
 	name, action         string
 	id                   string // of a job or a history entry
 	with                 string // origin of the instance to compare with
+	set                  string // sys_id of the update set to review
 	args                 []string
 	table, field         string
 	export               string
@@ -188,8 +193,18 @@ func parse(args []string) (options, bool) {
 			o.action = words[0]
 			words = words[1:]
 		}
+		// Nobody can answer yes to this question in advance.
+		if len(words) > 0 && words[0] == "not-production" {
+			o.action = words[0]
+			words = words[1:]
+			if i := slices.Index(words, "--remove"); i >= 0 {
+				o.remove = true
+				words = slices.Delete(words, i, i+1)
+			}
+			ok = !o.yes
+		}
 		o.args = words
-		return o, len(words) == 1 && words[0] != "" && !strings.HasPrefix(words[0], "--")
+		return o, ok && len(words) == 1 && words[0] != "" && !strings.HasPrefix(words[0], "--")
 	case "jobs":
 		return o, len(words) == 0
 	case "history":
@@ -236,6 +251,9 @@ func parse(args []string) (options, bool) {
 	case "report":
 		o.args = words
 		return o, len(words) == 1 && instanceOrigin.MatchString(words[0])
+	case "review":
+		o.args, ok = flags(words, map[string]*string{"--set": &o.set})
+		return o, ok && len(o.args) == 1 && instanceOrigin.MatchString(o.args[0]) && (o.set == "" || setID.MatchString(o.set))
 	case "diff":
 		o.args, ok = flags(words, map[string]*string{"--history": &o.id, "--with": &o.with})
 		ok = ok && (o.id == "" || number(o.id)) && (o.with == "" || instanceOrigin.MatchString(o.with))
@@ -317,21 +335,21 @@ func (a app) fail(e error, code int) int {
 	return code
 }
 
-// failed picks the exit code for an error from the client.
+// failed picks the exit code for an error from the client, which may be wrapped with other advice.
 func (a app) failed(e error) int {
 	var refusal *p.Refusal
 	switch {
 	case errors.As(e, &refusal):
 		return a.fail(e, 9)
-	case e == client.ErrMissing:
+	case errors.Is(e, client.ErrMissing):
 		return a.fail(e, 8)
-	case e == client.ErrQueue:
+	case errors.Is(e, client.ErrQueue):
 		return a.fail(e, 7)
-	case e == client.ErrPermission:
+	case errors.Is(e, client.ErrPermission):
 		return a.fail(e, 4)
-	case e == client.ErrUpgradeClient, e == client.ErrUpgradeServer:
+	case errors.Is(e, client.ErrUpgradeClient), errors.Is(e, client.ErrUpgradeServer):
 		return a.fail(e, 5)
-	case e == client.ErrRPC, e == client.ErrEndpoint:
+	case errors.Is(e, client.ErrRPC), errors.Is(e, client.ErrEndpoint):
 		return a.fail(e, 1)
 	}
 	return a.fail(e, 6)
@@ -371,6 +389,9 @@ func run(args []string, out, stderr io.Writer) int {
 	case "native-host":
 		return a.nativeHost()
 	case "push":
+		if o.action == "not-production" {
+			return a.notProduction()
+		}
 		if o.action != "" {
 			return a.setPush()
 		}
@@ -404,6 +425,8 @@ func run(args []string, out, stderr io.Writer) int {
 		return a.pull(ctx, c)
 	case "report":
 		return a.updates(ctx, c)
+	case "review":
+		return a.review(ctx, c)
 	case "diff":
 		return a.diff(ctx, c)
 	case "events":

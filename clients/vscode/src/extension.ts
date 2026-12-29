@@ -3,12 +3,13 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
 import { StringDecoder } from 'string_decoder';
 import { editorHandlers, greet, type OpenRequest } from './client';
 import { offerResolve, resolveActive } from './conflict';
-import type { Difference, Resolved } from './contract';
+import type { Difference, EntryTarget, Resolved } from './contract';
 import { binaryPath, fileState, realFile, reloadPath, sameFile, statusText, workspaceOverrode } from './decisions';
 import { plain } from './messages';
 import { findProgram } from './program';
 import { push, reconcile } from './push';
 import { history, report } from './reading';
+import { openEntry, review } from './review';
 import { Peer } from './rpc';
 import { activeFile, fail, say, wait, type Session } from './session';
 import { FilesTree, JobsTree, type JobNode } from './trees';
@@ -33,6 +34,7 @@ const session: Session = {
   },
   connection: () => link,
   record,
+  open,
   async settle(path) {
     const known = record(path);
     if (known) {
@@ -65,6 +67,9 @@ export function activate(context: vscode.ExtensionContext) {
   command('conflict', () => resolveActive(session));
   command('history', () => history(session));
   command('report', () => report(session));
+  command('review', () => review(session));
+  // Not in the command list: only the links of a review run it.
+  context.subscriptions.push(vscode.commands.registerCommand('nowsync.openEntry', async (target: EntryTarget) => { try { await openEntry(session, target); } catch (e) { fail(e); } }));
   command('reconcile', node => reconcile(session, node && 'job' in node ? node.job : undefined));
   command('refreshViews', () => { files.refresh(); jobs.refresh(); });
   command('info', info);

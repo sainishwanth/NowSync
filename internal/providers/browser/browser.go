@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"math"
+	"slices"
 	"strconv"
 	"sync"
 
@@ -204,6 +205,40 @@ func (b *Provider) Updates(ctx context.Context, setID string, offset, limit uint
 	return got, nil
 }
 
+// ReviewPage reads one page of the entries in an update set with what a review shows.
+// With names it reads the entries of other update sets in progress that have exactly
+// these names. As in Updates, Count includes entries that the user may not see. It also
+// includes OtherCase, the entries of this page whose name differs in case only.
+func (b *Provider) ReviewPage(ctx context.Context, setID string, offset, limit uint32, names []string) (p.ProviderReviewPageResult, error) {
+	instance := b.Instance()
+	q := p.ProviderReviewPageParams{Origin: instance.Origin, UpdateSetID: setID, Offset: offset, Limit: limit}
+	if names != nil {
+		q.Names = &names
+	}
+	reply, err := b.call(ctx, "provider.reviewPage", q)
+	if err != nil {
+		return p.ProviderReviewPageResult{}, err
+	}
+	got := reply.(*p.ProviderReviewPageReply).Result
+	if got.Origin != instance.Origin || got.UpdateSetID != setID || got.Offset != offset || len(got.Entries) > int(limit) || got.Access != "present" && len(got.Entries) != 0 ||
+		got.UpdateSet != nil && got.UpdateSet.ID != setID || got.OtherCase != nil && (names == nil || uint64(*got.OtherCase)+uint64(len(got.Entries)) > uint64(limit)) {
+		return p.ProviderReviewPageResult{}, domain.InvalidReply
+	}
+	for _, e := range got.Entries {
+		if names == nil && e.UpdateSet != nil || names != nil && !matches(e, setID, names) {
+			return p.ProviderReviewPageResult{}, domain.InvalidReply
+		}
+	}
+	if got.UserID != instance.User.ID {
+		return p.ProviderReviewPageResult{}, domain.IdentityChanged
+	}
+	return got, nil
+}
+
+func matches(e p.ReviewRow, setID string, names []string) bool {
+	return e.Name != nil && slices.Contains(names, *e.Name) && e.UpdateSet != nil && e.UpdateSet.ID != setID && e.UpdateSet.State != nil && *e.UpdateSet.State == "in progress"
+}
+
 var access = map[p.Access]domain.Access{"present": domain.Present, "missing": domain.Missing, "hidden": domain.Hidden, "denied": domain.Denied}
 
 // call passes on only the outcomes that a browser can know about.
@@ -257,17 +292,28 @@ func undelivered(err error) error {
 		return domain.NotSent{Reason: outcome}
 	case domain.TooLarge: // the native host, or a read before the PATCH
 		return domain.NotSent{Reason: outcome}
-	case "method_not_found", "invalid_params", "invalid_request":
+	// The service pushes this field, so an extension that only reads it is an older one.
+	case "method_not_found", "invalid_params", "invalid_request", "field_read_only":
 		return domain.NotSent{Reason: domain.ProviderOutdated}
 	}
 	return domain.DeliveryUnknown
 }
 
 func (b *Provider) GuardedUpdate(ctx context.Context, u domain.Update) (string, error) {
+	return b.update(ctx, u, false)
+}
+
+// UpdateMarked is GuardedUpdate for an instance that may count as production. The
+// caller has just checked that the user marked it as not production.
+func (b *Provider) UpdateMarked(ctx context.Context, u domain.Update) (string, error) {
+	return b.update(ctx, u, true)
+}
+
+func (b *Provider) update(ctx context.Context, u domain.Update, marked bool) (string, error) {
 	i := b.Instance()
 	r := u.Target.QueueKey()
 	desc, ok := domain.Describe(r.Table, u.Target.Field())
-	if !ok || !desc.Writable || !u.Valid() || u.Entries == "" || i.Production || i.Origin != r.Origin || b.identity(i) != u.Identity {
+	if !ok || !desc.Writable || !u.Valid() || u.Entries == "" || i.Production && !marked || i.Origin != r.Origin || b.identity(i) != u.Identity {
 		return "", domain.UnsupportedGuard
 	}
 	reply, err := b.peer.Call(ctx, updateMethod, params(u))

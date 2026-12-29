@@ -48,6 +48,8 @@ Update     Unpack the newer zip and run its nowsync install. It stops the
            service, replaces the program and keeps the previous one. Replace the
            extension folder and the editor package too, and reload them.
 Go back    nowsync install --rollback
+           Before 0.2.1 or older, remove every mark that nowsync doctor lists:
+           nowsync push not-production <origin> --remove
 Repair     Run install --repair from an unpacked zip.
 Remove     nowsync uninstall
            Keeps your scripts, queue, history and settings and prints where they

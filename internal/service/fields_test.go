@@ -357,17 +357,18 @@ func TestReregisteredBrowserIsNewestWithoutChangingConnection(t *testing.T) {
 
 // The same user has a second browser, which connected last and cannot help.
 func TestReadsUseAnotherBrowserOfTheUser(t *testing.T) {
-	reads := []string{"provider.read", "provider.identity", "provider.capture", "provider.scope", "provider.updates"}
+	reads := []string{"provider.read", "provider.identity", "provider.capture", "provider.scope", "provider.updates", "provider.reviewPage"}
 	for _, outcome := range []string{"not_signed_in", "tab_unavailable", "method_not_found"} {
 		var at clock
 		h, s := at.set(hubFor(t)), greeting("before")
 		first := s.browser(t, h, false)
 		first.on("provider.scope", result(scopeReply("")))
 		first.on("provider.updates", entries(1, 1))
+		first.on("provider.reviewPage", (&reviewed{}).answer)
 		allowPush(t, h)
 		f := first.openField(s.table, "script")
 		c := connect(t, h, "cli", "scope.list", "field.open", "field.refresh", "field.diff", "field.compare", "conflict.resolve",
-			"report.updates", "edit.stage", "edit.review", "edit.commit", "job.reconcile")
+			"report.updates", "review.list", "edit.stage", "edit.review", "edit.commit", "job.reconcile")
 		edit(t, f.Path, "after")
 		job := stage(c, f.Handle, "op").JobID
 		save := first.answer("provider.update")
@@ -386,7 +387,7 @@ func TestReadsUseAnotherBrowserOfTheUser(t *testing.T) {
 		s.set("script", "theirs")
 		for method, params := range map[string]string{
 			"field.refresh": q, "field.diff": q, "field.compare": compareParams(f.Path, "origin", origin),
-			"field.open": openParams(s.table, "script"), "scope.list": listAcme, "report.updates": reportAcme,
+			"field.open": openParams(s.table, "script"), "scope.list": listAcme, "report.updates": reportAcme, "review.list": reviewAcme,
 			"job.reconcile": `{"jobId":"` + job + `"}`,
 		} {
 			if refused, ok := c.ask(method, params).(*p.Failure); ok {

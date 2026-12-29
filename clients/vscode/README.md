@@ -26,17 +26,24 @@ All commands work on the active file and need a connection, except Reconnect.
 | Resolve conflict… | Shows base, local and instance text, then keeps the one you choose |
 | Show saved versions | Opens an earlier version of this file from the local history |
 | List current update set | Lists the records in your current update set on the instance of this file |
+| Review update set | Lists every entry of that set, after what to look at and possible overlaps with other sets in progress, see below |
 | Show record | Names the instance, record, field and revision |
 | Reconnect | Starts the connection again. It never repeats a push |
 | Open workspace folder | Opens the NowSync folder |
 
-Compared texts, saved versions and the list are read-only. They are kept in memory while their tab is open, and closing them never asks to save.
+Compared texts, saved versions, the list and the review are read-only. They are kept in memory while their tab is open, and closing them never asks to save.
 
 The status bar shows the connection, the instance, when the file differs from what was opened, and a production warning.
 
+## Review
+
+**NowSync: Review update set** only reads. It names entries that delete something, a Default or closed set, entries of another application, hidden entries and entries without a single record. These checks read the list, not the scripts, so they never show that a set is safe. A possible overlap is an entry with the same name in another update set in progress. It need not be a conflict. Reading update sets usually needs an administrator role on the instance.
+
+The name of an entry that NowSync supports is a link. Ctrl+click it (Cmd+click on macOS), or put the cursor on it and run **Open Link**. The file opens in this window. A record with several fields asks which one.
+
 ## Push
 
-Push is off for an instance until you turn it on with `nowsync push enable <origin>`, which explains its limit: an edit made on the instance at the same moment can still be overwritten. Production is read-only.
+Push is off for an instance until you turn it on with `nowsync push enable <origin>`, which explains its limit: an edit made on the instance at the same moment can still be overwritten. An instance that NowSync treats as production is read-only, unless you marked it with `nowsync push not-production <origin>` in a terminal. The title and the list of the review then say so.
 
 1. Save the file. Unsaved text is refused.
 2. Run **NowSync: Push saved file…**. The changes open as a diff, with a list of the instance, record, user, scope, update set and revision. The list also names what a diff can hide: different line endings (`LF`, `CRLF` or `mixed CRLF and LF`), an added or removed final newline (`[noeol]` means there is none), and a whitespace-only change.

@@ -17,6 +17,7 @@ func TestDescriptors(t *testing.T) {
 		{Table: "sp_widget", Field: "template", Extension: "html", Writable: true},
 		{Table: "sp_widget", Field: "css", Extension: "css", Writable: true},
 		{Table: "sys_ui_script", Field: "script", Extension: "js", Writable: true},
+		{Table: "sys_script_fix", Field: "script", Extension: "js", Writable: true},
 		// Not pushed on an instance yet, so these can only be opened.
 		{Table: "sp_widget", Field: "client_script", Extension: "js"},
 		{Table: "sp_widget", Field: "link", Extension: "js"},
@@ -27,7 +28,6 @@ func TestDescriptors(t *testing.T) {
 		{Table: "sys_ui_macro", Field: "xml", Extension: "xml"},
 		{Table: "catalog_script_client", Field: "script", Extension: "js"},
 		{Table: "sysauto_script", Field: "script", Extension: "js"},
-		{Table: "sys_script_fix", Field: "script", Extension: "js"},
 		{Table: "sysevent_script_action", Field: "script", Extension: "js"},
 		{Table: "sys_ws_operation", Field: "operation_script", Extension: "js"},
 		{Table: "sp_angular_provider", Field: "script", Extension: "js"},

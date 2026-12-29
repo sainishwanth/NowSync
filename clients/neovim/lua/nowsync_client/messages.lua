@@ -11,13 +11,14 @@ local outcomes = {
   delivery_unknown = 'the instance did not confirm the update',
   field_read_only = 'NowSync cannot push this field',
   history_not_found = 'this saved version no longer exists. List them again',
+  list_changed = 'entries were added or removed while the update set was read, so nothing is shown. Wait until nobody changes it and try again',
   job_not_found = 'this job no longer exists. Run :NowSyncLocal queue again',
   no_change = 'the instance already has this text',
   no_conflict = 'the instance has not changed since the last read',
   not_sent = 'it never left the browser, so the instance still has the old text',
   operation_reused = 'this push was already submitted. Run :NowSyncLocal queue',
   overlap_possible = 'someone else may have edited the record at the same time. Run :NowSyncLocal diff',
-  production = 'this is a production instance, which is read-only',
+  production = 'the production check blocked this push. Only for a known development or test instance: nowsync push not-production <origin>. If it is already marked, update the clients and review again',
   provider_outdated = 'the browser extension does not know this operation. Update it',
   provider_read_only = 'the connected browser extension cannot push. Update it',
   push_disabled = 'push is off for this instance. To allow it run nowsync push enable',
@@ -25,7 +26,8 @@ local outcomes = {
   scope_unknown = 'the scope of the session or the record is unknown. Check it in ServiceNow',
   set_changed = 'the current update set is another one than before. Push again to review it',
   set_closed = 'the current update set is not in progress. Choose another one in ServiceNow',
-  set_unknown = 'no current update set can be seen. Choose one in ServiceNow',
+  set_scope_unknown = 'NowSync cannot read which application the current update set belongs to. Check the application of the set and your access to it in ServiceNow, then push again. If the read only failed just now, pushing again is enough',
+  set_unknown = 'no current update set can be seen, or it could not be read just now. Choose one in ServiceNow if there is none, and try again',
   stale_base = 'the text on the instance has changed. Run :NowSyncLocal conflict',
   unresolved_push = 'an earlier push of this record has no known result. Run :NowSyncLocal queue to check it',
   unsaved_edits = 'an editor has unsaved edits of this file, or did not answer. Save them first',
@@ -57,6 +59,9 @@ local fields = {
   missing = 'the record or field does not exist on the instance',
 }
 
+--- For a report or a review, where the refusal is not about a field.
+M.no_sets = 'your account may not read update sets on this instance. This usually needs an administrator role'
+
 function M.explain(err)
   if err.outcome == 'incompatible_major' then
     if err.upgrade == 'client' then
@@ -75,5 +80,28 @@ function M.warn(text) vim.notify('NowSync: ' .. text, vim.log.levels.WARN) end
 
 --- The contract allows neither control characters nor invalid UTF-8 in a path.
 function M.printable(path) return not path:find('%c') and vim.fn.list2str(vim.fn.str2list(path)) == path end
+
+-- Unicode 17: control and format characters, and the two line separators.
+local hidden = { { 0, 0x1f }, { 0x7f, 0x9f }, { 0xad, 0xad }, { 0x600, 0x605 }, { 0x61c, 0x61c }, { 0x6dd, 0x6dd }, { 0x70f, 0x70f },
+  { 0x890, 0x891 }, { 0x8e2, 0x8e2 }, { 0x180e, 0x180e }, { 0x200b, 0x200f }, { 0x2028, 0x202e }, { 0x2060, 0x2064 }, { 0x2066, 0x206f },
+  { 0xfeff, 0xfeff }, { 0xfff9, 0xfffb }, { 0x110bd, 0x110bd }, { 0x110cd, 0x110cd }, { 0x13430, 0x1343f }, { 0x1bca0, 0x1bca3 },
+  { 0x1d173, 0x1d17a }, { 0xe0001, 0xe0001 }, { 0xe0020, 0xe007f } }
+
+--- Shows hidden characters by their code, also line breaks. So a name from the
+--- instance stays in its line, and no part of it looks like a line of its own.
+--- strtrans() leaves some of them as they are, such as U+2028.
+function M.line(text)
+  if not text:find('[%c\128-\255]') then return text end
+  local parts = {}
+  -- Vim takes text with a NUL for a Blob.
+  for _, code in ipairs(vim.fn.str2list((text:gsub('%z', '<U+0000>')))) do
+    local part = vim.fn.nr2char(code)
+    for _, range in ipairs(hidden) do
+      if code >= range[1] and code <= range[2] then part = ('<U+%04X>'):format(code) end
+    end
+    parts[#parts + 1] = part
+  end
+  return table.concat(parts)
+end
 
 return M
