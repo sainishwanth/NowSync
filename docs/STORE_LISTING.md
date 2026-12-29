@@ -20,7 +20,7 @@ NowSync opens a saved ServiceNow script in an editor on your computer. You stay 
 
 This is a pre-release build. It is unsigned. It does not update itself.
 
-Find a script works without Connect. When you submit a search, the popup sends part of the name to your instance. It checks all 16 supported tables without fetching script text.
+Find a script in the popup works without Connect. When you submit a search, it sends part of the name to your instance. It checks up to 16 supported tables two at a time without fetching script text. It names unfinished tables and warns when the total indicates hidden rows. After Connect, VS Code, Neovim and the CLI can request the same search through the local program. Search text and results, including names, IDs and scopes, pass through it without being saved or logged. Opening a field is a separate step that saves a local file.
 
 NowSync is an independent project. It is not affiliated with ServiceNow, and it is not a ServiceNow product.
 

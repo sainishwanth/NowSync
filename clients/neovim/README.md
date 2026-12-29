@@ -74,6 +74,8 @@ program, connection and negotiated protocol version (client version offline).
 
 | Command | Effect |
 | --- | --- |
+| `:NowSyncLocal find [text]` | Find a script by name on a connected instance |
+| `:NowSyncLocal find-cancel` | Ignore a pending search result locally |
 | `:NowSyncLocal explorer` | Browse local files by instance, scope and table |
 | `:NowSyncLocal open <path>` | Open a workspace file, completing one directory at a time |
 | `:NowSyncLocal pull <origin> <scope>` | Read the scope into the workspace |
@@ -98,6 +100,28 @@ edits. Close the explorer with `:close` and comparison tabs with `:tabclose`.
 instance. This also holds before the plugin has connected, but the plugin must
 be loaded before the file is read: do not load it lazily. Files elsewhere keep
 your `modeline` setting.
+
+### Find a script
+
+Click **Connect** in the browser extension. Run `:NowSyncLocal find`, check the
+host, type part of a name and press Enter. Or run `:NowSyncLocal find Greeting`.
+Find uses the active NowSync file's instance, otherwise the only connected
+instance or one you choose. Pick a result by name, type and scope. Choose a
+field if asked, or **All fields** for a widget. Files open in this Neovim and
+keep local edits. All fields skips unreadable fields and names them. Check
+warnings for hidden matches and denied, missing, incomplete or unsearched
+tables. The progress message names the host.
+
+No picker plugin is needed. To bind a key:
+
+```lua
+vim.keymap.set('n', '<leader>nf', require('nowsync_client').find)
+```
+
+Cancel the picker or start another search to ignore the previous result.
+While waiting, use `:NowSyncLocal find-cancel` or `:lua require('nowsync_client').cancel_find()`.
+This sends no cancel message to the browser. Another editor or CLI search on
+the same instance through that browser stops the old one before its next request.
 
 ### Browse and pull
 

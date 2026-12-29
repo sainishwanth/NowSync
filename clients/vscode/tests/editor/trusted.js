@@ -160,6 +160,26 @@ exports.tests = {
     assert.deepEqual(await screen.dialogs(), []);
   },
 
+  async 'finds a script by name and opens it in this window'() {
+    const id = 'f'.repeat(32);
+    browser.records.set(id, { name: 'FindMe $(alert) Util', revision: '3', text: 'found' });
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await vscode.commands.executeCommand('notifications.clearAll');
+    const running = run('find');
+    await until('the search box', () => screen.picking());
+    await screen.send('Input.insertText', { text: 'findme' });
+    assert.equal(browser.calls('provider.find').length, 0, 'typing alone must not search');
+    await screen.press('Enter', 13);
+    await until('the match', async () => (await screen.rows()).some(row => row.startsWith('FindMe <U+0024>(alert) Util')) && await screen.picking());
+    await screen.press('Enter', 13);
+    await running;
+    assert.equal(active().getText(), 'found');
+    assert.match(active().uri.fsPath, /sys_script_include/);
+    await note('sp_widget');
+    assert.deepEqual(browser.calls('provider.find'), [{ origin, text: 'findme' }]);
+    await vscode.commands.executeCommand('notifications.clearAll');
+  },
+
   async 'both trees show what the service has'() {
     const { path } = await open('Listed', 'old');
     await vscode.commands.executeCommand('workbench.view.extension.nowsync');

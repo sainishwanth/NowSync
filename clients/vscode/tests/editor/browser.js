@@ -33,7 +33,7 @@ class Browser {
       browser.child.on('error', end);
       browser.child.on('exit', end);
     });
-    const wanted = ['provider.register', 'provider.identity', 'provider.read', 'provider.update', 'provider.capture', 'field.open'];
+    const wanted = ['provider.register', 'provider.identity', 'provider.read', 'provider.update', 'provider.capture', 'provider.find', 'field.open'];
     try {
       await browser.ask('session.hello', { major: 1, minor: 1, kind: 'browser', clientId: 'fake', wanted: wanted.map(name => ({ name, version: 1 })) });
       await browser.ask('provider.register', identity);
@@ -104,6 +104,13 @@ class Browser {
   'provider.read'({ recordId }) {
     const { name, revision, text } = this.records.get(recordId);
     return { origin, table, recordId, userId: user.id, name, revision, scope, fields: [{ field: 'script', access: 'present', text }] };
+  }
+
+  // Only Script Includes have records here. One table is refused, as for a user without admin.
+  'provider.find'({ text }) {
+    const matches = [...this.records].filter(([, record]) => record.name.toLowerCase().includes(text.toLowerCase()))
+      .map(([recordId, { name }]) => ({ table, recordId, kind: 'Script Include', name, scope: 'global' }));
+    return { origin, userId: user.id, matches, searched: [table], denied: ['sp_widget'], missing: [], more: [], hidden: [], unsearched: [] };
   }
 
   'provider.update'({ recordId, text, updateSetId }) {

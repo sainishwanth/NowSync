@@ -31,7 +31,7 @@ test('connecting introduces the browser and registers the instance once',async()
   await connected();
   const [hello]=service.sent('session.hello');
   assert.equal(hello.kind,'browser');assert.equal(hello.major,1);assert.equal(hello.minor,1);
-  assert.deepEqual(hello.wanted.map(w=>w.name),['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','provider.updates','field.open','provider.reviewPage']);
+  assert.deepEqual(hello.wanted.map(w=>w.name),['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','provider.updates','field.open','provider.reviewPage','provider.find']);
   assert.deepEqual(service.sent('provider.register').map(i=>[i.origin,i.user.id,i.production]),[[origin,ids.user,false]]);
   const s=await state(tab);
   assert.equal(s.connected,true);assert.equal(s.host,'ready');assert.equal(s.instance.user.name,'Dev Example');
@@ -415,4 +415,22 @@ test('a custom HTTPS origin with a port can prove its identity',async()=>{
 test('a wildcard permission can never be used as an instance',async()=>{
   start();await connected('https://*');
   assert.equal(browser.alarms.list.size,0);
+});
+
+test('provider.find returns names for the registered account, never source',async()=>{
+  browser.tab(form);start();await connected();
+  remote.record.sys_class_name='sys_script_include';
+  const p={origin,text:remote.record.name};
+  const {result}=await service.ask('provider.find',p);
+  assert.equal(result.userId,ids.user);
+  assert.deepEqual(result.matches.map(m=>[m.table,m.recordId,m.kind,m.name,m.script]),
+    [['sys_script_include',ids.record,'Script Include',p.text,undefined]]);
+  const before=remote.calls.length;
+  assert.equal((await service.ask('provider.find',{origin,text:'ab^OR'})).error.data.outcome,'invalid_params');
+  assert.equal(remote.calls.length,before);
+});
+test('an old service disables only find',async()=>{
+  const tab=browser.tab(form);service.answers['session.hello']=lacks('provider.find');start();await connected();
+  assert.deepEqual(await open(tab),{result:opened});
+  assert.equal((await answered('provider.find',{origin,text:'ab'})).error.data.outcome,'method_not_found');
 });

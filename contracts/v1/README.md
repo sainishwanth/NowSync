@@ -40,13 +40,14 @@ The browser extension separates what it wants into *needed* and *optional* opera
 Without a needed one it ends the session and asks for a newer service. Without an optional one the session goes on and only that
 operation is off: a request for it is answered with `method_not_found`. Each connection starts again from its own `hello`.
 The other way round, an extension that does not know an operation answers `method_not_found`. The service reports
-`provider_outdated` for that operation only. Of the operations of `browser` below, `provider.reviewPage` is optional. All others are needed.
+`provider_outdated` for that operation only. Of the operations of `browser` below, `provider.reviewPage` and `provider.find` are optional. All others are needed.
 
 | Kind | Wants |
 |---|---|
-| `browser` | `provider.register`, `provider.read`, `provider.identity`, `provider.update`, `provider.capture`, `provider.scope`, `provider.list`, `provider.updates`, `field.open`, and as an option `provider.reviewPage` |
+| `browser` | `provider.register`, `provider.read`, `provider.identity`, `provider.update`, `provider.capture`, `provider.scope`, `provider.list`, `provider.updates`, `field.open`, and as options `provider.reviewPage` and `provider.find` |
+| `neovim`, `vscode` | Additionally `script.origins` and `script.find`, both optional |
 | `neovim`, `vscode`, `emacs` | `editor.register`, `editor.open`, `editor.state`, `field.open`, `field.refresh`, `field.diff`, `workspace.resolve` |
-| `cli` | `field.open`, `field.refresh`, `field.diff`, `field.compare`, `scope.list`, `workspace.resolve`, `service.inspect`, `service.stop`, `job.export`, `job.discard`, `job.abandon` |
+| `cli` | `script.find`, `field.open`, `field.refresh`, `field.diff`, `field.compare`, `scope.list`, `workspace.resolve`, `service.inspect`, `service.stop`, `job.export`, `job.discard`, `job.abandon` |
 
 `session.hello`, `job.inspect` and `events.resume` are available to every kind. Every kind but `browser` can also use `report.updates`, `review.list`, `push.status`, `edit.stage`,
 `edit.review`, `edit.commit`, `edit.cancel`, `job.list`, `job.reconcile`, `history.list`, `history.read` and `conflict.resolve`, and the capability `push.not-production`. Editors can receive `job.changed`. Editors may also ask for `editor.context` and `context.changed` (both optional). An operation that belongs to another kind is answered with
@@ -80,6 +81,8 @@ this instance as production. You marked it as not production on <date>." The use
 | Operation | From | Input → output |
 |---|---|---|
 | `provider.register` | browser | Origin, user, session scope, update set, production flag → `connection`. Send it once per connected instance, and again whenever user, scope or update set changes: the newest registration replaces the previous one for that origin. If only scope or update set changed, the connection stays the same, but an approved push needs a new review. Leave `scope` or `updateSet` out when unknown; never guess. `updateSet.isDefault` is `is_default` of that set. Leave it out when it cannot be read: the push is then held with `default_set_unknown`. `scope` is the application of that set. When there is a set but its application cannot be read, leave `scope` out, also if a preference names one: the push is then held with `set_scope_unknown`. |
+| `script.origins` | Neovim, VS Code | Empty object → distinct connected `origins` from registrations. No browser requests. |
+| `script.find` | Neovim, VS Code, CLI | `origin`, `text` → origin, `matches`, `searched`, `unsearched`, `denied`, `missing`, `hidden`, `more`. Unknown tables are dropped and omitted known tables become `unsearched`. Each match has table, recordId, kind, optional name and scope, and `fields` with `field` and `writable` from the service. Writable means supported, not permission. |
 | `field.open` | any | Origin, table, record, field, `preferredEditor` → file and route. Reads the record, writes the file, opens the editor. |
 | `field.refresh` | editor, cli | Path → file state. Reads the record again and updates the file if nothing local would be lost. |
 | `field.diff` | editor, cli | Path → `base`, `local` and `remote` text. Reads the record; writes nothing. |
@@ -110,6 +113,7 @@ When a user has several browsers on one instance, reads use the one that registe
 | `provider.scope` | browser | 20 s | Origin, scope name → `access`, and when present the scope and the number of records per table, unsupported tables included |
 | `provider.list` | browser | 20 s | Origin, table, scope ID, offset, limit (at most 1000) → `access` and one page of record IDs and names, ordered by ID |
 | `provider.updates` | browser | 20 s | Origin, update set ID, offset, limit (at most 1000) → `access`, the `count` of all entries in the set, and one page of entries, ordered by ID |
+| `provider.find` | browser | 20 s | Origin and 2–80 characters of a name → origin, `userId`, matches without fields and table lists. Every supported table is `searched`, `denied`, `missing` or `unsearched` (not finished). Only searched tables can have matches, `more` (cut page or unexpected name) or `hidden` (an uncut page returned fewer rows than its checked total). A missing total does not establish whether any rows were hidden. A newer request on the same origin stops the previous one with `search_replaced`; dismissing results sends no browser cancellation. |
 | `provider.reviewPage` | browser | 20 s | Origin, update set ID, offset, limit (at most 1000) → `access`, `count`, one page of entries ordered by ID, and with offset 0 the set. With `names` (1 to 50) → the entries with exactly these names in other update sets in progress, each with its `updateSet`, and `otherCase` |
 | `editor.open` | editor | 5 s | File and record → `opened` |
 | `context.changed` | editor | No wait | Origin → `{}`. Read `editor.context` again for this origin. |
@@ -278,6 +282,7 @@ Every error has `error.data.outcome`. `message` repeats it and is not meant for 
 | -32000 | `history_not_found` | The file has no saved version with this ID: list them again |
 | -32000 | `scope_not_found` | The instance has no scope with this name, or does not show it: check the name |
 | -32000 | `provider_outdated` | The browser extension does not know this operation: update it |
+| -32000 | `search_replaced` | Another search of the same instance was started: ignore it if it was yours, else try again |
 | -32000 | `list_changed` | Entries were added or removed while the update set was read: try again when nobody changes it |
 | -32000 | `set_unknown` | No current update set can be seen for this user, or it could not be read just now: try again, or choose one in ServiceNow |
 | -32000 | `job_active` | Only held, conflict, rejected and abandoned jobs can be discarded: cancel a job that was not sent, check an unknown one |

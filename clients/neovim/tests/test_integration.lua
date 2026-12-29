@@ -42,6 +42,15 @@ test('real binary with a fake browser', function(t)
       params = { origin = 'string' },
       run = function(_, reply) reply(identity) end,
     },
+    ['provider.find'] = {
+      params = { origin = 'string', text = 'string' },
+      run = function(p, reply)
+        assert(p.text == 'Greet' and p.origin == identity.origin)
+        reply({ origin = p.origin, userId = identity.user.id, denied = {}, missing = {}, more = {},
+          searched = { 'sys_script_include' }, hidden = {}, unsearched = {},
+          matches = { { table = 'sys_script_include', kind = 'Script Include', name = 'Greeting', scope = 'global', recordId = string.rep('1', 32) } } })
+      end,
+    },
     ['provider.read'] = {
       params = { origin = 'string', table = 'string', recordId = 'string', fields = 'table' },
       run = function(p, reply)
@@ -114,11 +123,19 @@ test('real binary with a fake browser', function(t)
     return result
   end
   local wanted = {}
-  for _, name in ipairs({ 'provider.register', 'provider.read', 'provider.identity', 'provider.update', 'provider.capture', 'provider.updates', 'provider.reviewPage', 'field.open' }) do
+  for _, name in ipairs({ 'provider.register', 'provider.read', 'provider.identity', 'provider.update', 'provider.capture', 'provider.updates', 'provider.reviewPage', 'provider.find', 'field.open' }) do
     wanted[#wanted + 1] = { name = name, version = 1 }
   end
   ask('session.hello', { major = 1, minor = 1, kind = 'browser', clientId = 'fake', wanted = wanted })
   ask('provider.register', identity)
+  local select = vim.ui.select
+  vim.ui.select = function(rows, opts, done)
+    t.match('Greeting.*Script Include.*global', opts.format_item(rows[1]))
+    done(rows[1])
+  end
+  vim.cmd('NowSyncLocal find Greet')
+  t.wait('find opens the script locally', function() return vim.fn.getline(1) == '字' end)
+  vim.ui.select = select
   local file = ask('field.open', {
     origin = identity.origin, table = 'sys_script_include', recordId = string.rep('1', 32),
     field = 'script', preferredEditor = 'neovim',

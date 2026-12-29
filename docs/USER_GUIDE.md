@@ -340,6 +340,16 @@ An editor that is already connected is used first. Otherwise NowSync starts the 
 
 `nowsync config list` prints every setting and the path of the settings file. `nowsync config set <key>` with no value returns that setting to its default. The keys are `default-editor`, `editor.neovim`, `editor.vscode`, `editor.emacs` and `workspace`.
 
+## Find by name after Connect
+
+In VS Code, run **NowSync: Find script…** or click the search icon above Files. In Neovim, run `:NowSyncLocal find` or `:NowSyncLocal find Greeting`. Check the host in the prompt. It comes from the active NowSync file. Otherwise you get the only connected instance or a choice. Enter part of the name and press Enter. Choose a result by name, type and scope. Pick a field if asked. A widget also offers **All fields**. The files open in this window. Local edits stay in place.
+
+From a terminal, use `nowsync find https://acmedev.service-now.com Greeting` or add `--json`. For example, if the result names `sys_script_include`, ID `11111111111111111111111111111111` and field `script`, run `nowsync open https://acmedev.service-now.com 11111111111111111111111111111111 --table sys_script_include --field script`.
+
+Use 2–80 letters, digits, spaces, dots, underscores or hyphens. Search reads names, not code. It shows up to 50 records per table. The browser searches two tables at a time and reserves the last 4.5 seconds of its 18-second budget to check the account again. If that check fails, it discards the results. Check for denied, missing or unsearched tables, hidden matches and incomplete results (a cut page or an unexpected name). A missing count cannot rule out hidden scripts. Try a longer name if results were cut. An open-only field cannot be pushed. Other fields still need the usual push checks. **All fields** continues past unreadable fields and names them.
+
+Use Cancel in VS Code or `:NowSyncLocal find-cancel` in Neovim to ignore a pending answer. This sends no cancellation to the browser. A newer editor or CLI search through the same browser on the same origin stops the old one before its next request. A different window may therefore see “another search was started”.
+
 ## Edit
 
 In VS Code, use **NowSync: Open in browser**, **Copy link** or **Copy sys_id**. In Neovim use `:NowSyncLocal browser`, `link` or `sys_id` on the file. The system default browser opens. It may use another profile.

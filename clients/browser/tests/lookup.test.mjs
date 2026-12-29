@@ -49,7 +49,7 @@ for (const [parent,child] of [['sp_widget','sp_header_footer'],['sys_script_clie
 }
 test('find: a match in each supported table, with its name, type and scope',async()=>{
   const {search}=setup();
-  assert.deepEqual(await search('eeting'),{denied:[],missing:[],more:[],
+  assert.deepEqual(await search('eeting'),{denied:[],missing:[],more:[],hidden:[],searched:tables,unsearched:[],
     matches:tables.map((table,i)=>({table,id:script(table,i+1).sys_id,name:'Greeting '+(i+1),scope:'x_acme_app'}))});
 });
 test('find: one bounded query per table asks for names, never for script text',async()=>{
@@ -69,7 +69,7 @@ for (const text of ['a^active=true','javascript:gs.getUserID()','a','  a  ','','
     assert.deepEqual(instance.calls,[]);
   });
 for (const text of ['ab','x_acme.Util-2 b','Größe','x'.repeat(80)]) test('find: accepts '+text.slice(0,20),async()=>{
-  assert.deepEqual(await setup().search(text),{matches:[],denied:[],missing:[],more:[]});
+  assert.deepEqual(await setup().search(text),{matches:[],denied:[],missing:[],more:[],hidden:[],searched:tables,unsearched:[]});
 });
 test('find: a missing table leaves the other 15 results intact, unlike a record read',async()=>{
   const {instance,search,load}=setup();
@@ -94,6 +94,81 @@ test('find: a denied table is named and the others stay visible',async()=>{
   assert.deepEqual(found.denied,['sys_script']);
   assert.deepEqual(found.matches.map(m=>m.table),tables.filter(t=>t!=='sys_script'));
 });
+test('find: hidden rows on full and empty answers, never inferred on cut pages',async()=>{
+  const {instance}=setup();
+  const page=await find(async path=>{
+    if(path.includes('/sys_script?')) return {...reply({result:[]}),total:1};
+    if(path.includes('/sp_widget?')) return {...instance.reply(path),total:2};
+    if(path.includes('/sys_ui_script?')) return {...reply({result:[]}),total:5,hasNext:true};
+    return instance.reply(path);
+  },'Greeting');
+  assert.deepEqual(page.hidden,['sys_script','sp_widget']);
+  assert.deepEqual(page.more,['sys_ui_script']);
+  assert.deepEqual(page.searched,tables);
+  const {searchNotice}=await import('../dist/wording.js');
+  assert.match(searchNotice(page),/hidden from your account: Business rule, Widget/);
+});
+test('find: another search stops the previous search before its next request',async()=>{
+  const {instance}=setup();
+  chrome.granted.add(origin+'/*');
+  const {findScripts}=await import('../dist/lookup.js');
+  let next,old=0;
+  instance.before=path=>{ if(path.includes('Greeting') && ++old===1) next=findScripts({origin,text:'Nowhere'}); };
+  await assert.rejects(findScripts({origin,text:'Greeting'}),refused('search_replaced'));
+  assert.deepEqual((await next).searched,tables);
+  assert.ok(old<=2);
+});
+test('find: stalled reads cannot consume the final account check',async()=>{
+  for (const changed of [false,true]) {
+    const {instance}=setup();
+    let users=0;
+    const page=find(async path=>{
+      if(path.includes('/sys_user?')) {
+        if(++users===2 && changed) instance.user={...instance.user,sys_id:ids.other};
+        return instance.reply(path);
+      }
+      if(path.includes('/sys_script_include?')) return instance.reply(path);
+      return new Promise(()=>{});
+    },'Greeting',Date.now()+4600);
+    if(changed) await assert.rejects(page,refused('identity_changed'));
+    else assert.deepEqual((await page).unsearched,tables.slice(1));
+    assert.equal(users,2);
+  }
+});
+test('find: deadline keeps finished tables and checks the user again',async t=>{
+  const {instance}=setup();
+  let now=0, users=0, calls=0;
+  t.mock.method(Date,'now',()=>now);
+  const page=await find(async path=>{
+    if(path.includes('/sys_user?')) users++;
+    else if(++calls>=3) now=15000;
+    return instance.reply(path);
+  },'Greeting');
+  assert.equal(users,2);
+  assert.ok(page.matches.length>0 && page.matches.length<tables.length);
+  assert.deepEqual([...page.searched,...page.unsearched].sort(),[...tables].sort());
+  const {searchNotice}=await import('../dist/wording.js');
+  assert.match(searchNotice(page),/Not searched: .*Header or footer/);
+});
+test('find: an unexpected name leaves the other rows and marks the table incomplete',async()=>{
+  const {instance,search}=setup();
+  instance.before=path=>path.includes('/sys_script?')?reply({result:[script('sys_script',2),script('sys_script',3,{name:'Other'})]}):undefined;
+  const page=await search('Greeting');
+  assert.deepEqual(page.more,['sys_script']);
+  assert.equal(page.matches.length,tables.length);
+});
+test('find: a missing endpoint is distinct from denied access',async()=>{
+  const {instance,search}=setup();
+  instance.before=path=>path.includes('/sys_script?')?{...reply({}),status:404}:undefined;
+  const result=await search('Greeting');
+  assert.deepEqual(result.missing,['sys_script']);
+  assert.deepEqual(result.denied,[]);
+});
+test('find: a next page means cut even if ACLs left this page empty',async()=>{
+  const {instance}=setup();
+  const page=await find(async path=>path.includes('/sys_script?')?{...reply({result:[]}),hasNext:true}:instance.reply(path),'Nowhere');
+  assert.deepEqual(page.more,['sys_script']);
+});
 test('find: 51 matches give 50 and say that more exist; 50 do not',async()=>{
   const {instance,search}=setup();
   for (const [count,more] of [[51,['sys_script']],[50,[]]]) {
@@ -111,7 +186,6 @@ test('find: a hidden name or scope is left out, not blank',async()=>{
 for (const [name,row] of [
   ['another table',{sys_class_name:'incident'}],['an ID that is none',{sys_id:'-1'}],['no ID',{sys_id:undefined}],
   ['a scope that is none',{sys_scope:'x^y'}],['a name that is no text',{name:{secret:1}}],
-  ['a name without the text, as when the condition is ignored',{name:'Unrelated'}],
 ]) test('find: a reply with '+name+' drops everything',async()=>{
   const {instance,search}=setup();
   instance.before=path=>path.includes('/sys_script?')?reply({result:[script('sys_script',2),script('sys_script',3,row)]}):undefined;
@@ -133,31 +207,18 @@ test('find: a changed user, a sign-out and a broken instance give no partial res
     await assert.rejects(search('Greeting'),refused(outcome));
   }
 });
-test('find: at most four requests at a time, with results in table order even when replies arrive out of order',async()=>{
-  let now=0, most=0;
+test('find: two requests at a time, stop on a 202 without a result',async()=>{
   const {instance}=setup();
-  const found=await find(async path=>{
-    most=Math.max(most,++now);
-    await new Promise(setImmediate);
-    if (path.includes('/sys_script_include?')) await new Promise(setImmediate);
-    now--;
-    return instance.reply(path);
-  },'Greeting');
-  assert.equal(most,4);
-  assert.deepEqual(found.matches.map(m=>m.table),tables);
-});
-test('find: workers finishing after a failure start no more requests',async()=>{
-  const {instance}=setup(), pending=Promise.withResolvers(), started=[];
+  let active=0, peak=0, calls=0;
   await assert.rejects(find(async path=>{
-    started.push(path);
-    if (path.includes('/sys_script?')) return {status:500,type:'application/json',body:'{}'};
-    if (!path.includes('/sys_user?')) await pending.promise;
+    peak=Math.max(peak,++active);
+    await new Promise(setImmediate);
+    active--;
+    if (++calls===3) return {status:202,type:'application/json',body:'{}'};
     return instance.reply(path);
   },'Greeting'),refused('instance_unavailable'));
-  const before=started.length;
-  pending.resolve();
-  await new Promise(setImmediate);
-  assert.equal(started.length,before);
+  assert.equal(peak,2);
+  assert.ok(calls<=4);
 });
 test('a page that went away is not replaced by another tab',async()=>{
   const {instance,tab,search}=setup();

@@ -75,6 +75,9 @@ test('an empty answer never says that nothing exists',async()=>{
 test('one denied table is named beside the others; all denied is a failure',async t=>{
   t.after(()=>instance.denied.clear());
   instance.denied.add('sys_script');
+  await search('Nowhere');
+  assert.doesNotMatch(elements.found.textContent,/None|nothing/i);
+  assert.match(elements.found.textContent,/Business rule/);
   await search('Greeting');
   assert.equal(results().length,1);
   assert.match(elements.found.textContent,/could not be read: Business rule/i);
@@ -121,6 +124,22 @@ test('a user who changed during the search sees nothing, and the text is not rep
   assert.match(elements.found.textContent,/account changed/i);
   assert.doesNotMatch(elements.found.textContent,/Greeting/);
   instance.before=()=>{};instance.user=user;
+});
+test('a late popup search cannot replace a newer answer',async t=>{
+  const original=browser.scripting.executeScript, gate=Promise.withResolvers();
+  let hold=true;
+  t.after(()=>{ browser.scripting.executeScript=original; });
+  browser.scripting.executeScript=async args=>{
+    if (hold && args.args?.[1]?.includes('/sys_script?')) { hold=false; await gate.promise; }
+    return original(args);
+  };
+  await search('Greeting');
+  assert.equal(hold,false);
+  await search('Nowhere');
+  gate.resolve();
+  await settled();
+  assert.equal(results().length,0);
+  assert.equal(elements.found.textContent,'None that your account can see.');
 });
 test('refresh drops the results, also those still on their way',async()=>{
   await search('Greeting');

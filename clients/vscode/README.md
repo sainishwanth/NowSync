@@ -39,6 +39,14 @@ The status bar shows the active file's instance, scope and update set: `acmedev 
 
 The age is for the last browser report, not a live check. `?` means unknown. `Default?` means the browser did not say whether the set is Default. `production (last known)` stays when the browser or the service is no longer connected. If browsers differ, check the accounts and sets. If the browser is not connected, connect it for this instance. `context unavailable` means that the service is older or did not answer. Push checks again.
 
+## Find a script
+
+Run **NowSync: Find script…** or click the search icon above Files. The prompt shows the host. It uses the current NowSync file, otherwise the only connected instance or one you pick. If none is connected, open the instance in the browser and click **Connect** in NowSync.
+
+Enter part of a name and press Enter. Pick a name by type and scope. Choose a field if asked, or **All fields** for a widget. Files open here, keeping local edits. **Open only** means NowSync cannot push that field. Check the warnings for unreadable, missing or unsearched tables, hidden matches and incomplete results. **All fields** skips unreadable fields and names them. Cancel ignores the reply locally; it sends no cancel message to the browser. A new editor search on that instance through the same browser stops the previous search before its next request.
+
+There is no default shortcut. In **Keyboard Shortcuts**, search for `nowsync.find` and click **+** to bind it.
+
 ## Review
 
 **NowSync: Review update set** only reads. It names entries that delete something, a Default or closed set, entries of another application, hidden entries and entries without a single record. These checks read the list, not the scripts, so they never show that a set is safe. A possible overlap is an entry with the same name in another update set in progress. It need not be a conflict. Reading update sets usually needs an administrator role on the instance.

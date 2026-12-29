@@ -155,9 +155,11 @@ test('search notices use the popup wording and do not say a script is missing fr
   assert.equal(searchNotice({matches:[{table:'sys_script'}],denied:[],missing:[],more:[]}),'1 script.');
   assert.equal(searchNotice({matches:[],denied:[],missing:[],more:[]}),'None that your account can see.');
   assert.equal(searchNotice({matches:[],denied:['sys_script'],missing:['sp_header_footer'],more:['sys_script']}),
-    'None that your account can see. Only the first 50 are shown and more exist: Business rule. Not on this instance: Header or footer. Could not be read: Business rule.');
+    'Search incomplete. Results cut short, more exist: Business rule. Not on this instance: Header or footer. Could not be read: Business rule.');
   assert.equal(searchNotice({matches:[],denied:Object.keys(kinds),missing:[],more:[]}),'Access denied. No script table could be read.');
   assert.match(searchProblem('not_signed_in'),/Sign in .* try again from a classic form\.$/);
+  assert.match(searchProblem('identity_changed'),/account changed.*search again/i);
+  assert.match(searchProblem('account_ambiguous'),/disconnect the instance/i);
   assert.equal(searchProblem('internal_error'),'The search failed. Try again.');
 });
 

@@ -1,7 +1,7 @@
 import type {Instance,SessionHelloParams,SessionHelloResult,FieldOpenParams,FieldOpenResult} from '../../../contracts/v1/types.js';
 import {descriptor,fieldsOf,isOrigin,isRecordId,outcomeOf,Refusal,supports,within} from './contract.js';
 import {formDocument,inspect} from './inspect.js';
-import {find,kinds,values} from './lookup.js';
+import {find,findScripts,kinds,values} from './lookup.js';
 import {commandsFor,pagePath} from './palette.js';
 import type {Look} from './page.js';
 import {forgetUnverified,lastUnverified,lastWrite,pendingWrite,readMarker} from './marker.js';
@@ -13,7 +13,7 @@ import {explain,paletteProblem,searchNotice,searchProblem} from './wording.js';
 
 // Without a needed operation the service is too old. Without an optional one only that operation is off.
 const needed = ['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','provider.updates','field.open'];
-const optional = ['provider.reviewPage'];
+const optional = ['provider.reviewPage','provider.find'];
 const editors = ['neovim','vscode','emacs'], targets = [...editors,'none'];
 const permission = (origin:string) => ({origins:[origin+'/*']});
 
@@ -188,7 +188,7 @@ export function start(offers = {needed,optional}) {
     }
     if (method === 'provider.list' && !fieldsOf(p.table).length) throw new Refusal('unsupported_field');
     if (method === 'provider.read' && !p.fields.every((field:string)=>supports(p.table,field))) throw new Refusal('unsupported_field');
-    const value = method === 'provider.scope' ? await scope(p) : method === 'provider.list' ? await names(p)
+    const value = method === 'provider.find' ? await findScripts(p) : method === 'provider.scope' ? await scope(p) : method === 'provider.list' ? await names(p)
       : method === 'provider.updates' ? await updates(p) : method === 'provider.reviewPage' ? await reviewPage(p) : await read(p);
     if (previous.user.id !== value.userId) void identity(p.origin).then(register).catch(()=>{});
     return value;
@@ -271,7 +271,7 @@ export function start(offers = {needed,optional}) {
     if (m.do === 'palette-find') {
       let answer;
       try {
-        const found = await inPage(tabId,origin,fetch=>find(fetch,String(m.text)));
+        const found = await inPage(tabId,origin,(fetch,end)=>find(fetch,String(m.text),end));
         answer = {notice:searchNotice(found),matches:found.matches.map(({table,id,name,scope})=>
           ({name,scope,kind:kinds[table],open:{kind:'record',table,id}}))};
       } catch (e) { answer = {notice:searchProblem(outcomeOf(e))}; }

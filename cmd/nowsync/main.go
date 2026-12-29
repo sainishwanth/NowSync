@@ -67,6 +67,7 @@ const usage = `Usage: nowsync <command> [--json]
   refresh <file>     Get the current server version, keeping local edits
   pull <origin> <scope>
                      Read every supported field of one scope into the workspace (scope name or global)
+  find <origin> <text> [--json]    Find scripts by part of their name
   report <origin>    List the records in your current update set (read-only)
   review <origin> [--set <sys_id>]
                      List every entry of your current update set, or of another one, with what to look at (read-only)
@@ -248,6 +249,12 @@ func parse(args []string) (options, bool) {
 	case "pull":
 		o.args = words
 		return o, len(words) == 2 && instanceOrigin.MatchString(words[0]) && scopeName.MatchString(words[1])
+	case "find":
+		if len(words) != 2 || !instanceOrigin.MatchString(words[0]) {
+			return o, false
+		}
+		o.args = []string{words[0], strings.TrimSpace(words[1])}
+		return o, findText.MatchString(o.args[1]) && !strings.HasPrefix(o.args[1], "--")
 	case "report":
 		o.args = words
 		return o, len(words) == 1 && instanceOrigin.MatchString(words[0])
@@ -425,6 +432,8 @@ func run(args []string, out, stderr io.Writer) int {
 		return a.pull(ctx, c)
 	case "report":
 		return a.updates(ctx, c)
+	case "find":
+		return a.find(ctx, c)
 	case "review":
 		return a.review(ctx, c)
 	case "diff":

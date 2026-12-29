@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Find scripts by name with **NowSync: Find script…** in VS Code, `:NowSyncLocal find [text]` in Neovim or `nowsync find <origin> <text> [--json]`. Searches report denied, missing and unfinished tables, hidden matches and incomplete results. Neovim shows the host while searching; `:NowSyncLocal find-cancel` ignores a pending answer. Both editors keep local edits and name unreadable fields when opening all fields. Find needs an updated browser extension and service. An older version leaves other commands working. Emacs has no Find command yet. Tested with fictional records only.
 - VS Code and Neovim show the last reported scope and update set, their age and warnings for Default, closed sets and production. Older services still work without these details. Push checks are unchanged.
 - Open a record or copy its link or sys_id in VS Code and Neovim. VS Code also recognises files opened from disk. The system default browser opens. It may use another profile.
 

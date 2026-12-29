@@ -39,15 +39,20 @@ export function explain({result:r,problem,host,access}:Outcome) {
     r.choices.length && 'Available editors include '+r.choices.map(editorName).join(', ')+'.',r.path].filter(Boolean).join(' ');
 }
 
-export function searchNotice({matches,denied,missing,more}:Awaited<ReturnType<typeof find>>) {
+export function searchNotice({matches,denied,missing,more,hidden=[],unsearched=[]}:Awaited<ReturnType<typeof find>>) {
   const names = (tables:string[])=>tables.map(t=>kinds[t]).join(', ')+'.';
   return denied.length === Object.keys(kinds).length ? 'Access denied. No script table could be read.' : [
-    matches.length ? matches.length+(matches.length === 1 ? ' script.' : ' scripts.') : 'None that your account can see.',
-    more.length && 'Only the first 50 are shown and more exist: '+names(more),
+    matches.length ? matches.length+(matches.length === 1 ? ' script.' : ' scripts.')
+      : denied.length || missing.length || more.length || hidden.length || unsearched.length ? 'Search incomplete.' : 'None that your account can see.',
+    hidden.length && 'Some matching scripts are hidden from your account: '+names(hidden),
+    unsearched.length && 'Not searched: '+names(unsearched),
+    more.length && 'Results cut short, more exist: '+names(more),
     missing.length && 'Not on this instance: '+names(missing),
     denied.length && 'Could not be read: '+names(denied)].filter(Boolean).join(' ');
 }
 export function searchProblem(outcome:string) {
+  if (outcome === 'identity_changed') return 'Your account changed. Search again.';
+  if (outcome === 'account_ambiguous') return 'Two browsers are signed in with different accounts. Disconnect the instance in one of them.';
   const message = outcome === 'invalid_params' ? 'Type 2 to 80 letters, digits, spaces or _ . -'
     : outcome === 'tab_unavailable' ? moved : advice[outcome] ?? 'The search failed. Try again.';
   // Reads from workspace pages are not proven to work.

@@ -83,8 +83,8 @@ exports.tests = {
     if (!received) {
       await vscode.commands.executeCommand('nowsync.refresh');
       assert.ok(!doc.isDirty && doc.getText() === 'old');
-      // A second delivery would have attached the record to this window too.
-      assert.equal(await screen.status(), 'NowSync: connected');
+      // This window shows the context of a file that it opened by itself, too.
+      await until('the context of the file', async () => /^NowSync: acmedev · global · Greeting work · \d+[sm] ago/.test(await screen.status()));
       publish('refreshed');
     }
     await receive('refreshed');
