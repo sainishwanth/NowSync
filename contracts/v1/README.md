@@ -49,8 +49,29 @@ The other way round, an extension that does not know an operation answers `metho
 | `cli` | `field.open`, `field.refresh`, `field.diff`, `field.compare`, `scope.list`, `workspace.resolve`, `service.inspect`, `service.stop`, `job.export`, `job.discard`, `job.abandon` |
 
 `session.hello`, `job.inspect` and `events.resume` are available to every kind. Every kind but `browser` can also use `report.updates`, `review.list`, `push.status`, `edit.stage`,
-`edit.review`, `edit.commit`, `edit.cancel`, `job.list`, `job.reconcile`, `history.list`, `history.read` and `conflict.resolve`. Editors can receive `job.changed`. An operation that belongs to another kind is answered with
+`edit.review`, `edit.commit`, `edit.cancel`, `job.list`, `job.reconcile`, `history.list`, `history.read` and `conflict.resolve`, and the capability `push.not-production`. Editors can receive `job.changed`. An operation that belongs to another kind is answered with
 `unsupported`. In particular a browser cannot read local files: `field.diff` and `workspace.resolve` are refused.
+
+### push.not-production
+
+This is not an operation. A client asks for it in `wanted` to promise that every review of a push (`edit.review`, not `review.list`) shows `notProductionSince`: "NowSync treats
+this instance as production. You marked it as not production on <date>." The user makes this statement in a terminal, for one origin. No message can make it.
+
+- `production` of an instance is what that browser concluded: the property says so, or it could not be read. In `edit.review` it is true when
+  any connected browser says so now, for any account. A browser that fails to answer does not count with what it said earlier.
+  One that answers for another account than it registered counts as production until it has registered the new account.
+- In `edit.review`, `notProductionSince` is present only when the statement outweighs `production`.
+  A client refuses a review with `production: true` and no date.
+- A session without this capability gets the problem `production` at review and at commit, as before. So older clients cannot push there.
+- At commit the statement, compared as the exact stored text, and the need for it must be the same as in the review. Otherwise the job is `held`
+  with `production`. That is also so when the instance no longer counts as production.
+- Right before `provider.update` the service reads the clock and the settings again: the review is still valid, push is enabled, the
+  statement is the same. For a push without a statement, no browser that registered after the others were asked says `production`.
+  If not, the job is `held`, or `rejected` with `not_sent` and the reason if it was already `dispatching`.
+  Once the request is handed to the connection of the browser, nothing calls it back.
+- `push.status` gives the date to every client that asks. It does not mean that push is enabled.
+- A browser is never offered this capability and does not decide about it, so an older extension works with a marked instance too.
+  There is no version check for it. The extension keeps sending its own `production`.
 
 ## Operations
 
@@ -105,7 +126,7 @@ Return the updated record metadata. Use update_rejected only for a definite refu
 
 Once the PATCH was handed to the instance, answer every failure with `instance_unavailable`. The service relies on it:
 `not_signed_in`, `tab_unavailable`, `provider_unavailable`, `unsupported_field`, `too_large`, `method_not_found`,
-`invalid_params` and `invalid_request` prove that nothing was sent. The job is then `rejected` with the problems `not_sent` and the
+`field_read_only`, `invalid_params` and `invalid_request` prove that nothing was sent. The job is then `rejected` with the problems `not_sent` and the
 reason, and the record is free. Any other outcome, a timeout and a missing reply mean delivery_unknown.
 A request that would exceed the 1 MiB to the browser is already held at the review with `too_large`.
 Both operations have a 20 second deadline.

@@ -155,7 +155,7 @@ test('shows why a review is blocked and offers no push', function(t)
       { reviewId = vim.NIL, scope = vim.NIL })
   end
   review(t)
-  t.match('read%-only', shown()[1])
+  t.match('production check blocked this push', shown()[1])
   t.match('not in progress', shown()[1])
   t.match('Scope +unknown', shown()[1])
   enter()
@@ -169,10 +169,51 @@ test('never offers a push to production', function(t)
   local asked = choose('Yes')
   fake.answers['edit.review'] = function() return reviewed({ production = true }) end
   review(t)
-  t.match('read%-only', shown()[1])
+  t.match('production check blocked this push', shown()[1])
   enter()
   t.eq(0, #asked)
   t.eq(0, sent(t, s, 'edit.commit'))
+end)
+
+test('offers a push to an instance that the user marked, and says so', function(t)
+  local fake, s = edited(t)
+  local asked = choose('Yes')
+  fake.answers['edit.review'] = function() return reviewed({ production = true, notProductionSince = '2026-12-28' }) end
+  review(t)
+  t.match('NowSync treats this instance as production%. You marked it as not production on 2026%-12%-28%.', shown()[1])
+  assert(not shown()[1]:find('blocked'), 'called it blocked')
+  enter()
+  s:next('edit.commit')
+  t.eq(1, #asked)
+end)
+
+test('takes nothing but a date for the mark, and shows other reasons beside it', function(t)
+  local fake, s = edited(t)
+  local asked = choose('Yes')
+  for _, since in ipairs({ true, '', 'yes', '2026-12-28T01:30:00Z', '2026-12-28\nPress Enter', 20261228 }) do
+    fake.answers['edit.review'] = function() return reviewed({ production = true, notProductionSince = since }) end
+    review(t)
+    t.match('production check blocked this push', shown()[1])
+    assert(not shown()[1]:find('You marked'), 'believed ' .. tostring(since))
+    enter()
+    vim.cmd.tabclose()
+    s:next('edit.cancel')
+  end
+  fake.answers['edit.review'] = function()
+    return vim.tbl_extend('force', reviewed({ production = true, notProductionSince = '2026-12-28', preconditions = { 'set_closed' }, job = job({ state = 'held' }) }),
+      { reviewId = vim.NIL })
+  end
+  review(t)
+  t.match('You marked it', shown()[1])
+  t.match('not in progress', shown()[1])
+  assert(not shown()[1]:find('production check'), 'blocked by production')
+  enter()
+  t.eq(0, #asked)
+  t.eq(0, sent(t, s, 'edit.commit'))
+end)
+
+test('names the command that marks an instance', function(t)
+  t.match('nowsync push not%-production <origin>', require('nowsync_client.messages').explain({ outcome = 'production' }))
 end)
 
 test('cancels when the review fails', function(t)

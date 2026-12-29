@@ -74,7 +74,7 @@ A bare name is looked up in the absolute folders of `exec-path' only."
     ("not_signed_in" . "the browser is not signed in to this instance. Sign in and try again")
     ("operation_reused" . "this push was already submitted. Run nowsync-queue")
     ("overlap_possible" . "someone else may have edited the record at the same time. Run nowsync-diff")
-    ("production" . "this is a production instance, which is read-only")
+    ("production" . "the production check blocked this push. Only for a known development or test instance: nowsync push not-production <origin>. If it is already marked, update the clients and review again")
     ("provider_disconnected" . "the browser disconnected during the request. Try again")
     ("provider_outdated" . "the browser extension does not know this operation. Update it")
     ("provider_read_only" . "the connected browser extension cannot push. Update it")
@@ -322,7 +322,11 @@ The buffer ERRORS gets the diagnostics."
   (let* ((peer (nowsync--link-peer link))
          (needed (cons "editor.register" (mapcar #'car nowsync--handlers)))
          (wanted (vconcat (mapcar (lambda (name) `((name . ,name) (version . 1)))
-                                  (append (mapcar #'car nowsync--calls) (mapcar #'car nowsync--handlers))))))
+                                  (append (mapcar #'car nowsync--calls) (mapcar #'car nowsync--handlers)
+                                          ;; Not a request: the review shows when the user marked an instance as not
+                                          ;; production.  Without it the service refuses such a push.  An older
+                                          ;; service does not know it.
+                                          '("push.not-production"))))))
     (nowsync--ask
      peer "session.hello" `((major . 1) (minor . 1) (clientId . ,(format "emacs-%d" (emacs-pid))) (kind . "emacs") (wanted . ,wanted)) 20
      (lambda (err hello)
@@ -842,7 +846,11 @@ RET calls ENTER, and KEYS is an alist of other keys.  Return the buffer."
 (defun nowsync--show-review (review result)
   "Show RESULT, the answer to edit.review, for REVIEW."
   (let-alist result
-    (let* ((reasons (append .preconditions (when (and (not (eq .production :false)) (not (member "production" .preconditions))) '("production"))))
+    (let* ((production (not (eq .production :false)))
+           ;; Anything but a date is no statement of the user.
+           (marked (and production (stringp .notProductionSince)
+                        (string-match-p "\\`[0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}\\'" .notProductionSince) .notProductionSince))
+           (reasons (append .preconditions (when (and production (not marked) (not (member "production" .preconditions))) '("production"))))
            (waiting (equal .job.state "awaiting_approval"))
            (allowed (and waiting .reviewId (not reasons))))
       (setf (nowsync--review-waiting review) waiting
@@ -858,6 +866,8 @@ RET calls ENTER, and KEYS is an alist of other keys.  Return the buffer."
                        "Scope       " (nowsync--named .scope) "\n"
                        "Update set  " (nowsync--named .updateSet) (if .updateSet (concat ", " .updateSet.state) "") "\n"
                        "Instance    revision " .remoteRevision "\n\n")
+               (when marked
+                 (insert "NowSync treats this instance as production. You marked it as not production on " marked ".\n\n"))
                (if allowed (insert "Press RET to decide. q closes this review and cancels it.\n")
                  (insert (propertize "This push is blocked. Nothing was sent.\n" 'face 'nowsync-warning))
                  (dolist (reason reasons) (insert "- " (nowsync--explain `((outcome . ,reason))) "\n")))

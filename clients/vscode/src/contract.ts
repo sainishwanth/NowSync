@@ -12,8 +12,11 @@ export type Job = {
 
 export type Review = {
   job: Job; local: string; remote: string; remoteRevision: string; preconditions: string[]; production: boolean;
+  notProductionSince?: string;
   user: Named; scope?: Named; updateSet?: UpdateSet; reviewId?: string;
 };
+
+export type PushStatus = { enabled: boolean };
 
 export type Resolved = { origin: string; name: string; table: string; field: string; revision: string; state: 'synced' | 'modified' | 'missing' };
 export type Difference = { base: string; local: string; remote: string; revision: string; remoteRevision: string };

@@ -2,6 +2,10 @@ package protocol
 
 import "encoding/json/v2"
 
+// NotProduction is the capability of a client that shows the user's statement "not
+// production" in every review. Without it the service refuses such a push.
+const NotProduction = "push.not-production"
+
 type MajorMismatch struct{ Upgrade Upgrade }
 
 func (e *MajorMismatch) Error() string { return e.Upgrade + " must upgrade" }

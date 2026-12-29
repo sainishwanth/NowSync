@@ -32,7 +32,7 @@ What you can do:
 - Open a supported field in Neovim, VS Code or Emacs, or save the file without starting an editor. Each widget field has its own file.
 - Refresh the file. Local edits are kept.
 - Compare the file with the instance.
-- Push a writable field after a review, and only if you have turned push on for a `https://name.service-now.com` instance. NowSync never pushes fields to an instance it treats as production. Choose an in-progress update set that is not the default. If NowSync cannot verify that, it will not send the change. Saving a file does not push.
+- Push a writable field after a review, and only if you have turned push on for a `https://name.service-now.com` instance. NowSync does not push fields to an instance it treats as production, unless you state on your computer that this one instance is not production. Choose an in-progress update set that is not the default. If NowSync cannot verify that, it will not send the change. Saving a file does not push.
 - Copy a record's sys_id, link, or encoded query, or open its table list. Those do not need the local program.
 
 The signed-in page makes the requests. The session cookie and the user token stay in the page. Script text you open is sent only over the private connection between the browser and a program on your computer. A Script Include preview stays in the toolbar popup. It is not written to extension storage.

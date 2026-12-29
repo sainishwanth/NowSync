@@ -5,7 +5,7 @@ import {start} from '../dist/background.js';
 import {Chrome} from './chrome.mjs';
 import {Instance,ids,origin} from './instance.mjs';
 import {Service,opened} from './service.mjs';
-const writable=[['sys_script','script'],['sys_script_client','script'],['sp_widget','script'],['sp_widget','template'],['sp_widget','css'],['sys_ui_script','script']];
+const writable=[['sys_script','script'],['sys_script_client','script'],['sp_widget','script'],['sp_widget','template'],['sp_widget','css'],['sys_ui_script','script'],['sys_script_fix','script']];
 const readOnly=[
   ['sp_widget','client_script'],
   ['sp_widget','link'],
@@ -16,7 +16,6 @@ const readOnly=[
   ['sys_ui_macro','xml'],
   ['catalog_script_client','script'],
   ['sysauto_script','script'],
-  ['sys_script_fix','script'],
   ['sysevent_script_action','script'],
   ['sys_ws_operation','operation_script'],
   ['sp_angular_provider','script'],

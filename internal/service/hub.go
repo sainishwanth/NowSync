@@ -207,18 +207,9 @@ func (h *hub) registerEditor(m *member, q p.EditorRegisterParams) (any, error) {
 	return p.EditorRegisterResult{SessionID: info.SessionID, WorkspaceRoot: root, Cursor: uint32(page.Cursor)}, nil
 }
 
-func (h *hub) inspect(ctx context.Context) p.ServiceInspectResult {
-	r := p.ServiceInspectResult{Version: h.options.Version, Pid: uint32(os.Getpid()), Browsers: []p.BrowserInfo{}, Editors: []p.EditorInfo{}}
-	if _, root, err := h.settings(); err == nil {
-		r.WorkspaceRoot = &root
-	}
-	h.mu.Lock()
-	members, registrations := slices.Clone(h.members), slices.Clone(h.registrations)
-	for _, e := range h.editors {
-		r.Editors = append(r.Editors, e.info)
-	}
-	h.mu.Unlock()
-	// Ask again now: a session may have ended since it was registered.
+// ask lets the browsers look at their instances now: a session may have ended since it
+// was registered. An answer with a problem only repeats what the browser said earlier.
+func (h *hub) ask(ctx context.Context, registrations []registration) []p.InstanceInfo {
 	infos := make([]p.InstanceInfo, len(registrations))
 	var wg sync.WaitGroup
 	for i, reg := range registrations {
@@ -237,6 +228,34 @@ func (h *hub) inspect(ctx context.Context) p.ServiceInspectResult {
 		})
 	}
 	wg.Wait()
+	return infos
+}
+
+// others are the sessions of the same instance in other browsers, for any account.
+func (h *hub) others(b *browser.Provider) []registration {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var found []registration
+	for _, r := range h.registrations {
+		if r.provider != b && r.provider.Instance().Origin == b.Instance().Origin {
+			found = append(found, r)
+		}
+	}
+	return found
+}
+
+func (h *hub) inspect(ctx context.Context) p.ServiceInspectResult {
+	r := p.ServiceInspectResult{Version: h.options.Version, Pid: uint32(os.Getpid()), Browsers: []p.BrowserInfo{}, Editors: []p.EditorInfo{}}
+	if _, root, err := h.settings(); err == nil {
+		r.WorkspaceRoot = &root
+	}
+	h.mu.Lock()
+	members, registrations := slices.Clone(h.members), slices.Clone(h.registrations)
+	for _, e := range h.editors {
+		r.Editors = append(r.Editors, e.info)
+	}
+	h.mu.Unlock()
+	infos := h.ask(ctx, registrations)
 	for _, m := range members {
 		if m.kind != "browser" {
 			continue

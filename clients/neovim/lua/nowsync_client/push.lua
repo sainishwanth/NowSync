@@ -66,7 +66,10 @@ local function show(review, result)
   local job, named = result.job, receipt.named
   review.waiting = job.state == 'awaiting_approval'
   local reasons = vim.list_slice(result.preconditions)
-  if result.production and not vim.list_contains(reasons, 'production') then reasons[#reasons + 1] = 'production' end
+  -- Anything but a date is no statement of the user.
+  local since = result.notProductionSince
+  local marked = result.production and type(since) == 'string' and since:match('^%d%d%d%d%-%d%d%-%d%d$')
+  if result.production and not marked and not vim.list_contains(reasons, 'production') then reasons[#reasons + 1] = 'production' end
   local allowed = review.waiting and result.reviewId and #reasons == 0
   review.approval, review.origin = result.reviewId, job.origin
   local lines = {
@@ -79,6 +82,9 @@ local function show(review, result)
     'Instance    revision ' .. result.remoteRevision,
     '',
   }
+  if marked then
+    vim.list_extend(lines, { 'NowSync treats this instance as production. You marked it as not production on ' .. marked .. '.', '' })
+  end
   if allowed then
     lines[#lines + 1] = 'Press Enter here to decide. Closing this review cancels it.'
   else
