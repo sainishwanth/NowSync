@@ -5,6 +5,7 @@ import {cpSync,mkdtempSync,readFileSync,realpathSync,rmSync,writeFileSync} from 
 import {execFile,spawnSync} from 'node:child_process';
 import {promisify} from 'node:util';
 import {Instance,ids,origin,token} from './instance.mjs';
+import {enterList,popupSender} from './popup-cdp.mjs';
 import {popupStates} from './popup-states.mjs';
 import {supported} from '../dist/contract.js';
 
@@ -96,21 +97,7 @@ try {
  const attach=async target=>(await cdp.send('Target.attachToTarget',{targetId:target.targetId,flatten:false})).sessionId;
  const popup=await until(findPopup);
  let sessionId=await attach(popup);
- let seq=0;
- function send(method,params){
-   const id=++seq, late=Error(method); // made here, so that it names the caller
-   return new Promise((resolve,reject)=>{
-     const listener=e=>{
-       if(e.sessionId!==sessionId)return;
-       const msg=JSON.parse(e.message); if(msg.id!==id)return;
-       clearTimeout(timer);cdp.off('Target.receivedMessageFromTarget',listener);
-       if(msg.error)reject(Error(msg.error.message));else resolve(msg.result);
-     };
-     const timer=setTimeout(()=>reject(late),4000);
-     cdp.on('Target.receivedMessageFromTarget',listener);
-     cdp.send('Target.sendMessageToTarget',{sessionId,message:JSON.stringify({id,method,params})}).catch(reject);
-   });
- }
+ const send=popupSender(cdp,()=>sessionId);
  const evaluate=async expression=>(await send('Runtime.evaluate',{expression,returnByValue:true,userGesture:true})).result.value;
  const ready=()=>until(()=>evaluate(`!document.querySelector('#refresh')?.disabled && document.querySelector('#status')?.textContent !== 'Checking…' && document.body?.innerText`));
  // Before Connect the title belongs to Connect. The name of the record is with its saved source.
@@ -221,12 +208,12 @@ try {
    await until(()=>evaluate('/copied/.test(document.querySelector("#done").textContent)'));
    assert.equal(await pasted(),text,button);
  }
- const opening=ctx.waitForEvent('page',{timeout:5000});
  await reach('open-list');
- // The new tab closes the popup, so nothing may be left to answer this key.
- void send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'}).catch(()=>{});
- const list=await opening;
- await list.waitForURL(origin+'/sys_script_include_list.do');
+ const opening=ctx.waitForEvent('page',{timeout:5000}).then(async page=>{
+   await page.waitForURL(origin+'/sys_script_include_list.do',{timeout:5000});
+   return page;
+ });
+ const list=await enterList(send,opening,async()=>!(await findPopup()));
  assert.equal(calls.length,1,'no command calls the API');
  await list.close();
  // Search and values, with the keyboard, still without the service.

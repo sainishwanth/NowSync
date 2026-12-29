@@ -27,6 +27,7 @@ class Element {
   }
   contains(other) { return this===other || this.children.some(c=>typeof c!=='string' && c.contains(other)); }
   setAttribute(name,value) { this.attributes[name]=String(value); }
+  checkVisibility() { return !this.hidden && this.parentElement?.checkVisibility()!==false; }
   focus() { if (!this.disabled) document.activeElement=this; }
   // all lists the elements below this one that have the tag.
   all(tag) { return this.children.flatMap(c=>typeof c==='string'?[]:[...(c.tag===tag?[c]:[]),...c.all(tag)]); }
@@ -35,5 +36,8 @@ export function dom() {
   const elements={}, body=new Element('body');
   globalThis.Option=class extends Element { constructor(text) { super('option');this.textContent=this.value=text; } };
   globalThis.document={body,activeElement:body,getElementById:id=>elements[id]??=Object.assign(new Element('?'),{id}),createElement:tag=>new Element(tag)};
+  for (const [container,id] of [['finder','text'],['actions','open'],['install','copy']]) {
+    document.getElementById(container).append(document.getElementById(id));
+  }
   return elements;
 }

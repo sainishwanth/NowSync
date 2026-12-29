@@ -12,7 +12,7 @@ import {firstPage,shortcuts,type View} from './first-page.js';
 import {action,el,make,shown} from './popup-dom.js';
 import {advice,editorName,explain,moved,paletteProblem,searchNotice,searchProblem,type Outcome} from './wording.js';
 const {view,arrange,focusLead} = firstPage();
-const refresh = el('refresh') as HTMLButtonElement;
+const refresh = el('refresh') as HTMLButtonElement, again = el('again') as HTMLButtonElement;
 const wrap = el('wrap') as HTMLInputElement;
 wrap.onchange = () => el('source').classList.toggle('nowrap', !wrap.checked);
 const http:Record<number,string> = {
@@ -41,16 +41,19 @@ function notice(saved:View['saved'], status:string, message = '') {
   el('message').textContent = (saved === 'failed' ? 'The saved copy could not be read. ' : '')+message;
   arrange();
 }
-async function read() {
-  refresh.disabled = true;
+type Update = {tab?:chrome.tabs.Tab; live:()=>boolean; current:()=>Promise<boolean>};
+function clearRecord() {
+  view.page = view.preview = undefined;
   el('preview').hidden = true;
-  el('source').textContent = '';
-  for (const id of ['fact-name','scope','id','updated','revision']) el(id).textContent = '';
-  view.preview = undefined;
-  notice('reading','Checking…');
+  for (const id of ['source','fact-name','scope','id','updated','revision','table','draft','done']) el(id).textContent = '';
+  for (const id of ['open','copy-id','copy-link','copy-query','open-list','show-values']) {
+    el(id).onclick = null;
+    el(id).classList?.toggle('copied',false);
+  }
+  forget();
+}
+async function read({tab,live,current}:Update, page:Promise<Look>) {
   try {
-    const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
-    view.host = tab?.url ? new URL(tab.url).host : '';
     if (tab?.id == null || !tab.url || !/^https:\/\/[a-z0-9][a-z0-9-]*\.service-now\.com\//i.test(tab.url)) {
       return notice('away','No request','Open your HTTPS ServiceNow instance in this tab, then click NowSync.');
     }
@@ -59,8 +62,10 @@ async function read() {
     const result = injection?.result;
     if (!result || !injection.documentId) throw Error();
     const [check] = await chrome.scripting.executeScript({target:{tabId:tab.id,documentIds:[injection.documentId]},func:()=>location.href});
-    const [current] = await chrome.tabs.query({active:true,currentWindow:true});
-    if (check?.result !== tab.url || current?.id !== tab.id || current.url !== tab.url) return notice('failed','Changed',messages.changed);
+    const form = await page;
+    if (!await current() || !live()) return;
+    if (check?.result !== tab.url || result.kind === 'ok' &&
+      (form.record?.table !== 'sys_script_include' || form.record.id !== result.record.id)) return changed();
     if (result.kind === 'http') return notice('failed',`GET ${result.status}`,http[result.status] ?? 'The instance rejected the request. Check Table API availability.');
     if (result.kind === 'fields') return notice('failed',`GET ${result.status} · Fields omitted`,`The API returned the record but omitted: ${result.missing.join(', ')}. Check field access and record protection.`);
     if (result.kind === 'record' || result.kind === 'api' || result.kind === 'format') {
@@ -75,32 +80,38 @@ async function read() {
     el('updated').textContent = [r.updated,r.author].filter(Boolean).join(' · ') || 'Unavailable';
     el('revision').textContent = r.revision || 'Unavailable';
     el('source').textContent = r.script || '(Empty script)';
-    view.preview = {id:r.id,name:r.name,active:r.active,scope:[r.scopeName,r.scope].filter(Boolean).join(' · '),
+    view.preview = {name:r.name,active:r.active,scope:[r.scopeName,r.scope].filter(Boolean).join(' · '),
       saved:r.updated && 'Saved '+r.updated+(r.author && ' by '+r.author) || r.author && 'Saved by '+r.author};
     el('preview').hidden = false;
     notice('shown','');
   } catch {
-    notice('failed','Tab unavailable','Reopen NowSync on the loaded form and check extension access for this site.');
-  } finally { refresh.disabled = false; }
+    if (live()) notice('failed','Tab unavailable','Reopen NowSync on the loaded form and check extension access for this site.');
+  }
 }
-
 
 const connect = el('connect') as HTMLButtonElement, open = el('open') as HTMLButtonElement;
 const feedback = el('feedback');
 const send = (message:object)=>chrome.runtime.sendMessage(message);
 type State = Outcome & {origin?:string,editor?:string,doubleClick?:boolean,connected:boolean,look:Look,instance?:Instance,last?:Outcome,recovery?:SwitchResult};
+const nextStep = {
+  connecting:'Try again.',
+  failed:'Run nowsync doctor and refresh.',
+  service_old:'Restart the NowSync service after updating it.',
+  extension_old:'Reload it after updating.'
+};
 function tell(outcome:Outcome) {
   view.program = outcome.host === 'ready' ? undefined : outcome.host;
-  arrange();
-  // The title and the command already say that the program is missing.
-  feedback.textContent = el('main').className === 'lead-install' ? '' : explain(outcome);
+  const lead = arrange();
+  feedback.textContent = lead === 'install' ? '' : lead === 'host' && view.program && view.program !== 'missing'
+    ? nextStep[view.program] : explain(outcome);
 }
 el('command').textContent = 'nowsync host install --browser chrome --extension-id '+chrome.runtime.id;
 el('copy').onclick = async ()=>{
+  const mine = turn;
   try {
     await navigator.clipboard.writeText(el('command').textContent!);
-    feedback.textContent = 'Command copied.';
-  } catch { feedback.textContent = 'Select and copy the command manually.'; }
+    if (mine === turn) feedback.textContent = 'Command copied.';
+  } catch { if (mine === turn) feedback.textContent = 'Select and copy the command manually.'; }
 };
 // Each field is a file of its own, so a record with several of them needs a choice.
 const field = el('field') as HTMLSelectElement;
@@ -119,23 +130,29 @@ function label() {
 }
 // The keyboard shortcut uses the choice too, so the worker keeps it.
 editor.onchange = async ()=>{
+  const mine = turn;
   label();
   try { await send({do:'editor',editor:editor.value}); }
-  catch { feedback.textContent = 'Could not save this choice. Reload the extension and try again.'; }
+  catch { if (mine === turn) feedback.textContent = 'Could not save this choice. Reload the extension and try again.'; }
 };
 dblclick.onchange = async ()=>{
+  const mine = turn;
   try { await send({do:'double-click',enabled:dblclick.checked}); }
-  catch { feedback.textContent = 'Could not save this choice. Reload the extension and try again.'; }
+  catch { if (mine === turn) feedback.textContent = 'Could not save this choice. Reload the extension and try again.'; }
 };
-async function connection() {
-  const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
+async function connection({tab,live,current}:Update, page:Promise<Look>) {
   const tabId = tab?.id;
   const state:State = await send({do:'state',tabId,url:tab?.url});
+  const form = await page;
+  if (!await current() || !live()) return;
   const {origin,connected,instance} = state;
+  const record = state.look?.record;
+  if (origin && origin !== (tab?.url && new URL(tab.url).origin) ||
+      record && (form.record?.table !== record.table || form.record.id !== record.id)) return changed();
   view.state = {origin,connected,signedOut:state.problem === 'not_signed_in',recovering:!!state.recovery,
-    user:instance?.user.name,production:instance?.production,script:state.look?.record};
+    user:instance?.user.name,production:instance?.production,script:record};
   if (!origin) return tell({});
-  const {record,unsaved} = state.look;
+  const {unsaved} = state.look;
   view.host = new URL(origin).host;
   connect.textContent = connected ? 'Disconnect' : 'Connect';
   el('draft').textContent = unsaved ? 'Unsaved changes stay here. NowSync opens the saved version.' : '';
@@ -143,14 +160,16 @@ async function connection() {
   el('dblclick-wrap').hidden = !connected;
   dblclick.checked = state.doubleClick !== false;
   showFieldsBtn.onclick = async ()=>{
-    if (tabId == null) return;
+    if (!live() || tabId == null) return;
     const reply = await send({do:'toggle-fields',origin,tabId,via:'popup'}).catch(()=>undefined);
-    if (!reply || reply.problem) feedback.textContent = 'Could not identify a classic form in this tab.';
+    if (live() && (!reply || reply.problem)) feedback.textContent = 'Could not identify a classic form in this tab.';
   };
   const paletteBtn = el('palette-btn') as HTMLButtonElement;
   paletteBtn.hidden = !connected;
   paletteBtn.onclick = async ()=>{
+    if (!live()) return;
     const reply = await send({do:'command-palette',origin,tabId}).catch(()=>undefined);
+    if (!live()) return;
     // While the popup is open, it gets the keys and not the palette.
     if (reply && !reply.problem) window.close();
     else feedback.textContent = paletteProblem(reply?.problem);
@@ -161,35 +180,43 @@ async function connection() {
   // An earlier result can still name a problem of the local program that is over.
   const last = state.last?.host && state.last.host !== 'ready' ? undefined : state.last;
   tell(state.problem || state.host && state.host !== 'ready' ? state : last ?? state);
-  ++switcherTurn;
-  if (connected && tabId != null) void setupSwitcher(tabId, origin, state.recovery, instance);
+  if (connected && tabId != null) void setupSwitcher(live,tabId,origin,state.recovery,instance);
   connect.onclick = async ()=>{
+    if (!live()) return;
     connect.disabled = true;
     try {
       if (!connected) {
         const expected = send({do:'expect',origin});
         const granted = await chrome.permissions.request({origins:[origin+'/*']});
         await expected;
+        if (!live()) return;
         if (!granted) { feedback.textContent = 'Site access was declined.'; return; }
       }
       await send({do:connected?'disconnect':'connect',origin});
-      await connection();
-    } catch { feedback.textContent = 'Could not change site access. Check browser permissions.'; }
+      if (live()) await update();
+    } catch { if (live()) feedback.textContent = 'Could not change site access. Check browser permissions.'; }
     finally {
-      connect.disabled = false;
-      // After Connect this button is in the settings, and the page has a new first action.
-      if (!connected && el('connection').hidden) focusLead(true); else connect.focus();
+      if (live()) {
+        connect.disabled = false;
+        if (document.activeElement === document.body) connect.focus();
+      }
     }
   };
-  open.onclick = async ()=>{
-    if (!record) return;
+  if (record) open.onclick = async ()=>{
+    if (!live()) return;
     open.disabled = true;
     feedback.textContent = 'Opening saved version…';
     try {
-      tell(await send({do:'open',origin,tabId,recordId:record.id,table:record.table,field:field.value,
-        editor:editor.value}));
-    } catch { feedback.textContent = 'Refresh NowSync and try again.'; }
-    finally { open.disabled = false; if (el('actions').hidden) focusLead(true); else open.focus(); }
+      const outcome = await send({do:'open',origin,tabId,recordId:record.id,table:record.table,field:field.value,
+        editor:editor.value});
+      if (live()) tell(outcome);
+    } catch { if (live()) feedback.textContent = 'Refresh NowSync and try again.'; }
+    finally {
+      if (live()) {
+        open.disabled = false;
+        focusLead();
+      }
+    }
   };
 }
 
@@ -197,11 +224,10 @@ async function connection() {
 function knownPair({updateSet:set,scope}:Partial<Instance> = {}):Known|undefined {
   return set && scope && {pair:{setId:set.id,setName:set.name,scopeId:scope.id,scopeName:scope.name},isDefault:set.isDefault};
 }
-let switcherTurn = 0;
-async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult, instance?:Instance) {
+async function setupSwitcher(active:()=>boolean,tabId:number, origin:string, recovery?:SwitchResult, instance?:Instance) {
   if (typeof document.createElement !== 'function') return;
-  const mine = switcherTurn;
-  const live = ()=>mine === switcherTurn;
+  let stopped = false;
+  const live = ()=>active() && !stopped;
   // A calm message needs no warning sign.
   const calm = (yes:boolean)=>statusEl.classList.toggle('calm',yes);
   const statusEl = el('set-status'), actionsEl = el('set-actions');
@@ -232,12 +258,12 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
   // An earlier write can still arrive. Only the worker can tell when the wait is over.
   function wait() {
     list.hold();
-    reloadListBtn.onclick = () => void connection();
+    reloadListBtn.onclick = () => { if (active()) void update(); };
   }
 
   function unknownResult(until?:number, known?:Known) {
     // Discard any list reads started before the switch. Refresh starts a new turn.
-    ++switcherTurn;
+    stopped = true;
     reloadListBtn.disabled = false;
     current = undefined;
     list.clear();
@@ -248,11 +274,11 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
     clearActions();
     calm(false);
     statusEl.textContent = until ? notKnown(until,known?.pair)+' Sign in first if needed.' : 'The scope or set may have changed. Sign in and refresh to check.';
-    reloadListBtn.onclick = () => void connection();
+    reloadListBtn.onclick = () => { if (active()) void update(); };
   }
 
   async function doSwitch(target:SwitchTarget,expected?:Pair) {
-    if (!live() || busy || !canEnter(target.scopeId)) return;
+    if (!live() || busy || list.held() || !canEnter(target.scopeId)) return;
     setBusy(true);
     calm(true);
     statusEl.textContent = 'Switching…';
@@ -260,7 +286,7 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
     try {
       const allowScopeChange = scopes?.has(target.scopeId) ?? false;
       const res:SwitchResult = await send({do:'switch-set', origin, target, allowScopeChange, expected});
-      if (mine !== switcherTurn) return;
+      if (!live()) return;
       if (!res || res.problem === 'unknown') return unknownResult(res?.until);
       calm(!!res.ok && !res.historyFailed);
       if (res.current) {
@@ -313,10 +339,10 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
       if (res.problem === 'pending') wait();
       if (live()) current = await list.load(res.current);
     } catch {
-      if (mine === switcherTurn) unknownResult();
+      if (live()) unknownResult();
     } finally {
-      if (mine === switcherTurn) setBusy(false);
-      keepFocus();
+      if (live()) setBusy(false);
+      if (active()) keepFocus();
     }
   }
   // The button that was pressed is gone. Without a new place, a keyboard user would start at the top again.
@@ -348,8 +374,9 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
     const reload = action('Reload active tab',async()=>{
       reload.disabled = true;
       try {
-        check(await inspect(tabId,origin));
+        const page = await inspect(tabId,origin);
         if (!live() || busy) return;
+        check(page);
         if (!confirmed && !warn.hidden) {
           confirmed = true;
           reload.textContent = 'Reload and lose changes';
@@ -357,6 +384,7 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
           return;
         }
         await chrome.tabs.reload(tabId);
+        if (!live()) return;
         statusEl.textContent = 'Active tab reloaded.';
         warn.hidden = reload.hidden = true;
       } finally { reload.disabled = busy; }
@@ -418,7 +446,7 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
     const turn = ++reloadTurn;
     const reply = await send({do:'recover-sets',origin}).catch(()=>undefined);
     if (!live() || busy || turn !== reloadTurn) return;
-    if (!reply || reply.problem === 'not_connected') return void connection();
+    if (!reply || reply.problem === 'not_connected') return void update();
     await show(reply.recovery,knownPair(reply.instance));
   };
   await show(recovery,knownPair(instance));
@@ -444,14 +472,23 @@ function forget() {
   filter.oninput = null;
 }
 function reset() {
-  turn++;
-  forget();
+  text.onkeydown = null;
+  el('find').onsubmit = null;
+  el('set-filter').oninput = null;
   el('found').textContent = '';
   el('matches').replaceChildren();
   search.disabled = show.disabled = false;
 }
 function finder(tabId:number, origin:string) {
   let generation = 0;
+  text.onkeydown = event=>{
+    if (event.key !== 'Escape' || !text.value) return;
+    event.preventDefault();
+    generation++;
+    text.value = el('found').textContent = '';
+    el('matches').replaceChildren();
+    search.disabled = false;
+  };
   el('find').onsubmit = async event=>{
     event.preventDefault();
     const mine = turn, run = ++generation, query = text.value;
@@ -517,9 +554,9 @@ function fieldRow(field:Field, copy:(what:string,text:string)=>unknown) {
 }
 function fieldValues(tabId:number, origin:string, table:string, id:string, same:()=>Promise<boolean>) {
   show.onclick = async ()=>{
-    const mine = turn, status = el('read'), shown = !el('values').hidden;
+    const mine = turn, status = el('read'), wasOpen = !el('values').hidden;
     forget();
-    if (shown) return;
+    if (wasOpen) return;
     show.disabled = true;
     status.textContent = 'Reading…';
     let message = '';
@@ -545,8 +582,8 @@ function fieldValues(tabId:number, origin:string, table:string, id:string, same:
           if (/\p{Surrogate}/u.test(text)) { status.textContent = 'This text is not valid Unicode and cannot be copied exactly.'; return; }
           try {
             await navigator.clipboard.writeText(text);
-            status.textContent = what+' copied.';
-          } catch { status.textContent = 'The browser could not copy this. Try again.'; }
+            if (mine === turn) status.textContent = what+' copied.';
+          } catch { if (mine === turn) status.textContent = 'The browser could not copy this. Try again.'; }
         };
         const rows = fields.map(field=>fieldRow(field,copy));
         filter.oninput = ()=>{
@@ -578,25 +615,27 @@ function fieldValues(tabId:number, origin:string, table:string, id:string, same:
 }
 // The commands ask the page directly, because they have to work without the service and before Connect.
 const done = el('done');
-async function commands() {
-  done.textContent = '';
-  reset();
-  view.page = undefined;
-  arrange();
-  const mine = turn;
-  const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
+async function commands({tab,live,current}:Update, reading:Promise<Look>) {
   const tabId = tab?.id, origin = tab?.url && new URL(tab.url).origin;
-  const looked = (page:View['page'], searchable:boolean)=>{ Object.assign(view,{page,searchable});arrange(); };
-  if (tabId == null || !isOrigin(origin)) return looked({servicenow:false},false);
+  if (tabId == null || !isOrigin(origin)) {
+    view.page = {servicenow:false};
+    arrange();
+    return;
+  }
   const instance = /^https:\/\/[a-z0-9][a-z0-9-]*\.service-now\.com$/.test(origin);
   if (instance) {
     finder(tabId,origin);
-    looked(undefined,true);
+    view.searchable = true;
+    arrange();
   }
-  const page = await inspect(tabId,origin), record = page.servicenow ? page.record : undefined;
-  if (mine !== turn) return;
+  const page = await reading;
+  if (!await current() || !live()) return;
   if (!instance && page.servicenow) finder(tabId,origin);
-  if (!record) return looked({servicenow:instance || page.servicenow,newRecord:page.servicenow && page.newRecord},instance || page.servicenow);
+  view.searchable = instance || page.servicenow;
+  const record = page.servicenow ? page.record : undefined;
+  view.page = {servicenow:view.searchable,form:!!page.record || !!page.newRecord,newRecord:page.newRecord,record};
+  arrange();
+  if (!record) return;
   const {table,id} = record;
   const same = async ()=>{
     const now = await inspect(tabId,origin);
@@ -604,17 +643,21 @@ async function commands() {
   };
   const command = (button:string, run:()=>Promise<unknown>, success:string)=>{
     el(button).onclick = async ()=>{
+      if (!live()) return;
       done.className = 'note';
       // An emptied status is read out again when the same command runs twice.
       done.textContent = '';
-      if (!await same()) { done.textContent = moved; return; }
+      const matches = await same();
+      if (!live()) return;
+      if (!matches) { done.textContent = moved; return; }
       try {
         await run();
+        if (!live()) return;
         done.className = 'sr'; // the button itself shows it
         done.textContent = success;
         el(button).classList.toggle('copied',button !== 'open-list');
-        setTimeout(()=>el(button).classList.toggle('copied',false),1200);
-      } catch { done.textContent = 'The browser could not do this. Try again.'; }
+        setTimeout(()=>{ if (live()) el(button).classList.toggle('copied',false); },1200);
+      } catch { if (live()) done.textContent = 'The browser could not do this. Try again.'; }
     };
   };
   const copy = (text:string)=>()=>navigator.clipboard.writeText(text);
@@ -624,15 +667,64 @@ async function commands() {
   command('open-list',()=>chrome.tabs.create({url:`${origin}/${table}_list.do`}),'List opened in a new tab.');
   fieldValues(tabId,origin,table,id,same);
   el('table').textContent = table;
-  looked({servicenow:true,record},true);
+}
+
+// Invalidate the whole popup together. A stalled worker must not hold up the page commands.
+function start() {
+  ++turn;
+  view.host = '';
+  view.state = view.program = view.searchable = undefined;
+  el('palette-btn').hidden = el('target').hidden = true;
+  clearRecord();
+  reset();
+  for (const id of ['connect','show-fields-btn','palette-btn','set-reload-list']) el(id).onclick = null;
+  el('set-actions').hidden = true;
+  for (const id of ['set-current','set-note','set-status','set-warning','set-actions','set-recent','set-list','set-quick']) el(id).replaceChildren();
+  feedback.textContent = '';
+  connect.disabled = open.disabled = false;
+  refresh.disabled = again.disabled = true;
+  notice('reading','Checking…');
+  return turn;
+}
+function ready() {
+  refresh.disabled = again.disabled = false;
+  focusLead();
+}
+function changed() {
+  start();
+  notice('failed','Changed',messages.changed);
+  ready();
 }
 async function update() {
-  await Promise.all([read(),commands().catch(()=>{}),connection().catch(()=>{ feedback.textContent = 'Reload the extension and try again.'; })]);
+  const mine = start();
+  const live = ()=>mine === turn;
+  const query = async()=>(await chrome.tabs.query({active:true,currentWindow:true}))[0];
+  try {
+    const tab = await query();
+    if (!live()) return;
+    const current = async()=>{
+      if (!live()) return false;
+      const now = await query();
+      if (!live()) return false;
+      if (now?.id === tab?.id && now?.url === tab?.url) return true;
+      changed();
+      return false;
+    };
+    const origin = tab?.url && new URL(tab.url).origin;
+    view.host = tab?.url ? new URL(tab.url).host : '';
+    const page = tab?.id != null && isOrigin(origin) ? inspect(tab.id,origin) : Promise.resolve({servicenow:false,unsaved:false});
+    const run = {tab,live,current};
+    await Promise.all([
+      read(run,page).finally(()=>{ if (live()) ready(); }),
+      commands(run,page),
+      connection(run,page).catch(()=>{ if (live()) feedback.textContent = 'Reload the extension and try again.'; })
+    ]);
+  } catch {
+    if (!live()) return;
+    notice('failed','Tab unavailable','Reopen NowSync on the loaded form and check extension access for this site.');
+    ready();
+  }
 }
-refresh.onclick = update;
-el('again').onclick = async ()=>{
-  await update();
-  focusLead();
-};
+refresh.onclick = again.onclick = update;
 void shortcuts();
 void update();

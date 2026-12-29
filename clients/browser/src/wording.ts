@@ -20,7 +20,7 @@ export const advice:Record<string,string> = {
   invalid_reply:'Unexpected response. Nothing from it is shown.'
 };
 export const moved = 'The page changed. Refresh NowSync.';
-export type Outcome = {result?:FieldOpenResult,problem?:string,host?:string,access?:string};
+export type Outcome = {result?:FieldOpenResult,problem?:string,host?:'ready'|'missing'|'failed'|'connecting'|'extension_old'|'service_old',access?:string};
 export const editorName = (name?:string)=>name === 'neovim' ? 'Neovim' : name === 'vscode' ? 'VS Code' : name === 'emacs' ? 'Emacs' : 'the editor';
 export function explain({result:r,problem,host,access}:Outcome) {
   if (host && host !== 'ready') return advice[host];

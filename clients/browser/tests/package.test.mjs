@@ -25,8 +25,16 @@ test('the popup page has every element that its script uses, and native buttons 
  const html=readFileSync('dist/popup.html','utf8'), script=['popup','first-page','set-list'].map(name=>readFileSync(`dist/${name}.js`,'utf8')).join('\n');
  const buttons=[...script.matchAll(/\bcommand\('([\w-]+)'/g)].map(m=>m[1]);
  assert.equal(buttons.length,4);
- for(const id of buttons) assert.match(html,new RegExp(`<button id="${id}"[^>]*>(<span[^>]*>)?[^<]+<`));
- for(const [,id] of script.matchAll(/\b(?:el|place)\('([\w-]+)'[),]/g)) assert.ok(html.includes(`id="${id}"`),id);
+ for(const id of buttons) {
+   const button=html.match(new RegExp(`<button id="${id}"([^>]*)>((?:(?!<button)[^\\n])+?)</button>`));
+   assert.ok(button,id);
+   assert.doesNotMatch(button[1],/\b(?:disabled|hidden)\b/);
+   assert.ok(button[2].replace(/<[^>]*>/g,'').trim(),id);
+ }
+ const primary=script.match(/const primary = \{[^}]+\}/)[0];
+ const places=[...script.matchAll(/\bplace\('([\w-]+)',.*?\? ('[\w-]+') : ('[\w-]+')\);/g)].map(([,id,a,b])=>`'${id}' ${a} ${b}`);
+ const ids=[...script.matchAll(/\bel\('([\w-]+)'\)/g),...[primary,...places].join(' ').matchAll(/'([\w-]+)'/g)];
+ for(const [,id] of ids) assert.ok(html.includes(`id="${id}"`),id);
  assert.match(html,/<div id="done"[^>]* role="status">/);
 });
 test('the search and the values have names, native controls and the plain limits of what they show',()=>{

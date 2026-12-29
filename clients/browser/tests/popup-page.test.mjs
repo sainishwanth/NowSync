@@ -32,8 +32,6 @@ async function open(page,{state={},remote=new Instance(),url,g_form,g_ck='fictio
   await settled();
   return {el,tab,browser,messages,answer,remote};
 }
-// Exactly one of these may be filled. The class of the page and the slot decide it in the style sheet.
-const leads=['connect','copy','open','show-fields-btn','again'];
 const lead=el=>el.main.className.replace(/^lead-/,'');
 
 test('a script record leads with Open and has the focus there',async()=>{
@@ -115,10 +113,10 @@ test('without the local program the command takes the place of Open; other pages
   assert.equal(el.install.hidden,false);
 });
 for (const [host,title,text] of [
-  ['service_old','Update NowSync on this computer',/Update the NowSync service and restart it/],
-  ['extension_old','Update the NowSync extension',/Update the NowSync extension and reload it/],
-  ['failed','NowSync does not answer',/Run nowsync doctor and refresh/],
-  ['connecting','Reconnecting to NowSync',/Try again/],
+  ['service_old','Update NowSync on this computer',/^Restart the NowSync service after updating it\.$/],
+  ['extension_old','Update the NowSync extension',/^Reload it after updating\.$/],
+  ['failed','NowSync does not answer',/^Run nowsync doctor and refresh\.$/],
+  ['connecting','Reconnecting to NowSync',/^Try again\.$/],
 ]) test('a script page explains the state '+host+' and leads with Refresh',async()=>{
   const {el,answer}=await open('script',{state:{host}});
   assert.equal(lead(el),'host');
@@ -181,11 +179,24 @@ test('a program that goes away during Open shows the command',async()=>{
   assert.equal(lead(el),'install');
   assert.equal(document.activeElement,el.copy);
 });
-test('the title names the record that Open opens, not the one of an older read',async()=>{
-  const {el}=await open('script',{state:{look:{servicenow:true,unsaved:false,record:{table:'sys_script',id:ids.other}}}});
-  assert.equal(el.name.textContent,'Business rule record');
-  assert.equal(el.meta.textContent,ids.other);
-});
+for (const record of [{table:'sys_script_include',id:ids.other},{table:'sys_script',id:ids.record}]) {
+  test('a successful preview and a conflicting worker record hide all disputed parts '+record.table,async()=>{
+    const {el,browser,answer}=await open('script');
+    const execute=browser.scripting.executeScript;
+    browser.scripting.executeScript=req=>req.func.name==='probe' ? [{documentId:'d1',result:{kind:'ok',
+      record:{name:'Earlier',id:ids.record,script:'old source'}}}] : execute(req);
+    await el.refresh.onclick();
+    assert.equal(el.name.textContent,'Earlier');
+    assert.equal(el.source.textContent,'old source');
+    answer.look={servicenow:true,unsaved:false,record};
+    await el.refresh.onclick();
+    assert.match(el.message.textContent,/changed/i);
+    assert.equal(el.source.textContent+el.meta.textContent+el.table.textContent,'');
+    assert.doesNotMatch(el.name.textContent,/Earlier|record/i);
+    for (const id of ['commands','preview','actions']) assert.equal(el[id].hidden,true,id);
+    for (const id of ['open','copy-id','show-values']) assert.equal(el[id].onclick,null,id);
+  });
+}
 test('rows show the real shortcuts, also changed or removed ones',async()=>{
   let {el}=await open('script');
   assert.deepEqual(['key-fields','key-palette','key-open'].map(id=>el[id].textContent),['Alt+Shift+F','Alt+Shift+K','Alt+Shift+O uses this choice too.']);
@@ -196,7 +207,7 @@ test('a worker that does not answer leaves the search and the commands, without 
   const {el}=await open('record',{silent:true});
   assert.equal(lead(el),'record');
   assert.equal(el.finder.hidden,false);assert.equal(el.commands.hidden,false);
-  assert.ok(leads.filter(id=>id!=='copy').every(id=>[el[id].hidden,el.connection.hidden,el.actions.hidden].includes(true)));
+  for (const id of ['connection','install','actions','show-fields-btn','again']) assert.ok(el[id].hidden,id);
 });
 test('the row of the update set opens the switcher, and closes it again',async()=>{
   const {el}=await open('script');
@@ -249,4 +260,195 @@ test('while the result of a write is not known, the recent sets cannot be switch
   await browser.storage.local.set({updateSets:{[origin]:{pinned:[],recent:[{sys_id:ids.other,name:'Zulu',scope:'Global'}]}}});
   await el.refresh.onclick();await settled();
   assert.deepEqual(el['set-recent'].all('button').map(b=>b.disabled),[true]);
+});
+
+test('a hold immediately blocks the old recent and list choices, including saved handlers',async()=>{
+  const {browser,el,remote,messages}=await open('list');
+  const row={...remote.tables.sys_update_set[0],sys_id:ids.other,name:'Another'};
+  remote.tables.sys_update_set.push(row);
+  await browser.storage.local.set({updateSets:{[origin]:{pinned:[],recent:[{sys_id:ids.other,name:row.name,scope:'Acme App'}]}}});
+  await el.refresh.onclick();await settled();
+  const recent=el['set-recent'].all('button')[0], choice=el['set-quick'].all('button').find(b=>b.textContent==='Switch');
+  assert.ok(!recent.disabled && !choice.disabled);
+  const send=browser.runtime.sendMessage;
+  const current={setId:ids.set,setName:'Greeting work',scopeId:ids.scope,scopeName:'Acme App'};
+  browser.runtime.sendMessage=m=>m.do==='recover-sets' ? Promise.resolve({recovery:{problem:'pending',current}}) : send(m);
+  browser.scripting.executeScript=()=>new Promise(()=>{});
+  void el['set-reload-list'].onclick();
+  await settled();
+  assert.match(el['set-status'].textContent,/not known yet/);
+  void recent.onclick();void choice.onclick();
+  assert.deepEqual([recent.disabled,choice.disabled,messages.some(m=>m.do==='switch-set')],[true,true,false]);
+});
+
+test('late state cannot replace a newer title, Open target or switcher',async()=>{
+  const {el,answer,browser,messages}=await open('script');
+  const send=browser.runtime.sendMessage, late=Promise.withResolvers();
+  browser.runtime.sendMessage=()=>late.promise;
+  const first=el.refresh.onclick();
+  await settled();
+  browser.runtime.sendMessage=send;
+  await el.refresh.onclick();await settled();
+  const title=el.name.textContent, reload=el['set-reload-list'].onclick;
+  late.resolve({...answer,look:{record:{table:'sp_widget',id:ids.other}}});
+  await first;
+  assert.equal(el.name.textContent,title);
+  assert.equal(el['set-reload-list'].onclick,reload);
+  await el.open.onclick();
+  assert.deepEqual([messages.at(-1).recordId,messages.at(-1).table],[ids.record,'sys_script_include']);
+});
+
+test('a superseded Connect cannot send a connect request or reset the current focus',async()=>{
+  const {el,answer,browser,messages}=await open('script',{state:{connected:false}});
+  const late=Promise.withResolvers();
+  browser.permissions.request=()=>late.promise;
+  const pending=el.connect.onclick();
+  answer.connected=true;
+  await el.refresh.onclick();
+  el.text.focus();
+  late.resolve(true);
+  await pending;
+  assert.equal(messages.some(m=>m.do==='connect'),false);
+  assert.equal(document.activeElement.id,'text');
+});
+
+test('a late command cannot copy or announce after a refresh',async()=>{
+  const copied=[];
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>copied.push(text)}});
+  const {browser,el}=await open('script');
+  const execute=browser.scripting.executeScript, late=Promise.withResolvers();
+  browser.scripting.executeScript=()=>late.promise;
+  const copy=el['copy-id'].onclick();
+  browser.scripting.executeScript=execute;
+  await el.refresh.onclick();
+  late.resolve([{result:{servicenow:true,record:{table:'sys_script_include',id:ids.record}}}]);
+  await copy;
+  assert.deepEqual(copied,[]);
+  assert.equal(el.done.textContent,'');
+});
+
+test('an older preview failure cannot overwrite a newer read',async()=>{
+  const {browser,el}=await open('script');
+  const execute=browser.scripting.executeScript, late=Promise.withResolvers();
+  browser.scripting.executeScript=req=>req.func.name==='probe' ? late.promise : execute(req);
+  const first=el.refresh.onclick();
+  await settled();
+  assert.ok(el.again.hidden || el.again.disabled);
+  browser.scripting.executeScript=execute;
+  await el.refresh.onclick();
+  const status=el.status.textContent;
+  late.reject(Error('old page'));
+  await first;
+  assert.equal(el.status.textContent,status);
+});
+
+test('a preview cannot supply a different id from the form even when the worker agrees with the form',async()=>{
+  const {browser,el}=await open('script');
+  const execute=browser.scripting.executeScript;
+  browser.scripting.executeScript=req=>req.func.name==='probe' ? [{documentId:'d1',result:{kind:'ok',
+    record:{name:'Wrong',id:ids.other,script:'wrong source'}}}] : execute(req);
+  await el.refresh.onclick();
+  assert.equal(el.source.textContent,'');
+  assert.equal(el.commands.hidden,true);
+  assert.equal(el.actions.hidden,true);
+  assert.match(el.message.textContent,/changed/i);
+});
+
+test('the worker must still refer to the active tab when its reply arrives',async()=>{
+  const {browser,el,tab,answer}=await open('script');
+  const late=Promise.withResolvers();
+  browser.runtime.sendMessage=()=>late.promise;
+  const pending=el.refresh.onclick();
+  await settled();
+  tab.active=false;
+  late.resolve(answer);
+  await pending;
+  assert.equal(el.commands.hidden,true);
+  assert.equal(el.actions.hidden,true);
+  assert.equal(el.switcher.hidden,true);
+  assert.match(el.message.textContent,/changed/i);
+});
+
+test('an answer from a previous editor choice or install copy cannot report on the new page',async()=>{
+  const {browser,el,answer}=await open('script',{state:{host:'missing'}});
+  const late=Promise.withResolvers(), send=browser.runtime.sendMessage;
+  browser.runtime.sendMessage=m=>m.do==='editor' ? late.promise : send(m);
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:()=>late.promise}});
+  const choice=el.editor.onchange(), copy=el.copy.onclick();
+  answer.host='ready';
+  await el.refresh.onclick();
+  late.reject(Error('old'));
+  await Promise.all([choice,copy]);
+  assert.equal(el.feedback.textContent,'');
+});
+
+test('both Refresh controls are disabled until the preview ends',async()=>{
+  const {browser,el}=await open('script',{state:{host:'connecting'}});
+  const execute=browser.scripting.executeScript, gate=Promise.withResolvers();
+  browser.scripting.executeScript=async req=>{
+    if (req.func.name==='probe') await gate.promise;
+    return execute(req);
+  };
+  const reading=el.again.onclick();
+  await settled();
+  assert.equal(el.again.hidden,false);
+  assert.deepEqual([el.refresh.disabled,el.again.disabled],[true,true]);
+  gate.resolve();
+  await reading;
+  assert.deepEqual([el.refresh.disabled,el.again.disabled],[false,false]);
+});
+
+test('no earlier preview title while the replacement source is loading',async()=>{
+  const {browser,el}=await open('script');
+  const execute=browser.scripting.executeScript, gate=Promise.withResolvers();
+  const saved=[{documentId:'d1',result:{kind:'ok',record:{id:ids.record,name:'Earlier',script:'earlier'}}}];
+  browser.scripting.executeScript=req=>req.func.name==='probe' ? saved : execute(req);
+  await el.refresh.onclick();
+  assert.equal(el.name.textContent,'Earlier');
+  browser.scripting.executeScript=req=>req.func.name==='probe' ? gate.promise : execute(req);
+  const reading=el.refresh.onclick();
+  await settled();
+  assert.equal(el.name.textContent,'Script Include record');
+  assert.equal(el.source.textContent,'');
+  gate.resolve(saved);
+  await reading;
+});
+
+test('a real form without a session marker still offers Show fields only',async()=>{
+  const {el,messages}=await open('record',{g_ck:null});
+  assert.equal(el['show-fields-btn'].hidden,false);
+  assert.equal(el.commands.hidden,true);
+  await el['show-fields-btn'].onclick();
+  assert.equal(messages.at(-1).do,'toggle-fields');
+});
+
+test('a pending switcher cannot fill the next page after the worker disconnects',async()=>{
+  const {browser,el,answer}=await open('script');
+  const execute=browser.scripting.executeScript, gate=Promise.withResolvers();
+  browser.scripting.executeScript=async req=>{
+    if (req.func.name==='get') await gate.promise;
+    return execute(req);
+  };
+  await el.refresh.onclick();
+  await settled();
+  assert.match(el['set-note'].textContent,/Loading/);
+  answer.connected=false;
+  await el.refresh.onclick();
+  gate.resolve();
+  await settled();
+  assert.equal(el['set-current'].textContent+el['set-note'].textContent,'');
+  assert.equal(el['set-list'].all('button').length,0);
+});
+
+test('an older worker error cannot replace current feedback',async()=>{
+  const {browser,el}=await open('script');
+  const send=browser.runtime.sendMessage, late=Promise.withResolvers();
+  browser.runtime.sendMessage=()=>late.promise;
+  const first=el.refresh.onclick();
+  await settled();
+  browser.runtime.sendMessage=send;
+  await el.refresh.onclick();
+  late.reject(Error('old'));
+  await first;
+  assert.equal(el.feedback.textContent,'');
 });

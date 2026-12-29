@@ -30,7 +30,7 @@ select option {background:var(--surface);color:var(--text)}
 h1 {margin:0;font-size:19px;line-height:24px;font-weight:650;letter-spacing:-.01em}
 p {margin:0}
 dt,label,.note,.kind,#meta,#sentence,#install p {color:var(--text-2);font-size:12px;line-height:17px}
-.note:empty {display:none}
+.note:empty:not([role=status]) {display:none}
 small,.head {color:var(--text-2);font-size:11px;line-height:15px;font-weight:600}
 .cap,.set-meta {display:block;color:var(--text-2);font-size:11px;line-height:15px}
 i {color:var(--warn)}
@@ -52,7 +52,7 @@ header img {flex:none}
 main {display:grid;gap:12px;padding:4px 16px 14px}
 main>* {min-width:0}
 #foot:not(:has(>:not([hidden]))),#lead-fields:empty,#settings-editor:empty,#account:empty {display:none}
-.lead-search #page:not(:has(#feedback:not(:empty),#install:not([hidden]))),.lead-wait #page:has(#saved[hidden]) {display:none}
+.lead-search #page:not(:has(#feedback:not(:empty),#install:not([hidden]),#about>#saved:not([hidden]))),.lead-wait #page:has(#saved[hidden]) {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 #page {display:grid;gap:12px;padding-top:2px}
 #page>* {min-width:0}
 #about {display:grid;gap:2px}
@@ -68,7 +68,7 @@ main>* {min-width:0}
 .lead-host #feedback,.lead-signin #feedback {order:-1;margin-top:-8px;color:var(--text-2);font-size:13px;line-height:18px}
 .lead-host #about,.lead-signin #about {order:-2}
 #feedback {font-size:12px;line-height:17px}
-#feedback:empty {display:none}
+#feedback:empty {position:absolute}
 #install {display:grid;gap:10px;justify-items:start}
 #install p {margin:0}
 .lead-install #install {margin-top:-8px}
@@ -93,7 +93,7 @@ code {display:block;width:100%;padding:10px 12px;border-radius:var(--r-m);backgr
 .aside {display:flex;gap:8px;color:var(--warn);font-size:12px;line-height:17px}
 .aside svg {margin-top:1px}
 .aside>div {flex:1;min-width:0}
-.aside:has(>div:empty),.aside:has(>[hidden]) {display:none}
+.aside:has(>#draft:empty),.aside:has(>[hidden]),.aside:has(>div:empty) svg {display:none}
 
 /* Groups and rows */
 .group {overflow:clip;margin:0;border-radius:var(--r-l);background:var(--surface);list-style:none}
@@ -121,7 +121,7 @@ summary::-webkit-details-marker {display:none}
 #commands>.note:not(:empty),#read:not(:empty) {padding:0 12px 8px}
 .inside {display:grid;gap:10px;padding:2px 12px 12px}
 .check {display:flex;align-items:center;gap:10px;color:var(--text);font-size:13px;line-height:18px}
-.check>button,#account button {color:var(--danger)}
+#account button {color:var(--danger)}
 .lead-signin #account button {color:var(--text)}
 .bar {display:flex;align-items:center;gap:10px}
 .list {display:flex;flex-wrap:wrap;gap:6px}
@@ -152,8 +152,8 @@ li .list {margin:4px 0 0}
 .cover:hover {background:none}
 .cover:focus-visible {border-radius:var(--r-l);outline-offset:-2px}
 #set-current b {display:block;font-weight:600}
-#set-current:empty::before {content:'Not known';color:var(--text-2)}
-#switcher .aside {padding:0 12px 10px}
+#set-current:not(.loading):empty::before {content:'Not known';color:var(--text-2)}
+#switcher .aside:has(>div:not(:empty)) {padding:0 12px 10px}
 #switcher .aside:has(>.calm) {color:inherit}
 #switcher .aside:has(>.calm) svg {display:none}
 #set-actions {padding:0 12px 12px}
@@ -161,7 +161,7 @@ li .list {margin:4px 0 0}
 #set-view {padding:0 12px 12px}
 #set-note:not(:empty) {padding:0 12px 10px}
 /* The number of sets matters only beside the list. A reason why the set was not read always does. */
-#switcher:has(#set-view[hidden]):not(:has(#set-current:empty)) #set-note {display:none}
+#switcher:has(#set-view[hidden]) #set-note.count {display:none}
 #set-results {max-height:248px;margin:8px -4px 0;padding:0 4px;overflow:auto}
 #set-results li {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 6px;align-items:center;padding:7px 3px}
 #set-results .set-meta {grid-column:1}

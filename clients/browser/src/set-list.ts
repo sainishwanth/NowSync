@@ -18,6 +18,7 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
   const filter = el('set-filter') as HTMLInputElement;
   const note = el('set-note'), quick = el('set-quick'), list = el('set-list'), direct = el('set-recent');
   const warning = el('set-warning'), title = el('set-current');
+  const choices = new Set<HTMLButtonElement>();
   let current:PickerCurrent|undefined;
   let saved:SavedSets = {pinned:[],recent:[]};
   let byId = new Map<string,UpdateSetItem>();
@@ -49,6 +50,7 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
       : isDefault === false ? '' : 'Default status unknown.');
   }
   function empty() {
+    choices.clear();
     page = undefined;
     pins.clear();
     quick.replaceChildren();
@@ -61,12 +63,15 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
     empty();
     byId.clear();
     header();
+    title.classList.toggle('loading',false);
+    note.classList.toggle('count',false);
     note.textContent = '';
     searchable = false;
     filter.disabled = true;
   }
   function failure(e:unknown) {
     empty();
+    note.classList.toggle('count',false);
     const outcome = outcomeOf(e);
     note.textContent = e instanceof PickerError ? e.source === 'table' ? tableDenied : deniedText
       : outcome === 'invalid_params' ? 'Type 1 to 80 characters. Not allowed: ^, control or hidden characters, line breaks, and javascript: at the start.'
@@ -82,6 +87,7 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
       if (!active(request)) return;
       if (!result?.pinned) {
         pin.disabled = false;
+        note.classList.toggle('count',false);
         note.textContent = 'Could not save this pin.';
         return;
       }
@@ -102,6 +108,7 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
     const same = current?.scopeId === scopeId;
     const text = selected ? 'Current' : same ? 'Switch' : `Switch to ${scopeName} and this set`;
     const button = action(text,()=>choose({id,name,scopeId,scopeName}),`${text}: ${name}, ${scopeName}`);
+    choices.add(button);
     button.disabled = switching || held || !current || selected;
     const allowed = same || scopes?.has(scopeId);
     const meta = [scopeName,item.isDefault && 'Default',item.parentName && 'Parent: '+item.parentName,item.updatedOn].filter(Boolean).join(' · ');
@@ -111,16 +118,19 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
   const lostRow = (entry:SavedSet)=>make('li','',make('b','',entry.name),
     make('span','set-meta',entry.scope+' · Not found. It may be deleted or hidden from you.'),pinButton(entry,'Unpin','Unpin'));
   // On a page without a record, the last sets can be switched without opening the list.
-  function shortcut({id,name,scopeId,scopeName}:UpdateSetItem) {
+  function shortcut({id,name,scopeId,scopeName,isDefault}:UpdateSetItem) {
+    const caption = scopeName+(isDefault ? ' · Default' : '');
     const text = current?.scopeId === scopeId ? 'Switch to this set' : `Switch to ${scopeName} and this set`;
-    const button = action('',()=>choose({id,name,scopeId,scopeName}),`${text}: ${name}, ${scopeName}`);
+    const button = action('',()=>choose({id,name,scopeId,scopeName}),`${text}: ${name}, ${caption}`);
     button.className = 'row';
-    button.append(make('span','grow',make('b','',name),make('span','do',text),make('span','cap',scopeName)));
+    button.append(make('span','grow',make('b','',name),make('span','do',text),make('span','cap',caption)));
+    choices.add(button);
     button.disabled = switching || held || !current;
     return make('li','',button);
   }
   function render() {
     if (!page) return;
+    choices.clear();
     direct.replaceChildren(...saved.recent.map(entry=>byId.get(entry.sys_id))
       .filter(item=>item !== undefined && item.id !== current?.setId && (item.scopeId === current?.scopeId || scopes?.has(item.scopeId) === true))
       .slice(0,2).map(item=>shortcut(item!)));
@@ -140,6 +150,7 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
     }
     list.replaceChildren(...sets.filter(item=>!shown.has(item.id)).map(row));
     const count = `${sets.length} in-progress ${sets.length === 1 ? 'set' : 'sets'}.`;
+    note.classList.toggle('count',true);
     note.textContent = (!more ? count : text ? 'First 200 results. Type more to narrow them down.' : 'First 200 results. Type to search the instance for more.')
       + (skipped ? ` Left out ${skipped} unreadable ${skipped === 1 ? 'row' : 'rows'}.` : '');
   }
@@ -180,6 +191,8 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
     const id = ++turn;
     searchable = typing;
     filter.disabled = switching || !typing;
+    note.classList.toggle('count',false);
+    title.classList.toggle('loading',true);
     note.textContent = 'Loading update sets…';
     let readCurrent = false, hidden:PairIds|undefined;
     try {
@@ -220,13 +233,24 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
       byId.clear();
       failure(e);
       return readCurrent ? current : undefined;
-    } finally { if (active(id)) filter.disabled = switching || !searchable; }
+    } finally {
+      if (active(id)) {
+        title.classList.toggle('loading',false);
+        filter.disabled = switching || !searchable;
+      }
+    }
   }
   clear();
   filter.value = '';
-  return {load,header,showFlag,clear,hold() { held = true; },busy(value:boolean) {
+  return {load,header,showFlag,clear,held:()=>held,hold() {
+    held = true;
+    for (const button of choices) button.disabled = true;
+  },busy(value:boolean) {
     switching = value;
-    if (value) clear();
-    else { filter.disabled = !searchable; render(); }
+    if (value) {
+      clear();
+      title.classList.toggle('loading',true);
+    }
+    else { title.classList.toggle('loading',false); filter.disabled = !searchable; render(); }
   }};
 }

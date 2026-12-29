@@ -32,7 +32,7 @@ From the instance, same-origin JSON only:
 
 Opening the toolbar looks for a saved Script Include. It sends that request only when the active tab's address is `https://` plus a label plus `.service-now.com`. The request does not need Connect, and it does not need the local service. The preview is one GET of `sys_script_include` for `sys_id`, `name`, `script`, scope, revision, `sys_updated_on`, `sys_updated_by`, and `active`. The text is shown in the popup. It is not written to extension storage.
 
-On a saved record of any table, Copy sys_id, Copy link, and Copy encoded query read the table and sys_id from the page and put text on the clipboard. They send no API request. Open table list asks the browser to open `{origin}/{table}_list.do`. That is an ordinary page load.
+On a saved record of any table, Copy sys_id, Copy link, and Copy encoded query read the table and sys_id from the page and put text on the clipboard. They send no API request. **Open list of** followed by the table name asks the browser to open `{origin}/{table}_list.do`. That is an ordinary page load.
 
 Find a script sends your text to the instance only when you press Enter or choose Find. It checks who is signed in before and after the search. It sends up to one request per supported table per search attempt, two at a time. Each request asks for `sys_id`, `name`, class and scope for up to 51 matches. On an uncut page the extension compares the row count with `X-Total-Count` when available. Only the affected table names, not the counts, are reported for hidden matches. No script text is requested. Choosing a result opens its form in a new tab, an ordinary page load.
 
@@ -131,7 +131,7 @@ The only network requests in the program are made by a page you have open, to th
 
 Those requests are:
 
-- GET `/api/now/table/...` for the reads listed above, with `sysparm_exclude_reference_link=true` (or `false` for Fields on the form), and `sysparm_display_value=false`, or `all` for Show field names and values and Fields on the form.
+- GET `/api/now/table/...` for the reads listed above, with `sysparm_exclude_reference_link=true` (or `false` for Fields on the form), and `sysparm_display_value=false`, or `all` for **Field names and values** and Fields on the form.
 - GET `/api/now/ui/concoursepicker/application` and `/api/now/ui/concoursepicker/current`. A switch sends at most one PUT `/api/now/ui/concoursepicker/application` and one PUT `/api/now/ui/concoursepicker/updateset`.
 - GET `/api/now/stats/sys_metadata` and GET `/api/now/stats/sys_update_xml` for a pull, a report or a review.
 - One PATCH `/api/now/table/{table}/{sys_id}` when you push, after you review it. The body is that one field and nothing else. It never runs a fix script. It is not sent again, including if the page closes after the request. If that answer is lost, or the service stops during the send, the outcome is unknown until checked. For 120 seconds after the send, an unchanged record does not prove that the update failed. The field is still not sent again. Push stays off until you run `nowsync push enable` for a host of the form `https://name.service-now.com`. An instance treated as production is not pushed, unless you marked it with `nowsync push not-production`.

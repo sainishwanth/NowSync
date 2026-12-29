@@ -141,6 +141,22 @@ test('a late popup search cannot replace a newer answer',async t=>{
   assert.equal(results().length,0);
   assert.equal(elements.found.textContent,'None that your account can see.');
 });
+test('Escape cancels the search in flight',async t=>{
+  const original=browser.scripting.executeScript, gate=Promise.withResolvers();
+  let hold=true;
+  t.after(()=>{ browser.scripting.executeScript=original; });
+  browser.scripting.executeScript=async args=>{
+    if (hold && args.args?.[1]?.includes('/sys_script?')) { hold=false; await gate.promise; }
+    return original(args);
+  };
+  await search('Greeting');
+  assert.equal(hold,false);
+  elements.text.onkeydown({key:'Escape',preventDefault(){}});
+  gate.resolve();
+  await settled();
+  assert.equal(results().length,0);
+  assert.equal(elements.found.textContent,'');
+});
 test('refresh drops the results, also those still on their way',async()=>{
   await search('Greeting');
   assert.equal(results().length,2);

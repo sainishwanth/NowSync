@@ -1,17 +1,18 @@
 // The first page adapts to what is in the tab. The reads report here in any order, and arrange decides what leads.
 import {el,make} from './popup-dom.js';
+import type {Outcome} from './wording.js';
 import {kinds} from './lookup.js';
 
 type Record = {table:string; id:string};
-export type Preview = {id:string; name:string; active:boolean|null; scope:string; saved:string};
+export type Preview = {name:string; active:boolean|null; scope:string; saved:string};
 export type View = {
   host:string; // of the address in the tab
   searchable?:boolean;
   // What the page itself shows. Undefined until it has been looked at.
-  page?:{servicenow:boolean; newRecord?:boolean; record?:Record};
+  page?:{servicenow:boolean; form?:boolean; newRecord?:boolean; record?:Record};
   // What the worker answered. script is the record that Open opens.
   state?:{origin?:string; connected:boolean; signedOut:boolean; recovering:boolean; user?:string; production?:boolean; script?:Record};
-  program?:string; // why the local program cannot be used
+  program?:Exclude<Outcome['host'],'ready'>; // why the local program cannot be used
   // away: no address for a preview. other: no Script Include here.
   saved:'reading'|'away'|'other'|'shown'|'failed';
   preview?:Preview;
@@ -26,7 +27,7 @@ function leads({page,state,program}:View):Lead {
   }
   if (!page) return 'wait';
   if (!page.servicenow && !state?.origin) return 'none';
-  if (state?.connected && (page.record || page.newRecord)) return 'fields';
+  if (state?.connected && page.form) return 'fields';
   return page.record ? 'record' : 'search';
 }
 const titles:{[lead:string]:string} = {none:'No ServiceNow page here',signin:'Sign in to continue',
@@ -51,7 +52,7 @@ function title(lead:Lead, view:View) {
   el('kind').textContent = el('active').textContent = el('meta').textContent = '';
   el('sentence').textContent = lead === 'connect' ? 'NowSync can then open scripts in your editor, show fields on forms and switch update sets. The browser asks you to allow access to this site only.' : '';
   if (titles[lead] || lead === 'host') el('name').textContent = titles[lead] ?? programs[view.program!] ?? 'NowSync does not answer';
-  else if (saved && (!record || saved.id === record.id)) {
+  else if (saved) {
     el('kind').textContent = kinds.sys_script_include;
     el('active').textContent = saved.active == null ? '' : saved.active ? ' · Active' : ' · Inactive';
     name(saved.name);
@@ -61,7 +62,7 @@ function title(lead:Lead, view:View) {
     el('kind').textContent = kind ? `${kind} · ${record.table}` : 'Record';
     el('name').textContent = kind ? kind+' record' : record.table;
     el('meta').textContent = record.id;
-  } else el('name').textContent = lead === 'fields' ? 'New record' : '';
+  } else el('name').textContent = lead === 'fields' ? page?.newRecord ? 'New record' : 'Record' : '';
   el('meta').className = record && !saved ? 'id' : '';
 }
 // The preview speaks only where it helps: always about a failure, otherwise where there is no record to talk about.
@@ -74,19 +75,18 @@ function savedLine(lead:Lead, view:View) {
 }
 export function firstPage() {
   const view:View = {host:'',saved:'reading'};
-  let placed = false;
+
   // The focus starts on the first action of a record, and in the search on other pages. It never leaves what the user has chosen.
-  // gone: the element that had the focus is no longer there.
-  function focusLead(gone = false) {
+  function focusLead() {
     const lead = leads(view);
     const at = document.activeElement as HTMLElement|null;
     // The browser needs a moment to take the focus from an element that it no longer shows.
-    if (!gone && at !== document.body && !at?.hidden && at?.checkVisibility?.() !== false) return;
+    if (at && at !== document.body && !at.hidden && at.checkVisibility?.() !== false) return;
+    if (!view.state && view.page?.form) return;
     if (lead === 'wait' || lead === 'none' || lead === 'record') return;
-    const elsewhere = lead === 'search' || lead === 'connect' && view.page && !view.page.record && !view.page.newRecord;
+    const elsewhere = lead === 'search' || lead === 'connect' && view.page && !view.page.form;
     if (lead === 'connect' && !view.page) return;
     el(elsewhere ? 'text' : primary[lead]).focus();
-    placed = true;
   }
   function arrange() {
     const lead = leads(view), {host,page,state} = view, origin = state?.origin;
@@ -105,7 +105,7 @@ export function firstPage() {
     place('connect',lead === 'connect' ? 'connection' : 'account');
     el('actions').hidden = lead !== 'open';
     place('target',lead === 'open' ? 'split' : 'settings-editor');
-    el('show-fields-btn').hidden = !connected || !page?.record && !page?.newRecord && lead !== 'open';
+    el('show-fields-btn').hidden = !connected || !page?.form && lead !== 'open';
     place('show-fields-btn',lead === 'fields' ? 'lead-fields' : 'row-fields');
     el('again').hidden = lead !== 'host' && lead !== 'signin';
     el('install').hidden = view.program !== 'missing' || !connected;
@@ -115,8 +115,8 @@ export function firstPage() {
     el('settings').hidden = !connected && lead !== 'signin';
     el('commands').hidden = el('list-row').hidden = !page?.record;
     el('tools').hidden = !page?.record && !connected && view.saved !== 'shown';
-    if (lead === 'signin' && document.activeElement === el('text')) el('again').focus();
-    if (!placed) focusLead();
+    focusLead();
+    return lead;
   }
   return {view,arrange,focusLead};
 }

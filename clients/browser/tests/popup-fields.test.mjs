@@ -11,7 +11,7 @@ test('popup offers the files of a widget and keeps the choice; other records nee
   const state={origin,connected:true,host:'ready',look:{record:{table:'sp_widget',id:ids.record},unsaved:false}};
   globalThis.chrome={
     tabs:{query:async()=>[tab]},
-    scripting:{executeScript:async({world})=>[{documentId:'d1',result:world?{kind:'form'}:tab.url}]},
+    scripting:{executeScript:async({world,func})=>[{documentId:'d1',result:func.name==='look'?state.look:world?{kind:'form'}:tab.url}]},
     runtime:{id:'fkkjlbnipecgbggiglbjmjhidjjemmgp',sendMessage:async m=>{messages.push(m);return m.do==='open'?{result:opened}:state}}
   };
   await import('../dist/popup.js');
