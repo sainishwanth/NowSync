@@ -833,12 +833,12 @@ const reason=()=>activeWorker().evaluate(async origin=>{
   const [{id:tabId}]=await chrome.tabs.query({active:true,url:origin+'/*'});
   return await chrome.action.getBadgeText({tabId})+await chrome.action.getTitle({tabId});
 },origin);
-const refused=()=>until(async()=>/^!NowSync: This page keeps the keyboard/.test(await reason()));
+const paletteRefused=()=>until(async()=>/^!NowSync: This page keeps the keyboard/.test(await reason()));
 await tab.evaluate(()=>{const own=document.querySelector('#own');own.onblur=()=>own.focus();own.focus()});
 await closes();
-await refused();
+await paletteRefused();
 await shortcut();
-await refused();
+await paletteRefused();
 assert.equal(await palettes(),0);
 
 // The page's own modal dialog makes everything else inert, before and after the palette opens.
@@ -847,7 +847,7 @@ await serve('/dialog.do','<dialog><input id="own"></dialog>');
 await tab.goto(origin+'/dialog.do');
 await tab.evaluate(()=>document.querySelector('dialog').showModal());
 await shortcut();
-await refused();
+await paletteRefused();
 assert.equal(await palettes(),0);
 await tab.keyboard.type('sys');
 assert.equal(await tab.evaluate(()=>document.querySelector('#own').value),'sys');
@@ -857,7 +857,7 @@ await opens();
 assert.equal(await reason(),'NowSync');
 await tab.evaluate(()=>document.querySelector('dialog').showModal());
 await closes();
-await refused();
+await paletteRefused();
 
 // The page replaces its body. The next shortcut opens a new palette, and the page has its Escape back.
 await serve('/boot.do','<p>Loading</p>');
