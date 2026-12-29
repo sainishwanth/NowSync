@@ -48,7 +48,7 @@ p{margin:24px 5%;color:var(--text-2)}
 output{position:fixed;bottom:7%;left:50%;transform:translateX(-50%);padding:12px 18px;border-radius:8px;background:#14212b;color:white;font:13px var(--mono);overflow-wrap:anywhere}
 output:empty{display:none}
 </style>
-<nav><b>NowSync</b><span>Update set <button data-scope="" aria-pressed="true">Default</button><button data-scope="sn_hr_core">HR onboarding</button><button data-scope="sn_finance">Finance approvals</button></span><button aria-pressed="true">Normal</button><button>Slow load (1.5 s)</button><button>Refused</button><button>Failed read</button><button>No recent tables</button><button id="show">Open palette · Ctrl K</button></nav>
+<nav><b>NowSync</b><span>Update set <button data-scope="" aria-pressed="true">Default</button><button data-scope="sn_hr_core">HR onboarding</button><button data-scope="sn_finance">Finance approvals</button></span><button aria-pressed="true">Normal</button><button>Slow load (1.5 s)</button><button>Refused</button><button>Failed read</button><button>No recent tables</button><button id="show">Open palette · Ctrl+P</button></nav>
 <header><strong>Northwind</strong> All　 Favorites　 History <span>Service desk　　 Morgan Lee</span></header>
 <section>←　 <b>Incident</b> INC0010428 <small>Updated 8 minutes ago</small></section>
 <main>
@@ -652,6 +652,13 @@ async function dispatch(m){
   };
   const onLeave = () => close(false);
   const keys=['keydown','keypress','keyup'];
+  window.addEventListener('keydown',e=>{
+    if(!e.ctrlKey||e.altKey||e.shiftKey||e.metaKey||e.key.toLowerCase()!=='p')return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if(host)input.focus();
+    else show();
+  },true);
   for(const name of keys)window.addEventListener(name,onKeys,true);
   const buttons=[...document.querySelectorAll('nav > button')];
   const scopes=[...document.querySelectorAll('[data-scope]')];
@@ -675,9 +682,6 @@ async function dispatch(m){
     }
     show();
   });
-  window.addEventListener('keydown',e=>{
-    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();show();}
-  },true);
   window.addEventListener('load',show);
 })();
 </script></html>

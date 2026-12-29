@@ -1,6 +1,6 @@
 # Opening tables · offline spike
 
-Open prototype.html in Brave. Ctrl+K or Open palette brings it back after Enter or Escape.
+Open prototype.html in Brave. Ctrl+P or Open palette brings it back after Enter or Escape.
 The five scenario buttons reset the query, recent history and one-time load.
 Every record is fictional. Opening shows a path. Script search and the fields panel are offline.
 The original palette, parser, path builder and light tokens come from a52c05c.
