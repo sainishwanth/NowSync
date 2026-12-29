@@ -218,6 +218,23 @@ func (b *Provider) Updates(ctx context.Context, setID string, offset, limit uint
 	return got, nil
 }
 
+// Find reads names only, under the account that registered this origin.
+func (b *Provider) Find(ctx context.Context, text string) (p.ProviderFindResult, error) {
+	i := b.Instance()
+	reply, err := b.call(ctx, "provider.find", p.ProviderFindParams{Origin: i.Origin, Text: text})
+	if err != nil {
+		return p.ProviderFindResult{}, err
+	}
+	got := reply.(*p.ProviderFindReply).Result
+	if got.Origin != i.Origin {
+		return p.ProviderFindResult{}, domain.InvalidReply
+	}
+	if got.UserID != i.User.ID {
+		return p.ProviderFindResult{}, domain.IdentityChanged
+	}
+	return got, nil
+}
+
 // ReviewPage reads one page of the entries in an update set with what a review shows.
 // With names it reads the entries of other update sets in progress that have exactly
 // these names. As in Updates, Count includes entries that the user may not see. It also
@@ -264,6 +281,10 @@ func (b *Provider) call(ctx context.Context, method string, params any) (any, er
 	switch outcome := domain.Outcome(refusal.Data.Outcome); outcome {
 	case domain.NotSignedIn, domain.TabUnavailable, domain.IdentityChanged, domain.Timeout, domain.TooLarge:
 		return nil, outcome
+	case "search_replaced":
+		if method == "provider.find" {
+			return nil, outcome
+		}
 	case "method_not_found":
 		return nil, domain.ProviderOutdated
 	}

@@ -455,6 +455,7 @@ export type FieldValue = {
   text?: Text;
 };
 export type FileState = "created" | "updated" | "unchanged" | "local_changes";
+export type FindText = string;
 export type Guard = "checked";
 export type HistoryEntry = {
   id: Key;
@@ -688,7 +689,7 @@ export type Label = string;
 export type LocalState = "synced" | "modified" | "missing";
 export type Null = null;
 export type Origin = string;
-export type Outcome = "stale_base" | "wrong_scope" | "unsupported_guard" | "identity_changed" | "approval_expired" | "capture_unknown" | "delivery_unknown" | "set_changed" | "field_unavailable" | "invalid_update" | "no_change" | "incompatible_major" | "parse_error" | "invalid_request" | "method_not_found" | "invalid_params" | "unsupported" | "job_not_found" | "internal_error" | "provider_unavailable" | "provider_disconnected" | "account_ambiguous" | "not_signed_in" | "tab_unavailable" | "instance_unavailable" | "timeout" | "too_large" | "invalid_reply" | "busy" | "unsupported_field" | "not_in_workspace" | "file_unavailable" | "invalid_config" | "job_active" | "push_disabled" | "production" | "field_read_only" | "scope_unknown" | "set_unknown" | "set_closed" | "default_set" | "unresolved_push" | "overlap_possible" | "update_rejected" | "provider_read_only" | "wrong_state" | "operation_reused" | "queue_full" | "no_conflict" | "unsaved_edits" | "history_not_found" | "scope_not_found" | "provider_outdated" | "default_set_unknown" | "no_text" | "not_sent" | "list_changed" | "set_scope_unknown";
+export type Outcome = "stale_base" | "wrong_scope" | "unsupported_guard" | "identity_changed" | "search_replaced" | "approval_expired" | "capture_unknown" | "delivery_unknown" | "set_changed" | "field_unavailable" | "invalid_update" | "no_change" | "incompatible_major" | "parse_error" | "invalid_request" | "method_not_found" | "invalid_params" | "unsupported" | "job_not_found" | "internal_error" | "provider_unavailable" | "provider_disconnected" | "account_ambiguous" | "not_signed_in" | "tab_unavailable" | "instance_unavailable" | "timeout" | "too_large" | "invalid_reply" | "busy" | "unsupported_field" | "not_in_workspace" | "file_unavailable" | "invalid_config" | "job_active" | "push_disabled" | "production" | "field_read_only" | "scope_unknown" | "set_unknown" | "set_closed" | "default_set" | "unresolved_push" | "overlap_possible" | "update_rejected" | "provider_read_only" | "wrong_state" | "operation_reused" | "queue_full" | "no_conflict" | "unsaved_edits" | "history_not_found" | "scope_not_found" | "provider_outdated" | "default_set_unknown" | "no_text" | "not_sent" | "list_changed" | "set_scope_unknown";
 export type Path = string;
 export type ProviderCaptureMethod = "provider.capture";
 export type ProviderCaptureParams = {
@@ -716,6 +717,43 @@ export type ProviderCaptureResult = {
   origin: Origin;
   recordId: RecordID;
   table: Table;
+};
+export type ProviderFindMatch = {
+  kind: Label;
+  name?: Text;
+  recordId: RecordID;
+  scope?: Text;
+  table: Table;
+};
+export type ProviderFindMethod = "provider.find";
+export type ProviderFindParams = {
+  origin: Origin;
+  text: FindText;
+};
+export type ProviderFindReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: ProviderFindResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type ProviderFindRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: ProviderFindMethod;
+  params: ProviderFindParams;
+};
+export type ProviderFindResult = {
+  denied: Table[];
+  hidden: Table[];
+  matches: ProviderFindMatch[];
+  missing: Table[];
+  more: Table[];
+  origin: Origin;
+  searched: Table[];
+  unsearched: Table[];
+  userId: RecordID;
 };
 export type ProviderIdentityMethod = "provider.identity";
 export type ProviderIdentityParams = {
@@ -1134,6 +1172,67 @@ export type ScopeProblem = {
   outcome: Outcome;
   table: Table;
 };
+export type ScriptField = {
+  field: Field;
+  writable: Boolean;
+};
+export type ScriptFindMatch = {
+  fields: ScriptField[];
+  kind: Label;
+  name?: Text;
+  recordId: RecordID;
+  scope?: Text;
+  table: Table;
+};
+export type ScriptFindMethod = "script.find";
+export type ScriptFindParams = {
+  origin: Origin;
+  text: FindText;
+};
+export type ScriptFindReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: ScriptFindResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type ScriptFindRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: ScriptFindMethod;
+  params: ScriptFindParams;
+};
+export type ScriptFindResult = {
+  denied: Table[];
+  hidden: Table[];
+  matches: ScriptFindMatch[];
+  missing: Table[];
+  more: Table[];
+  origin: Origin;
+  searched: Table[];
+  unsearched: Table[];
+};
+export type ScriptOriginsMethod = "script.origins";
+export type ScriptOriginsParams = {
+};
+export type ScriptOriginsReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: ScriptOriginsResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type ScriptOriginsRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: ScriptOriginsMethod;
+  params: ScriptOriginsParams;
+};
+export type ScriptOriginsResult = {
+  origins: Origin[];
+};
 export type ServiceInspectMethod = "service.inspect";
 export type ServiceInspectParams = {
 };
@@ -1293,4 +1392,4 @@ export type WorkspaceResolveResult = {
   state: LocalState;
   table: Table;
 };
-export type Message = Failure | SessionHelloRequest | SessionHelloReply | SessionDescribeRequest | SessionDescribeReply | EditorRegisterRequest | EditorRegisterReply | FieldOpenRequest | FieldOpenReply | EditStageRequest | EditStageReply | EditReviewRequest | EditReviewReply | EditCommitRequest | EditCommitReply | JobInspectRequest | JobInspectReply | JobReconcileRequest | JobReconcileReply | EventsResumeRequest | EventsResumeReply | ProviderRegisterRequest | ProviderRegisterReply | ProviderIdentityRequest | ProviderIdentityReply | ProviderReadRequest | ProviderReadReply | ProviderUpdateRequest | ProviderUpdateReply | ProviderCaptureRequest | ProviderCaptureReply | ProviderScopeRequest | ProviderScopeReply | ProviderListRequest | ProviderListReply | ScopeListRequest | ScopeListReply | ProviderUpdatesRequest | ProviderUpdatesReply | ReportUpdatesRequest | ReportUpdatesReply | ProviderReviewPageRequest | ProviderReviewPageReply | ReviewListRequest | ReviewListReply | EditorOpenRequest | EditorOpenReply | EditorStateRequest | EditorStateReply | FieldRefreshRequest | FieldRefreshReply | FieldDiffRequest | FieldDiffReply | FieldCompareRequest | FieldCompareReply | WorkspaceResolveRequest | WorkspaceResolveReply | ServiceInspectRequest | ServiceInspectReply | ServiceStopRequest | ServiceStopReply | JobExportRequest | JobExportReply | JobDiscardRequest | JobDiscardReply | JobAbandonRequest | JobAbandonReply | EditCancelRequest | EditCancelReply | JobListRequest | JobListReply | JobChangedRequest | JobChangedReply | EditorContextRequest | EditorContextReply | ContextChangedRequest | ContextChangedReply | PushStatusRequest | PushStatusReply | ConflictResolveRequest | ConflictResolveReply | HistoryListRequest | HistoryListReply | HistoryReadRequest | HistoryReadReply;
+export type Message = Failure | SessionHelloRequest | SessionHelloReply | SessionDescribeRequest | SessionDescribeReply | EditorRegisterRequest | EditorRegisterReply | FieldOpenRequest | FieldOpenReply | EditStageRequest | EditStageReply | EditReviewRequest | EditReviewReply | EditCommitRequest | EditCommitReply | JobInspectRequest | JobInspectReply | JobReconcileRequest | JobReconcileReply | EventsResumeRequest | EventsResumeReply | ProviderRegisterRequest | ProviderRegisterReply | ProviderIdentityRequest | ProviderIdentityReply | ProviderReadRequest | ProviderReadReply | ProviderUpdateRequest | ProviderUpdateReply | ProviderCaptureRequest | ProviderCaptureReply | ProviderScopeRequest | ProviderScopeReply | ProviderListRequest | ProviderListReply | ScopeListRequest | ScopeListReply | ProviderUpdatesRequest | ProviderUpdatesReply | ReportUpdatesRequest | ReportUpdatesReply | ProviderReviewPageRequest | ProviderReviewPageReply | ProviderFindRequest | ProviderFindReply | ScriptOriginsRequest | ScriptOriginsReply | ScriptFindRequest | ScriptFindReply | ReviewListRequest | ReviewListReply | EditorOpenRequest | EditorOpenReply | EditorStateRequest | EditorStateReply | FieldRefreshRequest | FieldRefreshReply | FieldDiffRequest | FieldDiffReply | FieldCompareRequest | FieldCompareReply | WorkspaceResolveRequest | WorkspaceResolveReply | ServiceInspectRequest | ServiceInspectReply | ServiceStopRequest | ServiceStopReply | JobExportRequest | JobExportReply | JobDiscardRequest | JobDiscardReply | JobAbandonRequest | JobAbandonReply | EditCancelRequest | EditCancelReply | JobListRequest | JobListReply | JobChangedRequest | JobChangedReply | EditorContextRequest | EditorContextReply | ContextChangedRequest | ContextChangedReply | PushStatusRequest | PushStatusReply | ConflictResolveRequest | ConflictResolveReply | HistoryListRequest | HistoryListReply | HistoryReadRequest | HistoryReadReply;

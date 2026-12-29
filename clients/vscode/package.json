@@ -120,6 +120,12 @@
         "enablement": "nowsync.connected"
       },
       {
+        "command": "nowsync.find",
+        "title": "NowSync: Find script…",
+        "icon": "$(search)",
+        "enablement": "nowsync.connected"
+      },
+      {
         "command": "nowsync.review",
         "title": "NowSync: Review update set",
         "enablement": "nowsync.connected"
@@ -171,7 +177,7 @@
       },
       {
         "view": "nowsync.files",
-        "contents": "No files yet. Open a script from the browser extension.",
+        "contents": "No files yet. Use Find script or open one from the browser extension.",
         "when": "nowsync.connected"
       },
       {
@@ -196,6 +202,11 @@
         }
       ],
       "view/title": [
+        {
+          "command": "nowsync.find",
+          "when": "view == nowsync.files",
+          "group": "navigation@1"
+        },
         {
           "command": "nowsync.refreshViews",
           "when": "view == nowsync.files || view == nowsync.jobs",

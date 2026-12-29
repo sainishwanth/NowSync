@@ -411,6 +411,7 @@ type FieldValue struct {
 	Text   *Text  `json:"text,omitempty"`
 }
 type FileState = string
+type FindText = string
 type Guard = string
 type HistoryEntry struct {
 	ID       Key           `json:"id"`
@@ -642,6 +643,40 @@ type ProviderCaptureResult struct {
 	Origin   Origin         `json:"origin"`
 	RecordID RecordID       `json:"recordId"`
 	Table    Table          `json:"table"`
+}
+type ProviderFindMatch struct {
+	Kind     Label    `json:"kind"`
+	Name     *Text    `json:"name,omitempty"`
+	RecordID RecordID `json:"recordId"`
+	Scope    *Text    `json:"scope,omitempty"`
+	Table    Table    `json:"table"`
+}
+type ProviderFindMethod = string
+type ProviderFindParams struct {
+	Origin Origin   `json:"origin"`
+	Text   FindText `json:"text"`
+}
+type ProviderFindReply struct {
+	ID      ID                 `json:"id"`
+	JSONRPC RPC                `json:"jsonrpc"`
+	Result  ProviderFindResult `json:"result"`
+}
+type ProviderFindRequest struct {
+	ID      *ID                `json:"id,omitempty"`
+	JSONRPC RPC                `json:"jsonrpc"`
+	Method  ProviderFindMethod `json:"method"`
+	Params  ProviderFindParams `json:"params"`
+}
+type ProviderFindResult struct {
+	Denied     []Table             `json:"denied"`
+	Hidden     []Table             `json:"hidden"`
+	Matches    []ProviderFindMatch `json:"matches"`
+	Missing    []Table             `json:"missing"`
+	More       []Table             `json:"more"`
+	Origin     Origin              `json:"origin"`
+	Searched   []Table             `json:"searched"`
+	Unsearched []Table             `json:"unsearched"`
+	UserID     RecordID            `json:"userId"`
 }
 type ProviderIdentityMethod = string
 type ProviderIdentityParams struct {
@@ -1024,6 +1059,61 @@ type ScopeProblem struct {
 	Outcome Outcome `json:"outcome"`
 	Table   Table   `json:"table"`
 }
+type ScriptField struct {
+	Field    Field   `json:"field"`
+	Writable Boolean `json:"writable"`
+}
+type ScriptFindMatch struct {
+	Fields   []ScriptField `json:"fields"`
+	Kind     Label         `json:"kind"`
+	Name     *Text         `json:"name,omitempty"`
+	RecordID RecordID      `json:"recordId"`
+	Scope    *Text         `json:"scope,omitempty"`
+	Table    Table         `json:"table"`
+}
+type ScriptFindMethod = string
+type ScriptFindParams struct {
+	Origin Origin   `json:"origin"`
+	Text   FindText `json:"text"`
+}
+type ScriptFindReply struct {
+	ID      ID               `json:"id"`
+	JSONRPC RPC              `json:"jsonrpc"`
+	Result  ScriptFindResult `json:"result"`
+}
+type ScriptFindRequest struct {
+	ID      *ID              `json:"id,omitempty"`
+	JSONRPC RPC              `json:"jsonrpc"`
+	Method  ScriptFindMethod `json:"method"`
+	Params  ScriptFindParams `json:"params"`
+}
+type ScriptFindResult struct {
+	Denied     []Table           `json:"denied"`
+	Hidden     []Table           `json:"hidden"`
+	Matches    []ScriptFindMatch `json:"matches"`
+	Missing    []Table           `json:"missing"`
+	More       []Table           `json:"more"`
+	Origin     Origin            `json:"origin"`
+	Searched   []Table           `json:"searched"`
+	Unsearched []Table           `json:"unsearched"`
+}
+type ScriptOriginsMethod = string
+type ScriptOriginsParams struct {
+}
+type ScriptOriginsReply struct {
+	ID      ID                  `json:"id"`
+	JSONRPC RPC                 `json:"jsonrpc"`
+	Result  ScriptOriginsResult `json:"result"`
+}
+type ScriptOriginsRequest struct {
+	ID      *ID                 `json:"id,omitempty"`
+	JSONRPC RPC                 `json:"jsonrpc"`
+	Method  ScriptOriginsMethod `json:"method"`
+	Params  ScriptOriginsParams `json:"params"`
+}
+type ScriptOriginsResult struct {
+	Origins []Origin `json:"origins"`
+}
 type ServiceInspectMethod = string
 type ServiceInspectParams struct {
 }
@@ -1194,6 +1284,9 @@ var operations = map[string]struct {
 	"provider.updates":    {"ProviderUpdates", func() any { return new(ProviderUpdatesRequest) }, func() any { return new(ProviderUpdatesReply) }},
 	"report.updates":      {"ReportUpdates", func() any { return new(ReportUpdatesRequest) }, func() any { return new(ReportUpdatesReply) }},
 	"provider.reviewPage": {"ProviderReviewPage", func() any { return new(ProviderReviewPageRequest) }, func() any { return new(ProviderReviewPageReply) }},
+	"provider.find":       {"ProviderFind", func() any { return new(ProviderFindRequest) }, func() any { return new(ProviderFindReply) }},
+	"script.origins":      {"ScriptOrigins", func() any { return new(ScriptOriginsRequest) }, func() any { return new(ScriptOriginsReply) }},
+	"script.find":         {"ScriptFind", func() any { return new(ScriptFindRequest) }, func() any { return new(ScriptFindReply) }},
 	"review.list":         {"ReviewList", func() any { return new(ReviewListRequest) }, func() any { return new(ReviewListReply) }},
 	"editor.open":         {"EditorOpen", func() any { return new(EditorOpenRequest) }, func() any { return new(EditorOpenReply) }},
 	"editor.state":        {"EditorState", func() any { return new(EditorStateRequest) }, func() any { return new(EditorStateReply) }},

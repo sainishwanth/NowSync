@@ -9,6 +9,19 @@ type Descriptor struct {
 	Extension    string // of the workspace file, without a dot
 }
 
+// Tables returns each supported script table once in descriptor order.
+func Tables() []string {
+	seen := map[string]bool{}
+	var tables []string
+	for _, d := range descriptors {
+		if !seen[d.Table] {
+			seen[d.Table] = true
+			tables = append(tables, d.Table)
+		}
+	}
+	return tables
+}
+
 var descriptors = []Descriptor{
 	{Table: "sys_script_include", Field: "script", Extension: "js", Writable: true},
 	{Table: "sys_script", Field: "script", Extension: "js", Writable: true},

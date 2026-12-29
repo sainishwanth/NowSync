@@ -152,3 +152,11 @@ func Stop(ctx context.Context) error {
 func (c *Client) PushCall(ctx context.Context, method string, params any) (any, error) {
 	return c.call(ctx, method, params, 3*slow)
 }
+
+func (c *Client) Find(ctx context.Context, q p.ScriptFindParams) (p.ScriptFindResult, error) {
+	r, e := c.call(ctx, "script.find", q, slow)
+	if e != nil {
+		return p.ScriptFindResult{}, e
+	}
+	return r.(*p.ScriptFindReply).Result, nil
+}

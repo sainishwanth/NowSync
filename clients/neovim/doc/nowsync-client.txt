@@ -60,6 +60,10 @@ COMMANDS                                                        *:NowSyncLocal*
                         state, user, scope and update set. Press <CR> on a
                         job with an unknown result to check it. This reads
                         from the instance and never sends the text again.
+:NowSyncLocal find [text]
+                        Search by name. See |nowsync-client-find|.
+:NowSyncLocal find-cancel
+                        Ignore a pending search result in this editor.
 :NowSyncLocal report    List the records in the current update set of the
                         instance that this file is from. This only reads.
 :NowSyncLocal review    List every entry of that update set, after what to
@@ -78,6 +82,32 @@ instance. Files elsewhere keep your 'modeline' setting. Without a connection
 the plugin finds the workspace from NOWSYNC_ROOT, the settings file or the
 default folder. Load the plugin at startup: when it is loaded lazily, after a
 file was read, the modelines of that file have already been used.
+
+FIND A SCRIPT                                             *nowsync-client-find*
+
+Click Connect in the browser extension. Run :NowSyncLocal find Greeting or
+omit the text to get a prompt. Check the host: Find uses the active NowSync
+file's instance, otherwise the only connected instance or one you choose.
+Press Enter to search names, not source. Use 2 to 80 letters, digits, spaces,
+dots, underscores or hyphens. Up to 50 results per table are shown. Check
+warnings for hidden matches and refused, missing, incomplete or unsearched
+tables. Try a longer name if cut. All fields skips and names unreadable fields.
+
+Pick by name, type and scope with |vim.ui.select()|. No extra plugin is needed.
+Choose a field if asked. A widget offers All fields too. Open only means the
+field cannot be pushed. Files open here with local edits intact.
+
+For a mapping, use the Lua function with optional text: >lua
+    local client = require('nowsync_client')
+    vim.keymap.set('n', '<leader>nf', client.find)
+    -- Or call client.find('Greeting')
+<
+Cancel the prompt or picker, use :NowSyncLocal find-cancel or call
+require('nowsync_client').cancel_find() to ignore outstanding replies. No
+cancel message goes to the browser. Another editor search on that instance
+through the same browser stops the first before its next request. Reads
+already sent may finish. If Find is unavailable, update the browser extension
+and nowsync, then run nowsync stop in a terminal and :NowSyncLocal start.
 
 EXPLORER                                              *nowsync-client-explorer*
 

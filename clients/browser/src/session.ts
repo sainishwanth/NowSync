@@ -1,3 +1,4 @@
+import {validSearch} from './lookup.js';
 // One connection to the local service. Both sides send requests on it at any time.
 import type {ErrorData,Fault,Outcome} from '../../../contracts/v1/types.js';
 import {Refusal,isOrigin,isRecordId,outcomeOf} from './contract.js';
@@ -11,6 +12,7 @@ const only = (value:unknown, ...members:string[]) =>
 
 // What the service may ask this extension. Anything else in a request is refused.
 const requests:Record<string,(params:any) => boolean> = {
+  'provider.find': p => only(p,'origin','text') && isOrigin(p.origin) && validSearch(p.text),
   'provider.identity': p => only(p, 'origin') && isOrigin(p.origin),
   'provider.read': p => only(p, 'origin', 'table', 'recordId', 'fields') && isOrigin(p.origin) && isName(p.table) && isRecordId(p.recordId)
     && Array.isArray(p.fields) && p.fields.length > 0 && p.fields.every(isName) && new Set(p.fields).size === p.fields.length,

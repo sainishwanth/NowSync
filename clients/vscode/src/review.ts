@@ -30,13 +30,14 @@ export async function review(session: Session) {
 }
 
 // Runs from a link in the review.
-export async function openEntry(session: Session, target: EntryTarget) {
+export async function openEntry(session: Session, target: EntryTarget, current = () => true) {
   const { origin, table, recordId, fields, name } = target;
   const field = fields.length === 1 ? fields[0] : await vscode.window.showQuickPick(fields, { title: 'Open which field?' });
   if (!field) return;
   // The service only writes the file. Asking it for VS Code could open the file in another window.
   const result = await session.ask<{ path: string; revision: string; state: string; production: boolean }>(
     'field.open', { origin, table, recordId, field, preferredEditor: 'none' }, wait.read);
+  if (!current()) return;
   const { path, revision, production, state } = result;
   await session.open({ path, origin, table, recordId, field, name, revision, production, localChanges: state === 'local_changes' });
   // A file that was open already keeps its old text, until the editor reads it again. The user may be elsewhere by now.

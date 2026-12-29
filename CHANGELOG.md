@@ -9,10 +9,10 @@
 - If a push has certainly arrived while you went on editing, and the instance then gets the old text back, the next push is no longer refused as a conflict.
 - If an editor held unsaved text during a refresh, looking up the file no longer takes over the new text of the instance. If you put that text into the file yourself, refresh the file once.
 - After you give up a push (`nowsync job abandon`), no refresh ends the doubt whether its text still arrives, except when it finds that text. A push of that file is refused until you decide with `nowsync conflict <file> --keep local` or `--keep remote`. While the earlier push is still unknown, the review now already says `unresolved_push`.
-- The queue is upgraded to schema version 7. Older programs cannot open it. A backup is made first, as with every upgrade.
+- The queue is upgraded to schema version 7. Older programs cannot open it. A backup is made first, as with every upgrade. If an earlier push of a file is still in doubt and the queue no longer shows which one was sent last, you decide with `nowsync conflict`.
 - Refresh and compare keep your edit and take the new revision when the text of the field is unchanged.
 - Update the program and the editor packages together. An older editor package still gets the conflict, because it cannot show the new line. Refresh or compare the file there once and push again. The browser extension needs no update for this.
-
+- Find scripts by name with **NowSync: Find script…** in VS Code, `:NowSyncLocal find [text]` in Neovim or `nowsync find <origin> <text> [--json]`. Searches report denied, missing and unfinished tables, hidden matches and incomplete results. Neovim shows the host while searching; `:NowSyncLocal find-cancel` ignores a pending answer. Both editors keep local edits and name unreadable fields when opening all fields. Find needs an updated browser extension and service. An older version leaves other commands working. Emacs has no Find command yet. Tested with fictional records only.
 - VS Code and Neovim show the last reported scope and update set, their age and warnings for Default, closed sets and production. Older services still work without these details. Push checks are unchanged.
 - Open a record or copy its link or sys_id in VS Code and Neovim. VS Code also recognises files opened from disk. The system default browser opens. It may use another profile.
 

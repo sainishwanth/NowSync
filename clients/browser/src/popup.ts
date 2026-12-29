@@ -431,16 +431,21 @@ function finder(tabId:number, origin:string) {
   el('finder').hidden = false;
   if (!opened && document.activeElement === document.body) text.focus();
   opened = true;
+  let generation = 0;
   el('find').onsubmit = async event=>{
     event.preventDefault();
-    const mine = turn;
+    const mine = turn, run = ++generation, query = text.value;
+    const stale = () => mine !== turn || run !== generation;
     search.disabled = true;
     el('matches').replaceChildren();
     el('found').textContent = 'Searching…';
     let message = '';
     try {
-      const found = await inPage(tabId,origin,fetch=>find(fetch,text.value));
-      if (mine !== turn) return;
+      const found = await inPage(tabId,origin,(fetch,end)=>find(async (...args)=>{
+        if (stale()) throw new Error('cancelled');
+        return fetch(...args);
+      },query,end));
+      if (stale()) return;
       message = searchNotice(found);
       el('matches').replaceChildren(...found.matches.map(({table,id,name,scope})=>{
         const button = action('',()=>chrome.tabs.create({url:`${origin}/${table}.do?sys_id=${id}`}));
@@ -449,7 +454,7 @@ function finder(tabId:number, origin:string) {
         return make('li','',button);
       }));
     } catch (e) { message = searchProblem(outcomeOf(e)); }
-    if (mine !== turn) return;
+    if (stale()) return;
     el('found').textContent = message;
     search.disabled = false;
   };

@@ -14,7 +14,7 @@ class Unsent extends Refusal {
 }
 
 export type Row = Record<string,unknown>;
-export type Fetch = (path:string, body?:string, method?:'PATCH'|'PUT') => Promise<Reply & {kind:'reply'}>;
+export type Fetch = (path:string, body?:string, method?:'PATCH'|'PUT', deadline?:number) => Promise<Reply & {kind:'reply'}>;
 type Found = {row:Row} | {access:'missing'|'denied'};
 
 async function tabs(origin:string) {
@@ -83,7 +83,7 @@ export async function inTab<T>(origin:string, time:number, work:(fetch:Fetch) =>
       const documentId = await currentDocument(tab.id!, origin);
       if (!documentId) continue;
       try {
-        return await work((path, body, method) => request(tab.id!, documentId, origin, path, end, body, method));
+        return await work((path, body, method, deadline = end) => request(tab.id!, documentId, origin, path, Math.min(end, deadline), body, method));
       } catch (e) {
         // Once the update has been handed to the instance, another try could save it twice.
         if (begun?.sent && !(e instanceof Unsent)) throw new Refusal('instance_unavailable');
@@ -96,10 +96,10 @@ export async function inTab<T>(origin:string, time:number, work:(fetch:Fetch) =>
 }
 
 // inPage works in the page that this tab shows now. Unlike inTab it never tries another one.
-export async function inPage<T>(tabId:number, origin:string, work:(fetch:Fetch) => Promise<T>): Promise<T> {
+export async function inPage<T>(tabId:number, origin:string, work:(fetch:Fetch, end:number) => Promise<T>): Promise<T> {
   const end = Date.now() + readTime, documentId = await currentDocument(tabId, origin);
   if (!documentId) throw new Refusal('tab_unavailable');
-  return work((path, body, method) => request(tabId, documentId, origin, path, end, body, method));
+  return work((path, body, method, deadline = end) => request(tabId, documentId, origin, path, Math.min(end, deadline), body, method), end);
 }
 
 export const table = (path:string, fields:string, query?:string, limit = 2) => `/api/now/table/${path}?` + new URLSearchParams({

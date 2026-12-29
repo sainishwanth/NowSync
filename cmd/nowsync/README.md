@@ -12,6 +12,10 @@ nowsync config set editor.neovim <terminal> -e nvim {file}
 nowsync doctor
 ```
 
+## Find a script
+
+After Connect, run `nowsync find https://acmedev.service-now.com Greeting [--json]`. Check for denied, missing or unsearched tables and hidden or incomplete results. A newer search through the same browser on that instance can replace this one. Search reads names, not source. Use `nowsync open` separately to read a field.
+
 ## Install, update, repair, remove
 
 Everything here is for the current user and needs no administrator rights.

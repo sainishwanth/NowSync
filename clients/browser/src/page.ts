@@ -1,6 +1,6 @@
 // Chrome serializes these functions into the page's own world. Keep everything they need inside them.
 // The page can change what they return, so the caller checks it again.
-export type Reply = {kind:'reply'; status:number; type:string; body:string} | {kind:'large'; status:number} | {kind:'gone'|'redirect'|'network'|'timeout'|'unsent'};
+export type Reply = {kind:'reply'; status:number; type:string; body:string; hasNext?:boolean; total?:number} | {kind:'large'; status:number} | {kind:'gone'|'redirect'|'network'|'timeout'|'unsent'};
 export type Look = {servicenow:boolean; unsaved:boolean; clean?:boolean; newRecord?:boolean; record?:{table:string; id:string}};
 type Page = Window & {
   g_ck?: unknown;
@@ -45,7 +45,12 @@ export async function get(origin:string, path:string, limit:number, ms:number): 
       }
       body += decoder.decode(value,{stream:true});
     }
-    return {kind:'reply', status:response.status, type:response.headers.get('content-type') ?? '', body:body + decoder.decode()};
+    // The page limit applies before access checks. Even an empty page may have a successor.
+    const hasNext = /;\s*rel\s*=\s*"?next"?(?:\s*[,;]|\s*$)/i.test(response.headers.get('link') ?? '');
+    const raw = response.headers.get('X-Total-Count') ?? '';
+    const total = /^\d+$/.test(raw) ? Number(raw) : NaN;
+    return {kind:'reply', status:response.status, type:response.headers.get('content-type') ?? '', body:body + decoder.decode(),
+      ...(hasNext && {hasNext}), ...(Number.isSafeInteger(total) && {total})};
   } catch (e) {
     return {kind:e instanceof Error && e.name === 'TimeoutError' ? 'timeout' : 'network'};
   }

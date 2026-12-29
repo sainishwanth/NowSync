@@ -76,7 +76,7 @@ func exchange(ctx context.Context, c net.Conn, method string, params any, limit 
 	return reply, nil
 }
 
-var wanted = []string{"job.inspect", "events.resume", "field.open", "field.refresh", "field.diff", "field.compare", "scope.list", "report.updates", "review.list", "service.inspect", "service.stop", "job.export", "job.discard", "job.abandon", "job.list", "edit.stage", "edit.review", "edit.commit", "edit.cancel", "job.reconcile", "history.list", "history.read", "conflict.resolve", p.NotProduction, p.MovedRecord}
+var wanted = []string{"job.inspect", "events.resume", "field.open", "field.refresh", "field.diff", "field.compare", "scope.list", "script.find", "report.updates", "review.list", "service.inspect", "service.stop", "job.export", "job.discard", "job.abandon", "job.list", "edit.stage", "edit.review", "edit.commit", "edit.cancel", "job.reconcile", "history.list", "history.read", "conflict.resolve", p.NotProduction, p.MovedRecord}
 
 func hello(ctx context.Context, c net.Conn) (*Client, error) {
 	h := p.SessionHelloParams{Kind: "cli", ClientID: "nowsync", Major: Major, Minor: Minor}
