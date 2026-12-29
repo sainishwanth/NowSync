@@ -66,8 +66,8 @@ func TestCommitMatchesItsReview(t *testing.T) {
 	}
 }
 
-// reviewed is a marked instance whose review waits for the answer.
-func reviewed(t *testing.T) (*hub, *saved, *party, p.EditReviewResult) {
+// reviewedPush is a marked instance whose review waits for the answer.
+func reviewedPush(t *testing.T) (*hub, *saved, *party, p.EditReviewResult) {
 	t.Helper()
 	h := hubFor(t)
 	mark(t, h, stated, origin)
@@ -109,7 +109,7 @@ func TestLastCheckBeforeTheHandoff(t *testing.T) {
 		"expired": {nil, "approval_expired"},
 	} {
 		t.Run(name+" after the checks", func(t *testing.T) {
-			h, s, c, r := reviewed(t)
+			h, s, c, r := reviewedPush(t)
 			if tc.change == nil {
 				shift(h, domain.Ready, time.Hour)
 			} else {
@@ -118,7 +118,7 @@ func TestLastCheckBeforeTheHandoff(t *testing.T) {
 			held(t, s, commit(c, r), tc.reason)
 		})
 		t.Run(name+" while it is dispatched", func(t *testing.T) {
-			h, s, c, r := reviewed(t)
+			h, s, c, r := reviewedPush(t)
 			if tc.change == nil {
 				shift(h, domain.Dispatching, time.Hour)
 			} else {
@@ -134,7 +134,7 @@ func TestLastCheckBeforeTheHandoff(t *testing.T) {
 
 // The service only reads the settings, so a command that keeps their lock cannot stop it.
 func TestSettingsLockDoesNotHoldUpAPush(t *testing.T) {
-	h, s, c, r := reviewed(t)
+	h, s, c, r := reviewedPush(t)
 	lock, err := paths.Lock(h.options.Config+".lock", 0)
 	if err != nil {
 		t.Fatal(err)
@@ -158,12 +158,12 @@ func shift(h *hub, state domain.State, by time.Duration) {
 
 func TestClockSetBackEndsTheReview(t *testing.T) {
 	t.Run("before the answer", func(t *testing.T) {
-		h, s, c, r := reviewed(t)
+		h, s, c, r := reviewedPush(t)
 		h.now = func() time.Time { return time.Now().Add(-time.Hour) }
 		held(t, s, commit(c, r), "approval_expired")
 	})
 	t.Run("during the checks", func(t *testing.T) {
-		h, s, c, r := reviewed(t)
+		h, s, c, r := reviewedPush(t)
 		shift(h, domain.Ready, -time.Hour)
 		held(t, s, commit(c, r), "approval_expired")
 	})
@@ -177,7 +177,7 @@ func TestMarkIsComparedAsItIsStored(t *testing.T) {
 		"another time zone": stated.UTC(),
 	} {
 		t.Run(name, func(t *testing.T) {
-			h, s, c, r := reviewed(t)
+			h, s, c, r := reviewedPush(t)
 			mark(t, h, at, origin)
 			held(t, s, commit(c, r), "production")
 		})
@@ -318,7 +318,7 @@ func TestBrowserJoinsAfterTheOthersWereAsked(t *testing.T) {
 		}
 	})
 	t.Run("production, with a mark", func(t *testing.T) {
-		h, s, c, r := reviewed(t)
+		h, s, c, r := reviewedPush(t)
 		lastMinute(h, domain.Ready, func() { s.browser(t, h, true) })
 		if j := commit(c, r); j.State != "verified" || s.sent() != 1 {
 			t.Fatal(j.State, j.Problems, s.sent())

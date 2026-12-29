@@ -1,6 +1,7 @@
 // Commands that only read: saved versions and the current update set.
 import * as vscode from 'vscode';
 import type { HistoryEntry, Report, Resolved } from './contract';
+import { noSets, outcomeOf } from './messages';
 import { activeFile, busy, say, wait, type Session } from './session';
 
 const sources = { replaced: 'replaced by a newer version', server: 'found on the instance', local: 'your text' };
@@ -26,7 +27,13 @@ export async function report(session: Session) {
   const doc = activeFile();
   if (!doc) return;
   const { origin } = await session.ask<Resolved>('workspace.resolve', { path: doc.uri.fsPath }, wait.quick);
-  const result = await busy('NowSync: reading the update set', () => session.ask<Report>('report.updates', { origin }, wait.report));
+  let result;
+  try {
+    result = await busy('NowSync: reading the update set', () => session.ask<Report>('report.updates', { origin }, wait.report));
+  } catch (error) {
+    if (outcomeOf(error) !== 'field_unavailable') throw error;
+    return void say({ level: 'error', text: 'NowSync: ' + noSets });
+  }
   await session.versions.show('update-set.txt', listing(result));
 }
 

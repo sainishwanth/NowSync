@@ -65,6 +65,7 @@ A bare name is looked up in the absolute folders of `exec-path' only."
     ("invalid_config" . "the settings of nowsync are not valid. Run nowsync config list")
     ("invalid_reply" . "an unexpected answer. Update nowsync, the browser extension and nowsync.el")
     ("job_not_found" . "this job no longer exists. Run nowsync-queue again")
+    ("list_changed" . "entries were added or removed while the update set was read. Wait until nobody changes it and try again")
     ("no_change" . "the instance already has this text")
     ("no_conflict" . "the instance has not changed since the last read")
     ("not_connected" . "not connected. Run nowsync-start")
@@ -84,7 +85,8 @@ A bare name is looked up in the absolute folders of `exec-path' only."
     ("scope_unknown" . "the scope of the session or the record is unknown. Check it in ServiceNow")
     ("set_changed" . "the current update set is another one than before. Push again to review it")
     ("set_closed" . "the current update set is not in progress. Choose another one in ServiceNow")
-    ("set_unknown" . "no current update set can be seen. Choose one in ServiceNow")
+    ("set_scope_unknown" . "NowSync cannot read which application the current update set belongs to. Check the application of the set and your access to it in ServiceNow, then push again. If the read only failed just now, pushing again is enough")
+    ("set_unknown" . "no current update set can be seen, or it could not be read just now. Choose one in ServiceNow if there is none, and try again")
     ("stale_base" . "the text on the instance has changed. Run nowsync-conflict")
     ("tab_unavailable" . "the browser has no usable tab for this instance. Open the instance in a tab")
     ("timeout" . "no answer in time. Try again")
@@ -1063,7 +1065,9 @@ It has the major mode of the buffer LIKE."
      (nowsync--request
       "report.updates" `((origin . ,(alist-get 'origin record)))
       (lambda (err result)
-        (if err (nowsync--warn (nowsync--explain err))
+        (if err (nowsync--warn (if (equal (alist-get 'outcome err) "field_unavailable")
+                                   "your account may not read update sets on this instance. This usually needs an administrator role"
+                                 (nowsync--explain err)))
           (let-alist result
             (nowsync--page
              "report"

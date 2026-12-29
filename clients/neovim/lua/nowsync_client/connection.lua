@@ -30,6 +30,7 @@ local calls = {
   ['edit.stage'] = 40000,
   ['editor.register'] = 10000,
   ['field.diff'] = 40000,
+  ['field.open'] = 40000,
   ['field.refresh'] = 40000,
   ['history.list'] = 10000,
   ['history.read'] = 10000,
@@ -37,6 +38,8 @@ local calls = {
   ['job.reconcile'] = 60000,
   ['push.status'] = 10000,
   ['report.updates'] = 300000,
+  -- The list, and up to a minute for the look into other update sets.
+  ['review.list'] = 360000,
   ['workspace.resolve'] = 10000,
 }
 -- Starting the service can take 10 seconds.
@@ -140,7 +143,7 @@ local function greet(link)
   for _, name in ipairs(vim.list_extend(vim.tbl_keys(calls), needed)) do
     wanted[#wanted + 1] = { name = name, version = 1 }
   end
-  -- Not a request: every review here shows when the user marked an instance as not
+  -- Not a request: every push review here shows when the user marked an instance as not
   -- production. Without it the service refuses such a push. An older service does not know it.
   wanted[#wanted + 1] = { name = 'push.not-production', version = 1 }
   needed[#needed + 1] = 'editor.register'

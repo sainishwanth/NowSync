@@ -2,7 +2,8 @@ import {chromium} from 'playwright-core';
 import {resolve} from 'node:path';
 import assert from 'node:assert/strict';
 import {cpSync,mkdtempSync,readFileSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
-import {spawnSync} from 'node:child_process';
+import {execFile,spawnSync} from 'node:child_process';
+import {promisify} from 'node:util';
 import {Instance,ids,origin,token} from './instance.mjs';
 import {supported} from '../dist/contract.js';
 
@@ -294,6 +295,26 @@ try {
  const file=await evaluate("document.querySelector('#feedback').textContent.split('File only. ').at(-1)");
  assert.ok(file.startsWith(resolve(root,'workspace')+'/'));
  assert.ok(readFileSync(file).equals(Buffer.from(remote.record.script)),'exact CRLF, Unicode and no trailing newline');
+ // The review of the update set, from the command line through the service and this browser to the page and back.
+ // Not with cli(): it would stop this process, which also answers for the instance.
+ const row=(sys_id,update_set,more)=>({sys_id,name:'sys_script_include_'+ids.record,type:'Script Include',target_name:'Greeting',action:'INSERT_OR_UPDATE',update_set,
+   application:ids.scope,'application.name':'Acme App',replace_on_upgrade:'false',sys_updated_by:'dev.example',sys_updated_on:'2026-01-02 03:04:05',payload:'fixture-secret',...more});
+ remote.tables.sys_update_xml=[row('a'.repeat(32),ids.set),row('b'.repeat(32),ids.set,{name:'sys_dictionary_x_acme_app_text',type:'Dictionary',target_name:'Text',action:'DELETE'}),
+   row('c'.repeat(32),ids.other,{'update_set.name':'Other work','update_set.state':'in progress','update_set.application':'global','update_set.application.name':'Global',sys_updated_by:'other.example'})];
+ calls.length=0;
+ const review=(await promisify(execFile)(bin,['review',origin],{env,timeout:20000})).stdout;
+ for(const part of ['Update set: Greeting work (in progress), application Acme App','Entries: 2; hidden from you: 0','1 entry has the action DELETE.','1 entry names no single record',
+   'in Other work, application Global, changed by other.example on 2026-01-02 03:04:05 UTC','\nDictionary (1)\n','\nScript Include (1)\n']) assert.ok(review.includes(part),part+' in\n'+review);
+ assert.ok(calls.length>0 && calls.every(([method])=>method==='GET'),'the review only reads');
+ assert.ok(!remote.calls.some(c=>/payload/.test(c)),'the review asks for no payload');
+ console.log('PASS review of the update set through the command line');
+ // A developer without an administrator role usually gets this answer.
+ remote.denied.add('sys_update_set');remote.denied.add('sys_update_xml');
+ const refused=await promisify(execFile)(bin,['review',origin],{env,timeout:20000}).then(()=>assert.fail('a denied review succeeded'),e=>e);
+ assert.equal(refused.code,9);
+ assert.match(refused.stderr,/your account may not read update sets on this instance; this usually needs an administrator role/);
+ remote.denied.clear();
+ console.log('PASS review without access to update sets');
  remote.signedIn=false;
  await open(/Sign in/);
  remote.signedIn=true;

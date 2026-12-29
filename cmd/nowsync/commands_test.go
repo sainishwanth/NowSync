@@ -256,6 +256,7 @@ func TestEndAJob(t *testing.T) {
 func TestReportExplainsProblems(t *testing.T) {
 	for _, tc := range []struct{ problem, want string }{
 		{"default_set", "Default set"}, {"default_set_unknown", "update the extension"}, {"unresolved_push", "nowsync job reconcile"},
+		{"set_scope_unknown", "cannot read which application the current update set belongs to"}, {"set_unknown", "could not be read just now"}, {"set_unknown", "try again"},
 	} {
 		var out, err bytes.Buffer
 		a := app{out: &out, stderr: &err}
@@ -321,9 +322,9 @@ func TestRefusedCommands(t *testing.T) {
 func TestAdvice(t *testing.T) {
 	for _, outcome := range []domain.Outcome{
 		domain.ProviderUnavailable, domain.ProviderDisconnected, domain.AccountAmbiguous, domain.IdentityChanged, domain.NotSignedIn, domain.TabUnavailable, domain.InstanceUnavailable,
-		domain.Timeout, domain.TooLarge, domain.InvalidReply, domain.Busy, domain.UnsupportedField, domain.NotInWorkspace, domain.FileUnavailable, domain.InvalidConfig, domain.ScopeNotFound, domain.ProviderOutdated, domain.SetUnknown,
+		domain.Timeout, domain.TooLarge, domain.InvalidReply, domain.Busy, domain.UnsupportedField, domain.NotInWorkspace, domain.FileUnavailable, domain.InvalidConfig, domain.ScopeNotFound, domain.ProviderOutdated, domain.SetUnknown, domain.ListChanged,
 		// The problems of a job.
-		"push_disabled", "production", "field_read_only", "provider_read_only", "scope_unknown", "wrong_scope", "set_changed", "set_closed", "default_set", "default_set_unknown",
+		"push_disabled", "production", "field_read_only", "provider_read_only", "scope_unknown", "wrong_scope", "set_changed", "set_closed", "default_set", "default_set_unknown", "set_scope_unknown",
 		"stale_base", "no_change", "approval_expired", "capture_unknown", "delivery_unknown", "unresolved_push", "overlap_possible", "update_rejected", "not_sent",
 		"wrong_state", "job_active", "no_text", "queue_full", "unsaved_edits", "no_conflict",
 	} {

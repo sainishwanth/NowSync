@@ -265,7 +265,9 @@ func (h *hub) check(ctx context.Context, m *member, b *browser.Provider, others 
 	fail(!ok || !desc.Writable, "field_read_only")
 	fail(!h.writable(b), "provider_read_only")
 	fail(id.Principal != u.Identity.Principal || f.Principal != id.Principal || remote.Identity != id || commit && id.Generation != u.Identity.Generation || old.Job.User != nil && *old.Job.User != i.User, "identity_changed")
-	fail(i.Scope == nil || remote.ScopeID == "", "scope_unknown")
+	// The browser gives no scope with a set whose application it could not read. The last check would refuse that set.
+	fail(i.Scope == nil && i.UpdateSet == nil || remote.ScopeID == "", "scope_unknown")
+	fail(i.Scope == nil && i.UpdateSet != nil, "set_scope_unknown")
 	fail(i.Scope != nil && remote.ScopeID != "" && remote.ScopeID != id.Scope || commit && old.Job.Scope != nil && !reflect.DeepEqual(old.Job.Scope, i.Scope), "wrong_scope")
 	fail(i.UpdateSet == nil, "set_unknown")
 	// A review shows the current set, so it only has to be the same after the approval.
