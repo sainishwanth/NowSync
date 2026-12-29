@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Popup, fields panel, column names and command palette have a new, light look. They use it also when the system is dark. Everything is still in the same place.
+
 ## 0.3.0
 
 - A push is no longer refused as a conflict when only another field of the record changed. After you push the script of a widget, you can push its CSS without another step. The review says it in one line, for example: "The record changed: revision 7, now 9. This field on the instance matches your base exactly." It also names the last change if the instance tells it. VS Code repeats a short form in the title, which typing does not filter.

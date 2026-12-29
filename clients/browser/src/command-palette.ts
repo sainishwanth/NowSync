@@ -239,24 +239,29 @@
     previous = undefined;
   }
 
-  const css = `
+  const css = '@tokens'+` /* the build puts tokens.css here */
     :host{all:initial}
-    .back{position:fixed;inset:0;z-index:2147483647;font:13px/1.45 system-ui,sans-serif;color:#edf4fb}
+    .back{position:fixed;inset:0;z-index:2147483647;font:13px/18px var(--sans);color:var(--text)}
     .back *{box-sizing:border-box}
-    .box{position:absolute;top:min(10vh,80px);left:50%;transform:translateX(-50%);width:min(520px,calc(100vw - 16px));max-height:80vh;display:flex;flex-direction:column;background:#0c1521;border:1px solid #8eb4d4;border-radius:10px;box-shadow:0 16px 48px rgba(0,0,0,.55);overflow:hidden}
-    input{flex:none;width:100%;border:0;border-bottom:2px solid #58dcff;background:#121f30;color:inherit;font:15px/1.4 system-ui,sans-serif;padding:12px 14px;outline:none}
-    input::placeholder{color:#a8bbce;opacity:1}
+    .box{position:absolute;top:min(10vh,80px);left:50%;transform:translateX(-50%);width:min(520px,calc(100vw - 16px));max-height:80vh;display:flex;flex-direction:column;background:var(--surface);border-radius:var(--r-xl);box-shadow:var(--shadow-2);overflow:hidden}
+    input{flex:none;width:100%;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:17px/24px var(--sans);padding:12px 16px;outline:none}
+    input::placeholder{color:var(--text-2);opacity:1}
     [role=listbox]{overflow:auto;flex:1;min-height:0}
-    [role=group]{padding:4px 0}
-    [role=group]::before{content:attr(aria-label);display:block;padding:4px 14px;color:#56e2bd;font-size:11px;font-weight:700}
-    [role=option]{padding:6px 14px;cursor:pointer;overflow-wrap:anywhere}
-    [role=option]:hover{background:#1b3046}
-    [role=option][aria-selected=true]{background:#294662;box-shadow:inset 3px 0 #58dcff}
-    .kind{color:#a8bbce}
-    .ctrl,[role=status]{color:#ffd08a}
-    [role=status]{flex:none;max-height:30vh;overflow:auto;padding:6px 14px;font-size:12px;overflow-wrap:anywhere}
+    [role=group]{padding:4px}
+    [role=group]::before{content:attr(aria-label);display:block;padding:4px 12px;color:var(--text-2);font-size:11px;line-height:15px;font-weight:600}
+    [role=option]{padding:6px 12px;border-radius:var(--r-s);cursor:pointer;overflow-wrap:anywhere}
+    [role=option]:hover{background:var(--fill)}
+    [role=option][aria-selected=true]{background:var(--select);color:var(--on-accent)}
+    .kind{color:var(--text-2)}
+    .ctrl,[role=status]{color:var(--warn)}
+    [aria-selected=true] :is(.kind,.ctrl){color:inherit}
+    [role=status]{flex:none;max-height:30vh;overflow:auto;padding:6px 16px;font-size:12px;line-height:17px;overflow-wrap:anywhere}
     [role=status]:empty{padding:0}
-    footer{flex:none;padding:6px 14px;color:#a8bbce;font-size:11px;border-top:1px solid #27374a}
+    footer{flex:none;padding:8px 16px;color:var(--text-2);font-size:11px;line-height:15px;border-top:1px solid var(--line)}
+    @media (forced-colors:active){
+      .box{border:1px solid CanvasText}
+      [role=option][aria-selected=true]{outline:2px solid Highlight;outline-offset:-2px}
+    }
   `;
 
   // The shell keeps its frame in open shadow roots, and the browser forgets the focus inside a frame that loses it.

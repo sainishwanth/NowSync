@@ -1,0 +1,24 @@
+/* Design tokens of popup, fields panel, column names and palette. The build copies this file into the scripts that run
+   in the page. There :host>* is what stands in the closed shadow root, so no style of the page can change a value.
+   The light look is used always. A dark one needs only a second set of values here. */
+:root,:host>* {
+  --bg:#f3f5f6; --surface:#ffffff; --fill:#e5e9eb; --fill-hover:#d9dfe2; --raised:#ffffff; --line:#dde2e5; --edge:#7c8891;
+  --text:#14212b; --text-2:#51606b;
+  --accent:#08705a; --accent-hover:#065a48; --on-accent:#ffffff; --accent-soft:#dcf0ea; --select:#08705a;
+  --warn:#7a4300; --warn-soft:#fbeed6; --danger:#b3261e;
+  --shadow-1:0 1px 2px rgba(20,33,43,.16);
+  --shadow-2:0 0 0 1px rgba(20,33,43,.10),0 12px 32px rgba(20,33,43,.20);
+  --shadow-side:-4px 0 20px rgba(20,33,43,.18);
+  --r-s:6px; --r-m:8px; --r-l:10px; --r-xl:12px;
+  --fast:120ms;
+  --sans:system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:ui-monospace,"Cascadia Mono","DejaVu Sans Mono",monospace;
+  color-scheme:light;
+  -webkit-text-fill-color:currentColor; /* inherited from the page otherwise, and stronger than color */
+}
+@media (prefers-contrast:more) {
+  :root,:host>* {--text-2:#33414b; --line:#7c8891; --accent:#045543;}
+}
+@media (prefers-reduced-motion:reduce) {
+  * {transition:none!important; animation:none!important}
+}

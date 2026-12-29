@@ -96,7 +96,7 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
     const {id,name,scopeId,scopeName} = item;
     const pinned = saved.pinned.some(p=>p.sys_id === id);
     const pin = pinButton({sys_id:id,name,scope:scopeName},pinned ? '★' : '☆',pinned ? 'Unpin' : 'Pin');
-    pin.className = 'pin';
+    pin.className = pinned ? 'pin pinned' : 'pin';
     const selected = current?.setId === id && current.scopeId === scopeId;
     const same = current?.scopeId === scopeId;
     const text = selected ? 'Current' : same ? 'Switch' : `Switch to ${scopeName} and this set`;
