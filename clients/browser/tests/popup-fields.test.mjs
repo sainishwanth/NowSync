@@ -6,7 +6,7 @@ import {opened} from './service.mjs';
 test('popup offers the files of a widget and keeps the choice; other records need none',async()=>{
   const elements={}, messages=[];
   globalThis.Option=class { constructor(text) { this.text=this.value=text; } };
-  globalThis.document={getElementById:id=>elements[id]??={focus(){},options:[],replaceChildren(...all) { this.options=all;this.value=all[0]?.value; }}};
+  globalThis.document={body:{},getElementById:id=>elements[id]??={focus(){},append(){},setAttribute(){},options:[],replaceChildren(...all) { this.options=all;this.value=all[0]?.value; }}};
   const tab={id:1,url:origin+'/sp_widget.do?sys_id='+ids.record};
   const state={origin,connected:true,host:'ready',look:{record:{table:'sp_widget',id:ids.record},unsaved:false}};
   globalThis.chrome={

@@ -1,68 +1,168 @@
 * {box-sizing:border-box}
 [hidden] {display:none!important}
+html {scroll-padding-top:56px}
 body {width:360px;margin:0 auto;background:var(--bg);color:var(--text);font:13px/18px var(--sans);overflow-wrap:anywhere}
 :focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.defs {display:none}
+svg {display:block;flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 
-/* Base components: quiet button, one filled button, field, notice */
-button {margin-left:auto;min-height:28px;padding:4px 10px;border:0;border-radius:var(--r-s);background:var(--fill);color:inherit;font:500 12px/17px var(--sans);cursor:pointer;transition:background var(--fast)}
+/* Base components: quiet button, one filled button, icon button, field, choice */
+button {min-height:28px;max-width:100%;padding:4px 10px;border:0;border-radius:var(--r-s);background:var(--fill);color:inherit;font:500 12px/17px var(--sans);overflow-wrap:anywhere;cursor:pointer;transition:background var(--fast)}
 button:hover {background:var(--fill-hover)}
 button:disabled {opacity:.55;cursor:default}
 button:disabled:hover {background:var(--fill)}
-#open {min-height:36px;padding:6px 14px;border-radius:var(--r-m);background:var(--accent);color:var(--on-accent);font-size:13px;font-weight:600}
-#open:hover {background:var(--accent-hover)}
+#open,#again,#connection button,#lead-fields button,.lead-install #copy {width:100%;min-height:36px;padding:6px 12px;border-radius:var(--r-m);background:var(--accent);color:var(--on-accent);font-size:13px;line-height:18px;font-weight:600;text-align:center}
+#open:hover,#again:hover,#connection button:hover,#lead-fields button:hover,.lead-install #copy:hover {background:var(--accent-hover)}
+.icon {display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border-radius:var(--r-m);background:none;color:var(--text-2)}
+.icon:hover {background:var(--fill);color:var(--text)}
 input {accent-color:var(--accent);vertical-align:middle}
 input:not([type]) {flex:1;min-width:0;height:32px;padding:0 10px;border:0;border-radius:var(--r-m);background:var(--fill);color:inherit;font:inherit}
 input:not([type]):focus-visible {outline-offset:0}
 input::placeholder {color:var(--text-2);opacity:1}
-select {min-height:32px;max-width:100%;padding:4px 8px;border:0;border-radius:var(--r-m);background:var(--fill);color:inherit;font:inherit}
-select:hover {background:var(--fill-hover)}
+.select {position:relative;display:flex;align-items:center;flex:1;min-width:0;border-radius:var(--r-m);background:var(--fill)}
+.select:hover {background:var(--fill-hover)}
+.select select {appearance:none;width:100%;min-height:32px;padding:6px 30px 6px 10px;border:0;border-radius:inherit;background:none;color:inherit;font:inherit;cursor:pointer}
+.select svg {position:absolute;right:9px;color:var(--text-2);pointer-events:none}
 select option {background:var(--surface);color:var(--text)}
-.warn {margin:8px 0;padding:9px 12px;border-radius:var(--r-l);background:var(--warn-soft);color:var(--warn);font-size:12px;line-height:17px}
 
 /* Text */
-strong {font-size:15px;line-height:20px;font-weight:600}
-h1 {margin:4px 0 12px;font-size:19px;line-height:24px;font-weight:650;letter-spacing:-.01em}
-small {color:var(--text-2);font-size:11px;line-height:15px;font-weight:600}
-footer,dt,label,.note,.kind {color:var(--text-2);font-size:12px;line-height:17px}
-.set-meta {display:block;color:var(--text-2);font-size:11px;line-height:15px}
+h1 {margin:0;font-size:19px;line-height:24px;font-weight:650;letter-spacing:-.01em}
+p {margin:0}
+dt,label,.note,.kind,#meta,#sentence,#install p {color:var(--text-2);font-size:12px;line-height:17px}
+.note:empty {display:none}
+small,.head {color:var(--text-2);font-size:11px;line-height:15px;font-weight:600}
+.cap,.set-meta {display:block;color:var(--text-2);font-size:11px;line-height:15px}
 i {color:var(--warn)}
-.value,dd {font:12px/17px var(--mono)}
+.value,dd,.id,#table {font:12px/17px var(--mono)}
 .value {white-space:pre-wrap}
+kbd {color:var(--text-2);font:11px/16px var(--sans);white-space:nowrap}
+
+/* Header */
+header {position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:10px;padding:8px 8px 4px 16px;background:var(--bg)}
+header img {flex:none}
+.who {flex:1;min-width:0}
+.address {line-height:17px}
+.address b {font-weight:600}
+.address span,.user {color:var(--text-2)}
+.user {font-size:12px;line-height:16px}
+#production {color:var(--danger);font-weight:600}
 
 /* Page */
-header,.bar {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
-header {padding:10px 16px}
-main {padding:0 16px 16px}
-section {margin-top:20px}
-#connection,#tools,#switcher {margin-top:10px}
-#connection,#switcher {padding-bottom:12px;border-bottom:1px solid var(--line)}
-#commands {margin-bottom:14px}
-#context,#feedback,#draft,code {display:block;margin:8px 0}
-#context:empty,#feedback:empty,#draft:empty {display:none}
-#tools .bar,#connection .bar {gap:6px}
-#tools button,#connection button,#switcher button {max-width:100%;overflow-wrap:anywhere}
-#target {display:block;margin:6px 0}
-#draft {color:var(--warn);font-size:12px;line-height:17px}
-code {padding:10px 12px;border-radius:var(--r-m);background:var(--surface);color:var(--text);font:12px/18px var(--mono)}
-.list {display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
-.list button {margin:0}
-ul {max-height:280px;margin:8px 0 0;padding:0;overflow:auto;list-style:none}
+main {display:grid;gap:12px;padding:4px 16px 14px}
+main>* {min-width:0}
+#foot:not(:has(>:not([hidden]))),#lead-fields:empty,#settings-editor:empty,#account:empty {display:none}
+.lead-search #page:not(:has(#feedback:not(:empty),#install:not([hidden]))),.lead-wait #page:has(#saved[hidden]) {display:none}
+#page {display:grid;gap:12px;padding-top:2px}
+#page>* {min-width:0}
+#about {display:grid;gap:2px}
+#about:not(:has(h1:not(:empty),#saved:not([hidden]))),#about :empty,.kind:not(:has(:not(:empty))) {display:none}
+#name wbr {display:inline!important}
+#sentence,#install p {margin-top:2px;font-size:13px;line-height:18px;text-wrap:pretty}
+#saved {margin-top:4px;color:var(--text-2);font-size:12px;line-height:17px}
+#saved output:not(:empty) {display:inline}
+#saved #message:not(:empty)+output::before {content:'('}
+#saved #message:not(:empty)+output::after {content:')'}
+#foot #saved {margin:0;padding:0 12px;font-size:11px;line-height:15px}
+/* The sentence that explains a title stands between it and the button. */
+.lead-host #feedback,.lead-signin #feedback {order:-1;margin-top:-8px;color:var(--text-2);font-size:13px;line-height:18px}
+.lead-host #about,.lead-signin #about {order:-2}
+#feedback {font-size:12px;line-height:17px}
+#feedback:empty {display:none}
+#install {display:grid;gap:10px;justify-items:start}
+#install p {margin:0}
+.lead-install #install {margin-top:-8px}
+.lead-install #feedback {order:1}
+code {display:block;width:100%;padding:10px 12px;border-radius:var(--r-m);background:var(--surface);font:12px/18px var(--mono);user-select:all}
+#actions {display:grid;gap:12px}
+#fields {display:flex;align-items:center;gap:10px;font-size:13px}
+#fields .select {color:var(--text)}
+/* The arrow is the real choice of the editor. Its list opens over the drawing. */
+#split {display:flex;gap:1px}
+#split #open {flex:1;width:auto;border-radius:var(--r-m) 0 0 var(--r-m)}
+#split #open:focus-visible {position:relative;z-index:1;box-shadow:0 0 0 2px var(--bg)}
+#split #target {position:relative;flex:none;width:38px;border-radius:0 var(--r-m) var(--r-m) 0;background:var(--accent);color:var(--on-accent)}
+#split #target:hover {background:var(--accent-hover)}
+#split #target:focus-within {outline:2px solid var(--accent);outline-offset:2px}
+#split #target>span:first-child {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#split #target .select {height:100%;background:none}
+#split #target select {height:100%;padding:0;opacity:0}
+#split #target svg {right:11px;color:inherit}
+#settings-editor #target {display:flex;align-items:center;gap:10px}
+#settings-editor .select {color:var(--text);font-size:13px}
+.aside {display:flex;gap:8px;color:var(--warn);font-size:12px;line-height:17px}
+.aside svg {margin-top:1px}
+.aside>div {flex:1;min-width:0}
+.aside:has(>div:empty),.aside:has(>[hidden]) {display:none}
+
+/* Groups and rows */
+.group {overflow:clip;margin:0;border-radius:var(--r-l);background:var(--surface);list-style:none}
+.group:not(section):not(details):not(:has(>:not([hidden]))) {display:none}
+#commands,#tools>#preview {display:block}
+#tools>*+*,#commands>*+div:not(.note),#set-recent>li+li {background:linear-gradient(var(--line),var(--line)) 12px 0/100% 1px no-repeat}
+#commands[hidden]+#preview,#commands[hidden]+#preview[hidden]~#palette-btn {background-image:none}
+#row-fields:has([hidden]),#row-fields:empty {display:none}
+.row,#row-fields button {display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:6px 12px;border-radius:0;background-color:transparent;color:inherit;font:400 13px/18px var(--sans);text-align:left;cursor:pointer}
+.row>svg {color:var(--text-2)}
+button.row:hover,#row-fields button:hover,summary.row:hover,.set-row:hover {background-color:color-mix(in srgb,var(--fill) 55%,transparent)}
+.row:focus-visible,#row-fields button:focus-visible {border-radius:var(--r-l);outline-offset:-2px}
+.grow {flex:1;min-width:0}
+#lead-fields kbd {display:none}
+summary {list-style:none}
+summary::-webkit-details-marker {display:none}
+.turn {transition:transform var(--fast)}
+[aria-expanded=true]>.turn,[open]>summary>.turn,.set-row:has([aria-expanded=true])>.turn {transform:rotate(90deg)}
+.copy-row {display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:40px;padding:6px 6px 6px 12px}
+.copy-row span {flex:1}
+.copy-row button {position:relative;min-width:56px}
+/* The button keeps its size while it answers. */
+.copied {color:transparent}
+.copied::after {content:'Copied';position:absolute;inset:0;display:grid;place-items:center;color:var(--text)}
+#commands>.note:not(:empty),#read:not(:empty) {padding:0 12px 8px}
+.inside {display:grid;gap:10px;padding:2px 12px 12px}
+.check {display:flex;align-items:center;gap:10px;color:var(--text);font-size:13px;line-height:18px}
+.check>button,#account button {color:var(--danger)}
+.lead-signin #account button {color:var(--text)}
+.bar {display:flex;align-items:center;gap:10px}
+.list {display:flex;flex-wrap:wrap;gap:6px}
+ul {margin:0;padding:0;list-style:none}
 li {padding:8px 4px;border-top:1px solid var(--line)}
 li .list {margin:4px 0 0}
+
+/* Search */
+.search {position:relative;display:flex;align-items:center}
+.search svg {position:absolute;left:9px;color:var(--text-2);pointer-events:none}
+.search input:not([type]) {padding:0 60px 0 32px}
+#search {position:absolute;right:2px;background:none;color:var(--accent)}
+#search:hover {background:var(--fill-hover)}
+#text:placeholder-shown~#search {display:none}
+#found:not(:empty) {margin-top:8px}
+#matches {max-height:280px;margin-top:8px;overflow:auto}
+#matches:empty {display:none}
 #matches li {padding:4px}
-#matches button {width:100%;margin:0;text-align:left}
+#matches li:first-child {border-top:0}
+#matches button {width:100%;padding:4px 8px;background:none;font-size:13px;line-height:18px;text-align:left}
+#matches button:hover {background:var(--fill)}
 #matches span {display:block}
+#matches .kind {font-size:11px;line-height:15px;font-weight:400}
 
 /* Update sets */
-#set-current {margin:6px 0;font-weight:600}
-#set-status {margin:6px 0;color:var(--warn);font-size:12px;line-height:17px}
-#set-actions .warn {margin:0}
-#set-note {margin-top:6px}
-#set-current:empty ~ .bar {display:none}
-#set-results {max-height:248px;margin-top:6px;overflow:auto}
-#set-warning:not([hidden]) ~ #set-results {max-height:164px}
-#set-actions:not([hidden]) ~ #set-results {max-height:116px}
-#set-results ul {max-height:none;margin:0;overflow:visible}
+.set-row {position:relative}
+.cover {position:absolute;inset:0;width:100%;border-radius:0;background:none}
+.cover:hover {background:none}
+.cover:focus-visible {border-radius:var(--r-l);outline-offset:-2px}
+#set-current b {display:block;font-weight:600}
+#set-current:empty::before {content:'Not known';color:var(--text-2)}
+#switcher .aside {padding:0 12px 10px}
+#switcher .aside:has(>.calm) {color:inherit}
+#switcher .aside:has(>.calm) svg {display:none}
+#set-actions {padding:0 12px 12px}
+#set-actions .warn {flex-basis:100%;color:var(--warn);font-size:12px;line-height:17px}
+#set-view {padding:0 12px 12px}
+#set-note:not(:empty) {padding:0 12px 10px}
+/* The number of sets matters only beside the list. A reason why the set was not read always does. */
+#switcher:has(#set-view[hidden]):not(:has(#set-current:empty)) #set-note {display:none}
+#set-results {max-height:248px;margin:8px -4px 0;padding:0 4px;overflow:auto}
 #set-results li {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 6px;align-items:center;padding:7px 3px}
 #set-results .set-meta {grid-column:1}
 #set-results .set-denied {grid-column:1/-1;font-size:12px}
@@ -71,19 +171,27 @@ li .list {margin:4px 0 0}
 #set-results button:not(.pin) {grid-column:1/-1;margin:0 auto 0 0}
 #set-results button:disabled:not(.pin) {min-height:0;padding:0;background:none;opacity:1;color:var(--text-2)}
 #set-quick small {display:block;margin-top:4px}
-#set-quick:not(:empty) + #set-list:not(:empty)::before {content:'Other sets';color:var(--text-2);font-size:11px;font-weight:600}
+#set-quick:not(:empty)+#set-list:not(:empty)::before {content:'Other sets';color:var(--text-2);font-size:11px;font-weight:600}
+#switch-to {display:none}
+.lead-search #switcher:not([hidden]):has(#set-view[hidden])+#switch-to:has(li) {display:block}
+.head {padding:0 12px 6px}
+#set-recent li {padding:0;border:0}
+#set-recent b {display:block;font-weight:500}
+#set-recent .do {display:none;color:var(--accent);font-size:11px;line-height:15px;font-weight:600}
+#set-recent button:enabled:is(:hover,:focus-visible) .do {display:block}
+#set-recent button:enabled:is(:hover,:focus-visible) .cap {display:none}
 
-/* Saved preview */
-output {color:var(--warn);font:12px/17px var(--mono)}
-output.ok {color:var(--accent)}
-p {margin:14px 0 0;padding:12px;border-radius:var(--r-l);background:var(--surface)}
-dl {display:grid;grid-template-columns:74px 1fr;gap:5px;margin:0 0 18px}
+/* Values and saved source */
+#values {display:grid;gap:8px;padding:0 12px 12px}
+#rows {max-height:280px;margin:0 -4px;overflow:auto}
+dl {display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:0}
 dd {margin:0}
-pre {max-height:200px;margin:8px 0;padding:12px;overflow:auto;border-radius:var(--r-l);background:var(--surface);font:12px/18px var(--mono);tab-size:2;white-space:pre-wrap}
+dd:empty::before {content:'Unavailable'}
+pre {max-height:200px;margin:0;padding:12px;overflow:auto;border-radius:var(--r-m);background:var(--bg);font:12px/18px var(--mono);tab-size:2;white-space:pre-wrap}
 pre.nowrap {white-space:pre}
 
-/* Windows high contrast removes backgrounds, so controls need a line */
+/* Windows high contrast removes backgrounds, so controls and groups need a line */
 @media (forced-colors:active) {
-  button,select,input:not([type]) {border:1px solid ButtonText}
-  p,pre,code,.warn {border:1px solid CanvasText}
+  button:not(.row):not(.cover):not(#row-fields button),.select,input:not([type]),#split #target {border:1px solid ButtonText}
+  .group,pre,code {border:1px solid CanvasText}
 }

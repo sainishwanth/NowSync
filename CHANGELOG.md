@@ -2,7 +2,11 @@
 
 ## Unreleased
 
-- Popup, fields panel, column names and command palette have a new, light look. They use it also when the system is dark. Everything is still in the same place.
+- Popup, fields panel, column names and command palette have a new, light look. They use it also when the system is dark.
+- The first page of the popup adapts to the page in the tab. A script leads with **Open in** your editor, another record with **Show fields on form**, a list with the script search, and an instance that is not connected with **Connect**. The arrow beside **Open** chooses the editor. It does not open the file. The keyboard starts on the first action of a record, and in the search on other pages.
+- The current update set is one row with its warnings. Click it to find, pin and switch sets. On pages without a record you can switch to two recent sets directly.
+- **Disconnect**, the double-click option and, on pages without a script, the choice of the editor are under **Settings** at the end of the popup. The saved source and the field values open in their rows. The rows show the shortcuts that your browser really uses.
+- If the local program is missing, too old or does not answer, the popup says so in place of **Open** and offers the install command or **Refresh**.
 
 ## 0.3.0
 

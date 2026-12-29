@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {origin,ids} from './instance.mjs';
 
 const elements={}, copied=[], created=[];
-globalThis.document={getElementById:id=>elements[id]??={focus(){},classList:{toggle(){}},replaceChildren(){}}};
+globalThis.document={body:{},getElementById:id=>elements[id]??={focus(){},classList:{toggle(){}},replaceChildren(){},append(){},setAttribute(){}}};
 Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{copied.push(text)}}});
 const tab={id:1,url:origin+'/incident.do?sysparm_query=number=INC0000001'};
 const incident={servicenow:true,unsaved:false,record:{table:'incident',id:ids.record}};

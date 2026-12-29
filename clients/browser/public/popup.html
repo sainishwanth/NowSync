@@ -1,59 +1,87 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>NowSync</title><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="popup.css"></head>
 <body>
-<header><img src="icon32.png" width="24" height="24" alt=""><strong>NowSync</strong><button id="refresh">↻ Refresh</button></header>
-<main>
-<section id="connection" hidden aria-label="Instance">
-<div class="bar"><b id="instance"></b><button id="connect">Connect</button></div>
-<div id="context"></div>
+<svg class="defs" aria-hidden="true"><defs>
+<symbol id="i-refresh" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5v2.6h-2.6"/></symbol>
+<symbol id="i-search" viewBox="0 0 16 16"><path d="M2.8 7a4.2 4.2 0 1 0 8.4 0a4.2 4.2 0 1 0-8.4 0M10.2 10.2l3.3 3.3"/></symbol>
+<symbol id="i-right" viewBox="0 0 16 16"><path d="M6.2 3.8L10.4 8l-4.2 4.2"/></symbol>
+<symbol id="i-down" viewBox="0 0 16 16"><path d="M3.8 6.2L8 10.4l4.2-4.2"/></symbol>
+<symbol id="i-out" viewBox="0 0 16 16"><path d="M6 4h6v6M12 4l-7.5 7.5"/></symbol>
+<symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 2.6l6 10.6H2zM8 6.6v3M8 11.4v.1"/></symbol>
+</defs></svg>
+<header><img src="icon32.png" width="24" height="24" alt="">
+<div class="who"><div class="address"><b id="instance">NowSync</b><span id="domain"></span></div><div class="user"><span id="context"></span><span id="production" hidden></span></div></div>
+<button id="refresh" class="icon" aria-label="Refresh" title="Refresh"><svg aria-hidden="true"><use href="#i-refresh"/></svg></button></header>
+<main id="main" class="lead-wait">
+<section id="finder" hidden aria-labelledby="find-title">
+<form id="find" class="search"><label id="find-title" class="sr" for="text">Find a script</label><svg aria-hidden="true"><use href="#i-search"/></svg><input id="text" autocomplete="off" spellcheck="false" placeholder="Find a script"><button id="search">Find</button></form>
+<div id="found" class="note" role="status"></div>
+<ul id="matches" class="group" aria-label="Scripts found"></ul>
 </section>
-<section id="switcher" hidden aria-labelledby="switcher-title">
-<div class="bar"><small id="switcher-title">Current update set</small><button id="set-reload-list">↻ Sets</button></div>
-<div id="set-current" role="status" aria-live="polite"></div>
-<div id="set-warning" class="warn" role="status" aria-live="polite" hidden></div>
-<div id="set-status" role="status" aria-live="polite"></div>
+<section id="page" aria-label="This page">
+<div id="about">
+<div class="kind"><span id="kind"></span><span id="active"></span></div>
+<h1 id="name"></h1>
+<div id="meta"></div>
+<p id="sentence"></p>
+<div id="saved"><span id="message"></span> <output id="status" role="status">Checking…</output></div>
+</div>
+<div id="connection" hidden><button id="connect">Connect</button></div>
+<div id="actions" hidden>
+<label id="fields" hidden>Field <span class="select"><select id="field"></select><svg aria-hidden="true"><use href="#i-down"/></svg></span></label>
+<div id="split"><button id="open">Open in editor</button><label id="target" hidden title="Send scripts to"><span>Send scripts to</span> <span class="select"><select id="editor"><option value="">Default editor</option><option value="neovim">Neovim</option><option value="vscode">VS Code</option><option value="emacs">Emacs</option><option value="none">File only</option></select><svg aria-hidden="true"><use href="#i-down"/></svg></span></label></div>
+</div>
+<div id="lead-fields"></div>
+<button id="again" hidden>Refresh</button>
+<div id="feedback" role="status" aria-live="polite"></div>
+<div id="install" hidden><p>Run this command in a terminal, then refresh. Replace chrome with chromium, brave or edge if needed.</p>
+<code id="command" tabindex="0"></code><button id="copy">Copy command</button></div>
+<div class="aside"><svg aria-hidden="true"><use href="#i-warn"/></svg><div id="draft"></div></div>
+</section>
+<section id="switcher" class="group" hidden aria-labelledby="switcher-title">
+<div class="row set-row"><div class="grow"><div id="switcher-title" class="cap">Current update set</div><div id="set-current" role="status" aria-live="polite"></div></div>
+<svg class="turn" aria-hidden="true"><use href="#i-right"/></svg><button id="set-open" class="cover" aria-expanded="false" aria-controls="set-view" aria-labelledby="switcher-title set-current" title="Switch update set"></button></div>
+<div class="aside"><svg aria-hidden="true"><use href="#i-warn"/></svg><div id="set-warning" role="status" aria-live="polite" hidden></div></div>
+<div class="aside"><svg aria-hidden="true"><use href="#i-warn"/></svg><div id="set-status" role="status" aria-live="polite"></div></div>
 <div id="set-actions" class="list" hidden></div>
-<div class="bar"><label for="set-filter">Find set</label><input id="set-filter" autocomplete="off" spellcheck="false" placeholder="Name or scope"></div>
 <div id="set-note" class="note" role="status" aria-live="polite"></div>
+<div id="set-view" hidden>
+<div class="bar"><label for="set-filter">Find set</label><input id="set-filter" autocomplete="off" spellcheck="false" placeholder="Name or scope"><button id="set-reload-list">↻ Sets</button></div>
 <div id="set-results"><div id="set-quick"></div>
 <ul id="set-list" aria-label="In-progress update sets"></ul></div>
+</div>
 </section>
-<section id="tools" hidden aria-label="Editor and form tools">
-<label id="target" hidden>Send scripts to <select id="editor"><option value="">Default editor</option><option value="neovim">Neovim</option><option value="vscode">VS Code</option><option value="emacs">Emacs</option><option value="none">File only</option></select></label>
-<div class="bar"><label id="dblclick-wrap" hidden><input id="dblclick" type="checkbox" checked> Double-click form to show fields</label><button id="show-fields-btn" hidden>Show fields</button><button id="palette-btn" hidden>Command palette</button></div>
-<div id="draft"></div>
-<div id="actions" class="bar" hidden>
-<label id="fields" hidden>Field <select id="field"></select></label>
-<button id="open">Open in editor</button></div>
-<div id="feedback" role="status" aria-live="polite"></div>
-<div id="install" hidden>Run this command in a terminal, then refresh. Replace chrome with chromium, brave or edge if needed.
-<code id="command"></code><button id="copy">Copy command</button></div>
-</section>
-<section id="finder" hidden aria-labelledby="find-title">
-<form id="find" class="bar"><label id="find-title" for="text">Find a script</label><input id="text" autocomplete="off" spellcheck="false" placeholder="Part of its name"><button id="search">Find</button></form>
-<div id="found" role="status"></div>
-<ul id="matches" aria-label="Scripts found"></ul>
-</section>
-<section id="commands" hidden aria-labelledby="commands-title">
-<div class="bar"><small id="commands-title">Record commands</small><span id="table"></span></div>
-<div class="list"><button id="copy-id">Copy sys_id</button><button id="copy-link">Copy link</button><button id="copy-query">Copy encoded query</button><button id="open-list">Open table list in a new tab</button></div>
-<div id="done" role="status"></div>
-<div class="list"><button id="show-values">Show field names and values</button></div>
-<div id="read" role="status"></div>
+<section id="switch-to" aria-labelledby="switch-title"><div id="switch-title" class="head">Switch to</div><ul id="set-recent" class="group"></ul></section>
+<div id="tools" class="group">
+<section id="commands" hidden aria-label="Record commands">
+<div class="copy-row"><span>Copy</span><button id="copy-id" aria-label="Copy sys_id">sys_id</button><button id="copy-link" aria-label="Copy link">Link</button><button id="copy-query" aria-label="Copy encoded query">Encoded query</button></div>
+<div id="done" class="note" role="status"></div>
+<div id="row-fields"><button id="show-fields-btn" hidden><span class="grow">Show fields on form</span><kbd id="key-fields"></kbd></button></div>
+<div><button id="show-values" class="row" aria-expanded="false" aria-controls="values"><span class="grow">Field names and values</span><svg class="turn" aria-hidden="true"><use href="#i-right"/></svg></button>
+<div id="read" class="note" role="status"></div>
 <div id="values" hidden>
 <div class="note">Saved values only. Unsaved form edits are not included. Fields that your account may not read can be missing.</div>
 <div class="bar"><label for="filter">Filter</label><input id="filter" autocomplete="off" spellcheck="false" placeholder="Name or value"></div>
-<div id="count" role="status"></div>
+<div id="count" class="note" role="status"></div>
 <ul id="rows" aria-label="Fields"></ul>
-</div>
+</div></div>
 </section>
-<div class="bar"><small>Saved preview</small><b id="host">Active tab</b><output id="status" role="status">Checking…</output></div>
-<p id="message">Looking for a saved Script Include…</p>
-<section hidden id="preview">
-<div class="bar"><small>Script Include</small><span id="active"></span></div>
-<h1 id="name"></h1>
-<dl><dt>Scope</dt><dd id="scope"></dd><dt>Sys ID</dt><dd id="id"></dd><dt>Updated</dt><dd id="updated"></dd><dt>Revision</dt><dd id="revision"></dd></dl>
-<div class="bar"><small>Saved source</small><label><input id="wrap" type="checkbox" checked> Wrap lines</label></div>
+<details id="preview" hidden><summary class="row"><span class="grow">Saved source</span><svg class="turn" aria-hidden="true"><use href="#i-right"/></svg></summary>
+<div class="inside">
+<dl><dt>Name</dt><dd id="fact-name"></dd><dt>Scope</dt><dd id="scope"></dd><dt>Sys ID</dt><dd id="id"></dd><dt>Updated</dt><dd id="updated"></dd><dt>Revision</dt><dd id="revision"></dd></dl>
+<label class="check"><span class="grow">Wrap lines</span><input id="wrap" type="checkbox" checked></label>
 <pre tabindex="0" id="source" aria-label="Saved source"></pre>
-<footer>Server copy only. Unsaved form edits aren’t shown.</footer>
-</section></main><script type="module" src="popup.js"></script></body></html>
+<div class="note">Server copy only. Unsaved form edits aren’t shown.</div>
+</div></details>
+<div id="list-row" hidden><button id="open-list" class="row"><span class="grow">Open list of <span id="table"></span><span class="sr"> in a new tab</span></span><svg aria-hidden="true"><use href="#i-out"/></svg></button></div>
+<button id="palette-btn" class="row" hidden><span class="grow">Command palette</span><kbd id="key-palette"></kbd></button>
+</div>
+<details id="settings" class="group" hidden><summary class="row"><span class="grow">Settings</span><svg class="turn" aria-hidden="true"><use href="#i-right"/></svg></summary>
+<div class="inside">
+<div id="settings-editor"></div>
+<div id="key-open" class="note"></div>
+<label id="dblclick-wrap" class="check" hidden><span class="grow">Double-click form to show fields</span><input id="dblclick" type="checkbox" checked></label>
+<div class="check"><span id="address" class="grow"></span><span id="account"></span></div>
+</div></details>
+<div id="foot"></div>
+</main><script type="module" src="popup.js"></script></body></html>

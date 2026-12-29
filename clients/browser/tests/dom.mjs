@@ -8,11 +8,22 @@ class Element {
   constructor(tag) { this.tag=tag; }
   get textContent() { return this.children.map(c=>typeof c==='string'?c:c.textContent).join(''); }
   set textContent(text) { this.replaceChildren(String(text)); }
-  append(...all) { this.children.push(...all); }
+  // As in a browser, an element has one place only, and loses the focus when it moves.
+  append(...all) {
+    for (const c of all) if (typeof c!=='string') {
+      if (c.parentElement) {
+        c.parentElement.children=c.parentElement.children.filter(other=>other!==c);
+        if (c.contains(document.activeElement)) document.activeElement=document.body;
+      }
+      c.parentElement=this;
+    }
+    this.children.push(...all);
+  }
   // As in a browser, removing the focused element moves the focus to the body.
   replaceChildren(...all) {
     if (this.children.some(c=>typeof c!=='string' && c.contains(document.activeElement))) document.activeElement=document.body;
-    this.children=all;
+    this.children=[];
+    this.append(...all);
   }
   contains(other) { return this===other || this.children.some(c=>typeof c!=='string' && c.contains(other)); }
   setAttribute(name,value) { this.attributes[name]=String(value); }
@@ -23,6 +34,6 @@ class Element {
 export function dom() {
   const elements={}, body=new Element('body');
   globalThis.Option=class extends Element { constructor(text) { super('option');this.textContent=this.value=text; } };
-  globalThis.document={body,activeElement:body,getElementById:id=>elements[id]??=new Element('?'),createElement:tag=>new Element(tag)};
+  globalThis.document={body,activeElement:body,getElementById:id=>elements[id]??=Object.assign(new Element('?'),{id}),createElement:tag=>new Element(tag)};
   return elements;
 }

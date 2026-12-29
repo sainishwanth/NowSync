@@ -22,20 +22,20 @@ test('the extension ID is the same everywhere and documented',()=>{
  assert.ok(readFileSync('README.md','utf8').includes(id),id);
 });
 test('the popup page has every element that its script uses, and native buttons for the commands',()=>{
- const html=readFileSync('dist/popup.html','utf8'), script=readFileSync('dist/popup.js','utf8');
+ const html=readFileSync('dist/popup.html','utf8'), script=['popup','first-page','set-list'].map(name=>readFileSync(`dist/${name}.js`,'utf8')).join('\n');
  const buttons=[...script.matchAll(/\bcommand\('([\w-]+)'/g)].map(m=>m[1]);
  assert.equal(buttons.length,4);
- for(const id of buttons) assert.match(html,new RegExp(`<button id="${id}">[^<]+</button>`));
- for(const [,id] of script.matchAll(/\bel\('([\w-]+)'\)/g)) assert.ok(html.includes(`id="${id}"`),id);
- assert.match(html,/<div id="done" role="status">/);
+ for(const id of buttons) assert.match(html,new RegExp(`<button id="${id}"[^>]*>(<span[^>]*>)?[^<]+<`));
+ for(const [,id] of script.matchAll(/\b(?:el|place)\('([\w-]+)'[),]/g)) assert.ok(html.includes(`id="${id}"`),id);
+ assert.match(html,/<div id="done"[^>]* role="status">/);
 });
 test('the search and the values have names, native controls and the plain limits of what they show',()=>{
  const html=readFileSync('dist/popup.html','utf8');
  for(const id of ['find','text','filter','rows','matches']) assert.ok(html.includes(`id="${id}"`),id);
  assert.match(html,/<label[^>]* for="text"/);assert.match(html,/<label[^>]* for="filter"/);
  assert.match(html,/<button id="search">[^<]+<\/button>/);
- assert.match(html,/<button id="show-values">Show field names and values<\/button>/);
- for(const id of ['found','read','count']) assert.match(html,new RegExp(`<div id="${id}" role="status">`));
+ assert.match(html,/<button id="show-values"[^>]*><span[^>]*>Field names and values<\/span>/);
+ for(const id of ['found','read','count']) assert.match(html,new RegExp(`<div id="${id}"[^>]* role="status">`));
  assert.match(html,/Saved values only\. Unsaved form edits are not included\. Fields that your account may not read can be missing\./);
 });
 test('no page content is ever treated as code or markup',()=>{

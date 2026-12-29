@@ -16,7 +16,7 @@ export type Known = {pair:PickerCurrent; isDefault?:boolean};
 export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:Promise<Set<string>|undefined>,
   choose:(target:SwitchTarget)=>unknown,advice:Record<string,string>) {
   const filter = el('set-filter') as HTMLInputElement;
-  const note = el('set-note'), quick = el('set-quick'), list = el('set-list');
+  const note = el('set-note'), quick = el('set-quick'), list = el('set-list'), direct = el('set-recent');
   const warning = el('set-warning'), title = el('set-current');
   let current:PickerCurrent|undefined;
   let saved:SavedSets = {pinned:[],recent:[]};
@@ -40,7 +40,7 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
   function header(selected?:PickerCurrent) {
     if (!selected || current?.setId !== selected.setId || current.scopeId !== selected.scopeId) warn('');
     current = selected;
-    title.textContent = selected ? `${selected.setName} · ${selected.scopeName}` : '';
+    title.replaceChildren(...selected ? [make('b','',selected.setName),make('span','sr',' · '),make('span','cap',selected.scopeName)] : []);
   }
   // showFlag tells what was read about the current pair, or about one that cannot be shown. Without a flag the status is unknown.
   function showFlag(isDefault?:boolean, hidden?:PairIds) {
@@ -53,6 +53,7 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
     pins.clear();
     quick.replaceChildren();
     list.replaceChildren();
+    direct.replaceChildren();
   }
   function clear() {
     ++turn;
@@ -109,8 +110,20 @@ export function setList(tabId:number,origin:string,live:()=>boolean,readScopes:P
   }
   const lostRow = (entry:SavedSet)=>make('li','',make('b','',entry.name),
     make('span','set-meta',entry.scope+' · Not found. It may be deleted or hidden from you.'),pinButton(entry,'Unpin','Unpin'));
+  // On a page without a record, the last sets can be switched without opening the list.
+  function shortcut({id,name,scopeId,scopeName}:UpdateSetItem) {
+    const text = current?.scopeId === scopeId ? 'Switch to this set' : `Switch to ${scopeName} and this set`;
+    const button = action('',()=>choose({id,name,scopeId,scopeName}),`${text}: ${name}, ${scopeName}`);
+    button.className = 'row';
+    button.append(make('span','grow',make('b','',name),make('span','do',text),make('span','cap',scopeName)));
+    button.disabled = switching || held || !current;
+    return make('li','',button);
+  }
   function render() {
     if (!page) return;
+    direct.replaceChildren(...saved.recent.map(entry=>byId.get(entry.sys_id))
+      .filter(item=>item !== undefined && item.id !== current?.setId && (item.scopeId === current?.scopeId || scopes?.has(item.scopeId) === true))
+      .slice(0,2).map(item=>shortcut(item!)));
     const text = filter.value.trim(), {sets,more,skipped} = page;
     pins.clear();
     quick.replaceChildren();

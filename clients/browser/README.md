@@ -13,9 +13,15 @@ Development ID: `fkkjlbnipecgbggiglbjmjhidjjemmgp`
 
    `brave`, `chromium` and `edge` work the same way. `nowsync host status` shows what is installed.
 3. Open the instance, click the toolbar icon, then Connect. That grants this origin only.
-4. On a saved [supported record](../../docs/USER_GUIDE.md#what-it-does), choose a field if offered, then Open in editor. **Send scripts to** chooses Neovim, VS Code, Emacs or only a file. Alt+Shift+O uses the saved choice and opens `script` or the first listed field if there is no `script`.
+4. On a saved [supported record](../../docs/USER_GUIDE.md#what-it-does), choose a field if offered, then Open in editor. The arrow beside it (**Send scripts to**, on other pages under **Settings**) chooses Neovim, VS Code, Emacs or only a file. Alt+Shift+O uses the saved choice and opens `script` or the first listed field if there is no `script`.
 
 The Phase 0 preview still works when the service is not running.
+
+## First page of the popup
+
+`src/first-page.ts` decides what leads. The preview, the look at the page and the answer of the worker report there in any order. At most one button is filled: Open for a script, Show fields on form for another record, Connect without a connection, Copy command without the local program, and Refresh when you are signed out or the program cannot be used. On other pages the search has the focus. None of this sends a request of its own.
+
+`node tests/popup-states.mjs [folder]` draws every state with fictional data in the browser of `BROWSER_PATH`, checks focus, filled button and clipping, and saves the pictures. `tests/browser.mjs` runs it too.
 
 ## Which page counts as a record
 
@@ -28,7 +34,7 @@ On a saved record of any table, the popup offers four commands. They need neithe
 - Copy sys_id
 - Copy link: `{origin}/{table}.do?sys_id={sys_id}`
 - Copy encoded query: `sys_id={sys_id}`
-- Open table list in a new tab: `{origin}/{table}_list.do`, an ordinary page load
+- Open list of the table in a new tab: `{origin}/{table}_list.do`, an ordinary page load
 
 They are hidden on every other page. Each click first checks that the tab still shows the same record.
 
@@ -40,13 +46,13 @@ On any page of an instance, type part of a name in the popup and press Enter. It
 
 ## Field names and values
 
-On a saved record of any table, Show field names and values in the popup lists each field that the instance returns: its technical name, the stored value, and the display value where it differs. The filter works on the loaded data. Copying gives the exact value; on screen, long values are shortened and characters that hide or reorder text appear as codes such as `<U+202E>`.
+On a saved record of any table, **Field names and values** in the popup lists each field that the instance returns: its technical name, the stored value, and the display value where it differs. The filter works on the loaded data. Copying gives the exact value; on screen, long values are shortened and characters that hide or reorder text appear as codes such as `<U+202E>`.
 
 These are saved values. Unsaved form edits are not included, and fields that your account may not read can be missing. The values stay in the popup. They are cleared on refresh, and within about a second when the page shows another record or loads again.
 
 ## Fields on the form
 
-On a connected instance, double-click an empty part of a classic form or a field label. You can also press Alt+Shift+F or click **Show fields** in the popup.
+On a connected instance, double-click an empty part of a classic form or a field label. You can also press Alt+Shift+F or click **Show fields on form** in the popup.
 
 Each classic form label shows its column name as a small button. Click copies the column name. Shift+click copies `table.column`. A side panel lists all fields that the instance returns, with stored values, display values, unsaved form changes, reference links (when the target table is known), and encoded query copies. Double-click again or press Escape to close it.
 
@@ -64,7 +70,7 @@ The panel hides password fields and columns whose names contain `password`, `pas
 
 The worker checks the form URL, table, record ID and document before and after the read. It refuses an ambiguous form. Disconnecting, losing site access or reloading the extension closes the panel. The panel is in a closed shadow root, so scripts of the page cannot read its content directly. The page can still see the keys you type in the filter and the text you select in the panel.
 
-This works on classic forms, directly and inside `iframe#gsft_main`. Workspace pages have no classic labels, so it does nothing there. On a new record, the panel shows labels and column names only. It has no values, value buttons or value filters, and it reads no record. A switch in the popup turns double-click off.
+This works on classic forms, directly and inside `iframe#gsft_main`. Workspace pages have no classic labels, so it does nothing there. On a new record, the panel shows labels and column names only. It has no values, value buttons or value filters, and it reads no record. An option under **Settings** in the popup turns double-click off.
 
 ## Command palette
 
@@ -84,7 +90,7 @@ While the palette is open it keeps the keyboard focus, even if the page asks for
 
 ## Update set switcher
 
-On a connected instance, the popup shows the current set and scope first. Without access to the picker it shows what the session read found, so the current set and its warning stay visible. **↻ Sets** reads them again for each click. It warns about Default, also about any set named Default, because a push refuses both. If the flag cannot be read, it says **Default status unknown**. If the name of the current set or its scope is empty or has hidden characters, the popup says that it cannot be shown. The Default warning still works. The list is still there, but nothing can be switched, undone or pushed.
+On a connected instance, the popup shows the current set and scope in one row, with the warnings below it. A click on the row opens the search, the pins and the list. Without access to the picker it shows what the session read found, so the current set and its warning stay visible. **↻ Sets** reads them again for each click. It warns about Default, also about any set named Default, because a push refuses both. If the flag cannot be read, it says **Default status unknown**. If the name of the current set or its scope is empty or has hidden characters, the popup says that it cannot be shown. The Default warning still works. The list is still there, but nothing can be switched, undone or pushed.
 
 The list starts with the current scope. It counts unreadable rows and skips them. Search by set name or scope. Typing always searches the instance, because the instance can leave out rows without saying so. The text can have up to 80 characters. `^`, control or hidden characters, line breaks and `javascript:` at the start are refused. Clear the box to load the first page again.
 
@@ -125,7 +131,7 @@ Same-origin GETs to `/api/now/table` unless noted, with `sysparm_display_value=f
 - For the possible overlaps of a review: the count and the entries of `sys_update_xml` where `nameIN{names}^update_set!={id}^update_set.state=in progress`, at most 50 names and 200 entries per request. The fields are the same, with `update_set.name,update_set.state,update_set.application,update_set.application.name`. Names with other characters than letters, digits, `_`, `.` and `-` are not sent. The payload is not requested, and each row must match the question. The user is read before and after. This operation is optional: an older service or extension only turns the review off.
 - After a push, the update-set entries of that record: `sys_update_xml` where `update_set` is the reviewed set and `name` is `{table}_{sys_id}`, fields `sys_id,update_set,sys_mod_count,sys_updated_on,sys_updated_by`, limit 20.
 - For a script search from the popup, command palette, editor or CLI, per supported table: `/{table}` where `sys_class_name={table}^nameLIKE{text}`, ordered by `name`, fields `sys_id,name,sys_class_name,sys_scope,sys_scope.scope`, limit 51, two tables at a time. The user is read before and after. Only editor and CLI searches need Connect. Their results pass through the local service and are not saved or logged. The palette sends this only after you choose the search row. Opening a list or a form from the palette is an ordinary page load. Unfinished tables are marked not searched. A larger X-Total-Count on an uncut page indicates hidden matches.
-- For Show field names and values in the popup: one `/{table}/{sys_id}` with `sysparm_display_value=all` and no field list, so the instance returns every field that the account may read. The user is read before and after.
+- For **Field names and values** in the popup: one `/{table}/{sys_id}` with `sysparm_display_value=all` and no field list, so the instance returns every field that the account may read. The user is read before and after.
 - For Fields on the form: one `/{table}/{sys_id}` with `sysparm_display_value=all` and `sysparm_exclude_reference_link=false` (so reference links can name the target table on the same origin), and no field list. The user is read before and after. Never reads `sys_dictionary`.
 - The switcher reads `GET /api/now/ui/concoursepicker/application` once when the popup opens. It reads `GET /api/now/ui/concoursepicker/current` for the current scope and set, including during recovery. Opening the popup and **↻ Sets** also read who is signed in, the current update set and scope, and the production hint, as listed above. The popup shows that set if the picker does not answer.
 - The list uses `GET /api/now/table/sys_update_set` with `state=in progress`, ordered by name. Fields: `sys_id,name,application,application.name,application.scope,is_default,state,parent,parent.name,sys_updated_on`. First it asks for `application={current scope ID}` (limit 201). If there is room it asks for `application!={current scope ID}` up to the remaining limit. Row 201 signals more results. Server searches add `nameLIKE`, `application.nameLIKE` or `application.scopeLIKE` to each query. Clearing a server search repeats the unfiltered reads.

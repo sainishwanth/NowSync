@@ -74,12 +74,12 @@ The toolbar can still preview a Script Include when the service is not running. 
 The popup can also do two things without the service or Connect. Both only read.
 
 - **Find a script.** On any page of the instance, type part of the name and press Enter. Choose a result to open its form in a new tab, then use Open in editor there. The search covers all 16 supported tables. It skips records from unsupported child tables. Each record appears under its own table. The popup names missing tables, tables it could not read and tables with more than 50 matches. It shows up to 50 per table. If access rules hide some matches, the list may be shorter without a “more exist” notice. "None that your account can see" does not prove that the script does not exist.
-- **Show field names and values.** On a saved record of any table, this lists the technical name and stored value of each field, and the display value where it differs. Filter the list, or copy a name or a value. Unsaved form edits are not included, and fields that your account may not read can be missing. The values are cleared when you refresh the popup or the page changes.
+- **Field names and values.** On a saved record of any table, this lists the technical name and stored value of each field, and the display value where it differs. Filter the list, or copy a name or a value. Unsaved form edits are not included, and fields that your account may not read can be missing. The values are cleared when you refresh the popup or the page changes.
 
 After you connect an instance, three more tools are available in the browser:
 
 - **Command palette.** Press Alt+Shift+K, or click **Command palette** in the popup. Type to narrow the actions for this page, then use the arrow keys and Enter. On a saved classic form you can copy the sys_id, link or query, open the table list, show fields, or open a supported record in the editor you chose. You can also open plain lists, such as the script tables, update sets in progress, the system log, scheduled jobs, tables, the dictionary and properties. A typed table name offers its list. A table and a number, or a table and a sys_id, opens that list filtered to the record. **New record** and **Open record** open the form directly. They are offered only for the script tables that NowSync supports and for the table of the saved form you have open, because NowSync cannot know what a page with any other name does when it opens. For another table, open its list and go on from there. **Search scripts** is last, and nothing is searched until you choose it. Ctrl+Enter (Cmd+Enter on macOS) opens a page in a background tab. Escape or a click outside closes the palette. It also closes when you leave the page or the form, disconnect, or reload the extension. If the page keeps the keyboard for itself, for example in an open dialog, the palette does not stay open. If it cannot open or stay open, the NowSync button shows **!** and its tooltip says why.
-- **Fields on the form.** Double-click an empty part of a classic form or a field label, press Alt+Shift+F, or click **Show fields** in the popup. Each label gets a small button with its column name (click copies the column; Shift+click copies `table.column`). A right-hand panel lists every field with its stored value, display value, unsaved form changes, reference links, and encoded query copies. Double-click again or press Escape to close it. Classic forms only; Workspace pages have no classic labels, so nothing is shown there. On a new record, the panel shows labels and column names only, because nothing is stored yet. You can turn double-click off in the popup.
+- **Fields on the form.** Double-click an empty part of a classic form or a field label, press Alt+Shift+F, or click **Show fields on form** in the popup. Each label gets a small button with its column name (click copies the column; Shift+click copies `table.column`). A right-hand panel lists every field with its stored value, display value, unsaved form changes, reference links, and encoded query copies. Double-click again or press Escape to close it. Classic forms only; Workspace pages have no classic labels, so nothing is shown there. On a new record, the panel shows labels and column names only, because nothing is stored yet. You can turn double-click off in the popup.
 
   The panel shows the saved record at the time it was read. **Refresh** reads the saved record again and marks labels that the form added later. If a read fails, the panel says why and shows no old values.
 
@@ -92,7 +92,7 @@ After you connect an instance, three more tools are available in the browser:
   On a form that still loads, the panel opens with **Waiting for the form…** and reads nothing until the page is complete enough to show all its fields.
 
   The panel hides password fields and columns whose names contain `password`, `passwd` or `secret`, or end in `_token`. The type of the label or of the input tells what is a password field. NowSync checks this in the form before and after the read, and hides a value again if the form adds its password field later. A password field that is not on the form is hidden only if its name matches. The popup list uses only the name rule. The page can see the keys you type in the filter and the text you select in the panel. An unreadable value gets its own note. **Copy query** skips `^`, control characters, line breaks, `javascript:` prefixes and special words such as `NULL`.
-- **Update set switcher.** The popup shows your current scope and set. It warns about Default. Pin a set with a star or pick from the last 5 sets you switched to. Some readable sets belong to scopes you cannot enter. If the picker cannot list scopes, you can only switch within your current scope.
+- **Update set switcher.** The popup shows your current scope and set. It warns about Default. Click that row to find and switch sets. On a page without a record, two of your recent sets can be switched directly. Pin a set with a star or pick from the last 5 sets you switched to. Some readable sets belong to scopes you cannot enter. If the picker cannot list scopes, you can only switch within your current scope.
 
   Search by set name or scope. The current scope comes first. Typing searches the instance after a short pause. `^`, control or hidden characters, line breaks and `javascript:` at the start are not allowed. Clear the box to see pins and recent sets again. A pinned set that the instance does not find is marked **Not found**. You can unpin it there. An unknown Default status means the popup could not verify that flag. The update set table and the picker have separate permissions. By default, only administrators can use the picker. Without it you still see your current set, but no list.
 
@@ -291,11 +291,11 @@ nowsync host install --browser chrome --extension-id <id from the extensions pag
 
 Use the browser you actually loaded. `nowsync host status --browser all` prints each registration and its path. Then run `nowsync doctor` again.
 
-The popup can copy a host-install command. If the clipboard is blocked, select the command and copy it yourself.
+On a script, the popup shows a host-install command in place of **Open** when the program is missing. You can copy it there. If the clipboard is blocked, select the command and copy it yourself.
 
 ## Connect
 
-Open `https://acmedev.service-now.com` and sign in. Click the NowSync icon, then Connect. The browser asks for access to that origin only. If you decline, the popup says `Site access was declined.` Disconnect is the same button.
+Open `https://acmedev.service-now.com` and sign in. Click the NowSync icon, then Connect. The browser asks for access to that origin only. If you decline, the popup says `Site access was declined.` To end the connection, open **Settings** at the end of the popup and choose Disconnect.
 
 The popup then shows the signed-in user, the application scope, the current update set, and `Treat as production` when this browser concludes that from the instance. You can connect more than one origin. Each grant is that origin only.
 
@@ -305,7 +305,7 @@ A personal developer instance whose host is `dev` and at least five digits, such
 
 ## Open a first script
 
-Open the form of a saved record listed above. If the popup offers several fields, choose one. Pick your editor under **Send scripts to** and choose Open. The extension keeps your editor choice. Alt+Shift+O opens `script` or, if the table has no `script` field, the first listed field.
+Open the form of a saved record listed above. If the popup offers several fields, choose one. The arrow beside **Open** chooses your editor and does not open the file. Then choose Open. On other pages this choice is under **Settings**, **Send scripts to**. The extension keeps your editor choice. Alt+Shift+O opens `script` or, if the table has no `script` field, the first listed field.
 
 From a terminal, a Script Include is:
 
@@ -325,7 +325,7 @@ The command prints the file path. It also says whether an editor opened it, is s
 nowsync config set default-editor neovim
 ```
 
-`vscode` and `emacs` work the same way. `ask` is the default and does not start an editor. `none` only writes the file. In the popup, **Send scripts to** chooses Neovim, VS Code, Emacs or only a file. The browser keeps that choice for Open and for Alt+Shift+O on every instance. Default editor uses the setting above.
+`vscode` and `emacs` work the same way. `ask` is the default and does not start an editor. `none` only writes the file. In the popup, the arrow beside **Open** (or **Send scripts to** under **Settings**) chooses Neovim, VS Code, Emacs or only a file. The browser keeps that choice for Open and for Alt+Shift+O on every instance. Default editor uses the setting above.
 
 To start an editor from NowSync, set the program and its arguments. `{file}` becomes the file path. Arguments are passed as they are. There is no shell, so quotes, `$` and `~` are not special. The program is looked up once and stored as an absolute path.
 

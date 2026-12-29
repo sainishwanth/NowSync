@@ -5,6 +5,7 @@ import {cpSync,mkdtempSync,readFileSync,realpathSync,rmSync,writeFileSync} from 
 import {execFile,spawnSync} from 'node:child_process';
 import {promisify} from 'node:util';
 import {Instance,ids,origin,token} from './instance.mjs';
+import {popupStates} from './popup-states.mjs';
 import {supported} from '../dist/contract.js';
 
 // /tmp is a link on macOS, and the service prints real paths.
@@ -97,7 +98,7 @@ try {
  let sessionId=await attach(popup);
  let seq=0;
  function send(method,params){
-   const id=++seq;
+   const id=++seq, late=Error(method); // made here, so that it names the caller
    return new Promise((resolve,reject)=>{
      const listener=e=>{
        if(e.sessionId!==sessionId)return;
@@ -105,14 +106,19 @@ try {
        clearTimeout(timer);cdp.off('Target.receivedMessageFromTarget',listener);
        if(msg.error)reject(Error(msg.error.message));else resolve(msg.result);
      };
-     const timer=setTimeout(()=>reject(Error(method)),4000);
+     const timer=setTimeout(()=>reject(late),4000);
      cdp.on('Target.receivedMessageFromTarget',listener);
      cdp.send('Target.sendMessageToTarget',{sessionId,message:JSON.stringify({id,method,params})}).catch(reject);
    });
  }
  const evaluate=async expression=>(await send('Runtime.evaluate',{expression,returnByValue:true,userGesture:true})).result.value;
  const ready=()=>until(()=>evaluate(`!document.querySelector('#refresh')?.disabled && document.querySelector('#status')?.textContent !== 'Checking…' && document.body?.innerText`));
- assert.match(await ready(),/GET 200/);
+ // Before Connect the title belongs to Connect. The name of the record is with its saved source.
+ const previewed=async()=>await evaluate('!document.querySelector("#preview").hidden && document.querySelector("#preview>summary").checkVisibility() && document.querySelector("#fact-name").textContent')==='Welcome · Active';
+ const opened=await ready();
+ assert.ok(await previewed());
+ assert.match(opened,/Saved source/);
+ assert.doesNotMatch(opened,/GET|could not be read/,'a success needs no code');
  assert.ok(await evaluate('document.querySelector("pre").textContent')===source,'literal preview');
  assert.equal(await evaluate('document.querySelector("pre").childElementCount'),0);
  assert.deepEqual(calls,[['GET','/api/now/table/sys_script_include/'+sys_id,true]]);
@@ -141,7 +147,8 @@ try {
  reply=undefined;status=200;
  await evaluate('document.querySelector("button").click()');
  await ready();
- assert.equal(await evaluate('document.querySelector("#status").textContent'),'GET 200');
+ assert.equal(await evaluate('document.querySelector("#status").textContent'),'','the failure is gone');
+ assert.ok(await previewed());
  assert.ok(await evaluate('document.querySelector("pre").textContent')===source,'literal preview');
  // List page: a new toolbar click must explain itself without calling the API.
  const before=calls.length;
@@ -154,6 +161,7 @@ try {
  assert.equal(await evaluate('document.querySelector("#status").textContent'),'No request');
  assert.equal(await evaluate('document.querySelector("#preview").hidden'),true);
  assert.equal(await evaluate('document.querySelector("#commands").hidden'),true,'a list has no record commands');
+ await until(()=>evaluate('document.activeElement.id==="text"')); // ready to type
  assert.equal(calls.length,before);
  console.log('PASS: toolbar, shadow frame, GET, literal preview, refresh, 403, 200 diagnostics, recovery, stale-source clearing and list page');
  async function closePopup() {
@@ -177,23 +185,27 @@ try {
  assert.equal(calls.length,before);
  for(const path of [queried,'/classic-query']) {
    calls.length=0;
-   assert.match(await show(path),/GET 200/,path);
+   await show(path);
+   assert.ok(await previewed(),path);
    assert.deepEqual(calls,[['GET','/api/now/table/sys_script_include/'+sys_id,true]]);
    await until(()=>evaluate('!document.querySelector("#commands").hidden'));
  }
  // Nothing is connected yet, so the commands work without the service. A screen reader finds them by name.
  const {nodes}=await send('Accessibility.getFullAXTree',{});
  const named=role=>nodes.filter(n=>!n.ignored && n.role?.value===role).map(n=>n.name?.value);
- for(const name of ['Copy sys_id','Copy link','Copy encoded query','Open table list in a new tab']) assert.ok(named('button').includes(name),name);
+ for(const name of ['Copy sys_id','Copy link','Copy encoded query','Open list of sys_script_include in a new tab']) assert.ok(named('button').includes(name),name);
  assert.ok(named('region').some(name=>/^record commands$/i.test(name)),'the group has a name: '+JSON.stringify(named('region')));
  const key=async(name,code,more={})=>{
    await send('Input.dispatchKeyEvent',{type:'keyDown',key:name,code:name,windowsVirtualKeyCode:code,...more});
    await send('Input.dispatchKeyEvent',{type:'keyUp',key:name,code:name,windowsVirtualKeyCode:code});
  };
- async function press(button) {
+ async function reach(button) {
    await evaluate('document.activeElement.blur()');
-   for(let i=0;i<30 && await evaluate('document.activeElement.id')!==button;i++) await key('Tab',9);
+   for(let i=0;i<40 && await evaluate('document.activeElement.id')!==button;i++) await key('Tab',9);
    assert.equal(await evaluate('document.activeElement.id'),button,'reached with the Tab key');
+ }
+ async function press(button) {
+   await reach(button);
    await key('Enter',13,{text:'\r'});
  }
  // Pasting needs no clipboard permission, so this also shows that copying needs none.
@@ -210,7 +222,9 @@ try {
    assert.equal(await pasted(),text,button);
  }
  const opening=ctx.waitForEvent('page',{timeout:5000});
- await press('open-list');
+ await reach('open-list');
+ // The new tab closes the popup, so nothing may be left to answer this key.
+ void send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'}).catch(()=>{});
  const list=await opening;
  await list.waitForURL(origin+'/sys_script_include_list.do');
  assert.equal(calls.length,1,'no command calls the API');
@@ -221,7 +235,8 @@ try {
  Object.assign(remote.record,{sys_class_name:'sys_script_include',description:'',note:'a\u202eb <i>'});
  await show('/classic');
  await until(()=>evaluate('!document.querySelector("#commands").hidden'));
- assert.equal(await evaluate('document.activeElement.id'),'text','ready to type');
+ await until(()=>evaluate('document.activeElement.id==="connect"')); // the first action of a record
+ await reach('text');
  calls.length=remote.calls.length=0;
  await send('Input.insertText',{text:'reeting'});
  assert.equal(calls.length,0,'typing sends nothing');
@@ -263,6 +278,8 @@ try {
  await tab.goto(origin+'/sys_script_include_list.do');
  await until(()=>evaluate('document.querySelector("#values").hidden && !document.querySelector("#rows li")'));
  await show('/classic');
+ await until(()=>evaluate('document.activeElement.id==="connect"'));
+ await reach('text');
  await send('Input.insertText',{text:'rule'});
  await key('Enter',13,{text:'\r'});
  await until(()=>evaluate('document.querySelectorAll("#matches button").length===1'));
@@ -552,6 +569,8 @@ try {
    }
  }
  assert.ok(await evaluate(`[...document.querySelectorAll('#set-note,#set-status,#set-current,#set-warning')].every(e=>e.role==='status' && e.getAttribute('aria-live')==='polite')`));
+ await evaluate("document.querySelector('#set-open').click()");
+ assert.equal(await evaluate("document.querySelector('#set-view').checkVisibility()"),true,'the list opens from the row of the current set');
  await picture('normal');
  if (shots) {
    remote.tables.sys_update_set[0].is_default='true';
@@ -1061,6 +1080,8 @@ for(const way of ['shortcut','palette']) {
 }
 console.log('PASS fields panel and palette: half-loaded form with a password field, dialogs, a new body, a new URL, and the keys between palette and panel');
 console.log('PASS command palette: a form that moves, loads or takes the focus, early page shortcuts, long text and the way back to the panel');
+ await popupStates(ctx,process.env.POPUP_SHOTS);
+ console.log('PASS every state of the first page of the popup');
  await tab.close();
  const closed=cli('open',origin,sys_id,'--json');
  assert.ok(closed.status!==0 && (closed.stdout+closed.stderr).includes('tab_unavailable'),'closed tab');

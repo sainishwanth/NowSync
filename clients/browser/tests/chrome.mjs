@@ -32,7 +32,9 @@ export class Chrome {
       connectNative:name=>this.connect(name)};
     this.storage={local:area(c=>onChanged.emit(c,'local')),session:area(c=>onChanged.emit(c,'session')),onChanged};
     this.alarms={list:new Map(),onAlarm:event(),create:async(name,info)=>void this.alarms.list.set(name,info),clear:async name=>this.alarms.list.delete(name)};
-    this.commands={onCommand:event()};
+    // A user can change or remove a shortcut. A removed one is an empty text.
+    this.shortcuts={'open-in-editor':'Alt+Shift+O','show-fields':'Alt+Shift+F','command-palette':'Alt+Shift+K'};
+    this.commands={onCommand:event(),getAll:async()=>Object.entries(this.shortcuts).map(([name,shortcut])=>({name,shortcut,description:''}))};
     this.action={setBadgeText:async({text})=>{this.badge=text},setTitle:async({title})=>{this.title=title}};
     this.permissions={onAdded:event(),onRemoved:event(),
       contains:async({origins})=>origins.every(o=>this.granted.has(o)),
