@@ -42,6 +42,7 @@
     }
   };
 
+  const tokens = '@tokens'; // the build puts tokens.css here
   function el(tag:string, className?:string, ...children:(string|Node)[]): HTMLElement {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -139,7 +140,12 @@
 
   function decorateLabels(labels:LabelInfo[]) {
     removeBadges();
-    const styleText = 'button{font:11px/1.3 ui-monospace,monospace;padding:1px 5px;margin-left:6px;border:1px solid #39516c;border-radius:4px;background:#121f30;color:#56e2bd;cursor:pointer;vertical-align:middle}button:hover{background:#294662}button:focus-visible{outline:2px solid #58dcff;outline-offset:1px}';
+    const styleText = tokens+`
+      button{font:500 11px/15px var(--mono);padding:1px 5px;margin-left:6px;border:0;border-radius:4px;background:var(--accent-soft);color:var(--accent);cursor:pointer;vertical-align:middle;transition:background var(--fast)}
+      button:hover{background:var(--accent);color:var(--on-accent)}
+      button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+      @media (forced-colors:active){button{border:1px solid ButtonText}}
+    `;
     for (const item of labels) {
       const host = document.createElement('span');
       host.setAttribute('data-nowsync-badge', '1');
@@ -186,39 +192,47 @@
     previousFocus = null;
   }
 
-  const panelCss = `
+  const panelCss = tokens+`
     :host{all:initial}
-    aside{position:fixed;top:0;right:0;bottom:0;z-index:2147483647;background:#0c1521;color:#edf4fb;font:13px/1.45 system-ui,sans-serif;box-shadow:-4px 0 20px rgba(0,0,0,.35);display:flex;box-sizing:border-box}
+    aside{position:fixed;top:0;right:0;bottom:0;z-index:2147483647;background:var(--bg);color:var(--text);font:13px/18px var(--sans);box-shadow:var(--shadow-side);display:flex;box-sizing:border-box}
     aside *{box-sizing:border-box}
     [hidden]{display:none!important}
-    .edge{flex:none;width:8px;background:#27374a;cursor:ew-resize;touch-action:none}
-    .edge:hover,.edge:focus-visible{background:#58dcff;outline:none}
+    .edge{flex:none;width:8px;background:var(--line);cursor:ew-resize;touch-action:none;transition:background var(--fast)}
+    .edge:hover,.edge:focus-visible{background:var(--accent);outline:none}
     .body{flex:1;min-width:0;overflow:auto;display:flex;flex-direction:column}
-    .hdr{flex:none;padding:12px 14px;border-bottom:1px solid #27374a;background:#121f30;display:flex;flex-direction:column;gap:8px}
+    .hdr{flex:none;padding:12px 14px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
     .bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between}
     .bar:empty{display:none}
-    .title{font-weight:700;font-size:14px;color:#56e2bd;font-family:ui-monospace,monospace}
-    .meta{font-size:12px;color:#a8bbce;font-family:ui-monospace,monospace;word-break:break-all}
-    .note{font-size:12px;color:#a8bbce;overflow-wrap:anywhere}
+    .title{font:600 15px/20px var(--mono)}
+    .meta{font:12px/17px var(--mono);color:var(--text-2);word-break:break-all}
+    .note{font-size:12px;line-height:17px;color:var(--text-2);overflow-wrap:anywhere}
     .values{display:flex;flex-direction:column;gap:4px}
-    .status{font-size:12px;color:#ffd08a;min-height:1.2em}
-    button{border:1px solid #39516c;border-radius:6px;background:#1b3046;color:#edf4fb;padding:4px 8px;font:12px system-ui,sans-serif;cursor:pointer}
-    button:hover{background:#294662}
-    button[aria-pressed="true"]{background:#56e2bd;color:#082129;border-color:#56e2bd;font-weight:700}
-    button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #58dcff;outline-offset:2px}
-    input{width:100%;padding:6px 8px;border:1px solid #39516c;border-radius:6px;background:#070f19;color:#edf4fb;font:13px system-ui,sans-serif}
+    .status{font-size:12px;color:var(--warn);min-height:1.2em}
+    button{min-height:28px;padding:4px 10px;border:0;border-radius:var(--r-s);background:var(--fill);color:var(--text);font:500 12px/17px var(--sans);cursor:pointer;transition:background var(--fast)}
+    button:hover{background:var(--fill-hover)}
+    button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    input{width:100%;height:32px;padding:0 10px;border:0;border-radius:var(--r-m);background:var(--fill);color:var(--text);font:13px/18px var(--sans)}
+    input::placeholder{color:var(--text-2);opacity:1}
     .skipped{max-height:20vh;overflow:auto}
-    .tabs{display:flex;gap:6px;flex-wrap:wrap}
+    .tabs{display:flex;flex-wrap:wrap;padding:2px;border-radius:var(--r-m);background:var(--fill)}
+    .tabs button{flex:1 1 auto;padding:4px 8px}
+    .tabs button[aria-pressed="true"]{background:var(--raised);box-shadow:var(--shadow-1);font-weight:600}
     .rows{flex:1;min-height:160px;overflow:auto;list-style:none;margin:0;padding:0}
-    .row{padding:10px 14px;border-bottom:1px solid #1e2f42;display:flex;flex-direction:column;gap:4px}
+    .row{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:4px}
     .col,.lbl{min-width:0;overflow-wrap:anywhere}
-    .col{font:700 12px ui-monospace,monospace;color:#56e2bd}
-    .lbl{font-size:12px;color:#a8bbce}
-    .val{font:12px/1.45 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#070f19;border:1px solid #1e2f42;border-radius:5px;padding:4px 6px;color:#cfdeef}
-    .changed{border-color:#ffd08a}
-    .empty,.ctrl{color:#ffd08a;font-style:italic}
-    .acts{position:sticky;bottom:0;padding:4px 0;background:#0c1521;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-    a{color:#58dcff;font-size:12px;text-decoration:underline}
+    .col{font:600 12px/18px var(--mono)}
+    .lbl{font-size:12px;color:var(--text-2)}
+    .val{font:12px/17px var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface);border-radius:var(--r-s);padding:4px 8px}
+    .changed{background:var(--warn-soft);color:var(--warn)}
+    .empty{color:var(--text-2)}
+    .changed .empty{color:inherit}
+    .ctrl{color:var(--warn);font-style:italic}
+    .acts{position:sticky;bottom:0;padding:4px 0;background:var(--bg);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+    a{color:var(--accent);font-size:12px;text-decoration:underline}
+    @media (forced-colors:active){
+      aside,button,input,.val{border:1px solid ButtonText}
+      .tabs button[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-2px}
+    }
   `;
 
   function buildPanel(via:'dblclick'|'keyboard'|'popup') {

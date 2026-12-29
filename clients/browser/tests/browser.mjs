@@ -185,7 +185,6 @@ try {
  const {nodes}=await send('Accessibility.getFullAXTree',{});
  const named=role=>nodes.filter(n=>!n.ignored && n.role?.value===role).map(n=>n.name?.value);
  for(const name of ['Copy sys_id','Copy link','Copy encoded query','Open table list in a new tab']) assert.ok(named('button').includes(name),name);
- // The browser reports the name as the style sheet shows it, in capitals.
  assert.ok(named('region').some(name=>/^record commands$/i.test(name)),'the group has a name: '+JSON.stringify(named('region')));
  const key=async(name,code,more={})=>{
    await send('Input.dispatchKeyEvent',{type:'keyDown',key:name,code:name,windowsVirtualKeyCode:code,...more});
