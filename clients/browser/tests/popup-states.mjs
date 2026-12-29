@@ -44,6 +44,9 @@ export const states={
   widget:{...on('sp_widget',true),lead:'open',focus:'open',sees:['Widget record','sp_widget','Field','Unsaved changes stay here'],lacks:['Saved source','preview only']},
   record:{...on('incident'),lead:'show-fields-btn',focus:'show-fields-btn',sees:['Record','incident',ids.record],lacks:['Saved source','Open in']},
   new:{look:{servicenow:true,unsaved:false,newRecord:true},path:'/incident.do?sys_id=-1',lead:'show-fields-btn',focus:'show-fields-btn',sees:['New record'],lacks:['Copy']},
+  // The look at the page gives up on a slow form. The preview and the worker still know the record.
+  'slow-form':{...scriptPage,look:{servicenow:false,unsaved:false},worker:scriptPage.look,lead:'open',focus:'text',sees:['InvoiceMatcher','Saved source','INV-204 Matching rules'],lacks:['changed during the read']},
+  'slow-both':{...scriptPage,look:{servicenow:false,unsaved:false},focus:'text',sees:['Saved source','INV-204 Matching rules','Settings'],lacks:['changed during the read']},
   list:{...list,recent:true,focus:'text',sees:['Switch to','INV-211 Supplier import','FIN-88 Ledger export','Command palette'],lacks:['Show fields','Copy']},
   off:{...scriptPage,state:{connected:false,instance:undefined,host:undefined},lead:'connect',focus:'connect',sees:['Connect this instance','Not connected','Copy','Field names and values','Saved source'],lacks:['Command palette','Alt+Shift+F','Settings']},
   'off-list':{...list,state:{connected:false,instance:undefined,host:undefined},lead:'connect',focus:'text',sees:['Connect this instance']},
@@ -123,7 +126,7 @@ async function popupState(context,shots,name) {
       headers:{'content-security-policy':"script-src 'self'; object-src 'self'"}}));
     const {instance,sets}=fixture(s);
     await page.exposeFunction('instanceReply',path=>{ const {status,type,body}=instance.reply(path);return {kind:'reply',status,type,body}; });
-    const state={origin,connected:true,host:'ready',editor:'neovim',doubleClick:true,instance:info(),...s.state,look:s.look.record?.table==='incident' ? {servicenow:true,unsaved:false} : s.look};
+    const state={origin,connected:true,host:'ready',editor:'neovim',doubleClick:true,instance:info(),...s.state,look:s.worker ? s.worker : s.look.record?.table==='incident' ? {servicenow:true,unsaved:false} : s.look};
     await page.addInitScript(chromeApi,{state,look:s.look,probe:s.probe,url:s.url ?? origin+s.path,undo:s.undo,sets,reply:s.reply,origin,delay:s.delay});
     await page.goto(base+'popup.html');
     page.setDefaultTimeout(3500);

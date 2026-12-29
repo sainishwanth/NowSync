@@ -23,7 +23,7 @@ const http:Record<number,string> = {
 };
 const messages = {
   form:'The preview only shows a saved Script Include, not a list or another record. If the form is embedded, try opening it in a new tab.',
-  changed:'The form changed during the read. Refresh to check the current record.',
+  changed:'The page changed during the read. Refresh to check the current one.',
   network:'The request failed or redirected. Check your connection and sign-in.',
   large:'The saved record is too large for preview.',
   timeout:'The instance did not respond in time. Try again.'
@@ -62,10 +62,11 @@ async function read({tab,live,current}:Update, page:Promise<Look>) {
     const result = injection?.result;
     if (!result || !injection.documentId) throw Error();
     const [check] = await chrome.scripting.executeScript({target:{tabId:tab.id,documentIds:[injection.documentId]},func:()=>location.href});
+    // The look at the page gives up on a slow form. That is no other record.
     const form = await page;
     if (!await current() || !live()) return;
-    if (check?.result !== tab.url || result.kind === 'ok' &&
-      (form.record?.table !== 'sys_script_include' || form.record.id !== result.record.id)) return changed();
+    if (check?.result !== tab.url || result.kind === 'ok' && form.record &&
+      (form.record.table !== 'sys_script_include' || form.record.id !== result.record.id)) return changed();
     if (result.kind === 'http') return notice('failed',`GET ${result.status}`,http[result.status] ?? 'The instance rejected the request. Check Table API availability.');
     if (result.kind === 'fields') return notice('failed',`GET ${result.status} · Fields omitted`,`The API returned the record but omitted: ${result.missing.join(', ')}. Check field access and record protection.`);
     if (result.kind === 'record' || result.kind === 'api' || result.kind === 'format') {
@@ -148,7 +149,7 @@ async function connection({tab,live,current}:Update, page:Promise<Look>) {
   const {origin,connected,instance} = state;
   const record = state.look?.record;
   if (origin && origin !== (tab?.url && new URL(tab.url).origin) ||
-      record && (form.record?.table !== record.table || form.record.id !== record.id)) return changed();
+      record && form.record && (form.record.table !== record.table || form.record.id !== record.id)) return changed();
   view.state = {origin,connected,signedOut:state.problem === 'not_signed_in',recovering:!!state.recovery,
     user:instance?.user.name,production:instance?.production,script:record};
   if (!origin) return tell({});
@@ -160,14 +161,13 @@ async function connection({tab,live,current}:Update, page:Promise<Look>) {
   el('dblclick-wrap').hidden = !connected;
   dblclick.checked = state.doubleClick !== false;
   showFieldsBtn.onclick = async ()=>{
-    if (!live() || tabId == null) return;
+    if (tabId == null) return;
     const reply = await send({do:'toggle-fields',origin,tabId,via:'popup'}).catch(()=>undefined);
     if (live() && (!reply || reply.problem)) feedback.textContent = 'Could not identify a classic form in this tab.';
   };
   const paletteBtn = el('palette-btn') as HTMLButtonElement;
   paletteBtn.hidden = !connected;
   paletteBtn.onclick = async ()=>{
-    if (!live()) return;
     const reply = await send({do:'command-palette',origin,tabId}).catch(()=>undefined);
     if (!live()) return;
     // While the popup is open, it gets the keys and not the palette.
@@ -203,7 +203,6 @@ async function connection({tab,live,current}:Update, page:Promise<Look>) {
     }
   };
   if (record) open.onclick = async ()=>{
-    if (!live()) return;
     open.disabled = true;
     feedback.textContent = 'Opening saved version…';
     try {
@@ -643,7 +642,6 @@ async function commands({tab,live,current}:Update, reading:Promise<Look>) {
   };
   const command = (button:string, run:()=>Promise<unknown>, success:string)=>{
     el(button).onclick = async ()=>{
-      if (!live()) return;
       done.className = 'note';
       // An emptied status is read out again when the same command runs twice.
       done.textContent = '';
@@ -693,6 +691,7 @@ function ready() {
 function changed() {
   start();
   notice('failed','Changed',messages.changed);
+  el('message').textContent = messages.changed; // also true on a page without a saved copy
   ready();
 }
 async function update() {
