@@ -2,6 +2,7 @@ package service
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 
 	p "github.com/sainishwanth/NowSync/internal/protocol"
@@ -99,6 +100,54 @@ func TestSeenConflictIsRemembered(t *testing.T) {
 				}
 				if j := commit(c, r); j.State != "verified" || s.sent() != 1 || s.fields["script"] != "after" {
 					t.Fatal(j.State, j.Problems, s.sent())
+				}
+			})
+		}
+	}
+}
+
+// The file already has the text that a comparison or a review saw. A stale refresh must
+// not take that text as the base and then put the old one into the file.
+func TestStaleRefreshKeepsAFileThatHasTheSeenText(t *testing.T) {
+	for _, via := range []string{"diff", "review"} {
+		for _, counted := range []bool{true, false} {
+			t.Run(via+" counted="+strconv.FormatBool(counted), func(t *testing.T) {
+				h := hubFor(t)
+				s, b, f := edited(t, h)
+				c := aware(t, h, "cli")
+				if !counted {
+					s.set("css", ".b{}")
+				}
+				old := b.answer("provider.read")(`{"table":"sp_widget","fields":["script"]}`)
+				if counted {
+					s.set("script", "after")
+				} else {
+					s.mu.Lock()
+					s.fields["script"] = "after"
+					s.mu.Unlock()
+				}
+				if via == "diff" {
+					compared(c, f.Path)
+				} else if r := review(c, stage(c, f.Handle, "first").JobID); r.ReviewID != nil {
+					t.Fatal("approved")
+				}
+
+				h = restart(t, h)
+				b = s.browser(t, h, false)
+				c = aware(t, h, "cli")
+				read := b.answer("provider.read")
+				b.on("provider.read", func(string) string { return old })
+				c.refused("field.refresh", pathParams(f.Path), "stale_base")
+				if now := based(t, h, f.Path); text(t, f.Path) != "after" || now.Revision != "7" || now.NextRevision != "8" {
+					t.Fatal("lost the edit: ", text(t, f.Path), now.Revision, now.NextRevision)
+				}
+				edit(t, f.Path, "continued")
+				refusedAsStale(t, review(c, stage(c, f.Handle, "second").JobID))
+
+				edit(t, f.Path, "after")
+				b.on("provider.read", read)
+				if got := c.refresh(f.Path); got.State == "local_changes" || got.Revision != "8" {
+					t.Fatalf("a good read ends it: %+v", got)
 				}
 			})
 		}

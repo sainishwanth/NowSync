@@ -149,8 +149,12 @@ func (w *Workspace) expect(dir *os.Root, root string, r Remote, blocked func(pat
 	if err != nil {
 		return p, err
 	}
-	if err = w.recover(dir, &p, blocked); err != nil {
-		return p, err
+	// A text that was only seen can be in the file by chance. Settling it would let a read
+	// that contradicts it replace the file.
+	if !p.Settled || p.Writing || p.Consistent(r.Text, r.Revision) {
+		if err = w.recover(dir, &p, blocked); err != nil {
+			return p, err
+		}
 	}
 	if p.Discards(r.Text, r.Revision) {
 		return p, domain.StaleBase

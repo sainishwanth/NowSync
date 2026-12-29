@@ -211,6 +211,62 @@ func TestArrivedAbandonedPushEndsTheDoubt(t *testing.T) {
 	}
 }
 
+// Two edits of a file were staged, and the older one was sent last. Its answer was lost.
+// The text of the other job proves nothing about it, whether that one was refused or sent.
+func TestOnlyTheTextSentLastProvesItsArrival(t *testing.T) {
+	for _, rejected := range []bool{true, false} {
+		t.Run("rejected="+strconv.FormatBool(rejected), func(t *testing.T) {
+			h := hubFor(t)
+			s, b, f := edited(t, h)
+			c, e := aware(t, h, "cli"), aware(t, h, "neovim")
+			save := b.answer("provider.update")
+			first := stage(c, f.Handle, "first").JobID
+			edit(t, f.Path, "other")
+			second := stage(e, f.Handle, "second").JobID
+
+			sent := make(chan string, 1)
+			lose := func(q string) string { sent <- q; return refuse("timeout")("") }
+			if rejected {
+				b.on("provider.update", refuse("update_rejected"))
+				if j := commit(e, review(e, second)); j.State != "rejected" {
+					t.Fatal(j.State, j.Problems)
+				}
+				b.on("provider.update", lose)
+			} else {
+				b.on("provider.update", lose)
+				if j := commit(e, review(e, second)); j.State != "unknown" {
+					t.Fatal(j.State, j.Problems)
+				}
+				<-sent
+				abandoned(c, second)
+				decided(e, f.Path)
+			}
+			edit(t, f.Path, "after")
+			if j := commit(c, review(c, first)); j.State != "unknown" {
+				t.Fatal(j.State, j.Problems)
+			}
+			late := <-sent
+			abandoned(c, first)
+
+			h = restart(t, h)
+			s.browser(t, h, false)
+			c = aware(t, h, "cli")
+			s.set("script", "other")
+			edit(t, f.Path, "other")
+			if got := c.refresh(f.Path); got.State != "local_changes" || based(t, h, f.Path).Delivery != store.Doubtful {
+				t.Fatalf("another job ended the doubt: %+v", got)
+			}
+			save(late)
+			if got := c.refresh(f.Path); got.State != "local_changes" || !got.RemoteChanged || text(t, f.Path) != "other" {
+				t.Fatalf("replaced the file without a question: %+v, now %q", got, text(t, f.Path))
+			}
+			if based(t, h, f.Path).Delivery != store.Arrived {
+				t.Fatal("did not recognise its own text")
+			}
+		})
+	}
+}
+
 // A decision about the text while the push is unknown does not cover giving it up.
 func TestAbandonRenewsTheDoubt(t *testing.T) {
 	h, _, path, _ := lost(t)

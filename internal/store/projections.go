@@ -136,11 +136,11 @@ func (s *Store) Reserve(p Projection) (int64, error) {
 	return id, err
 }
 
-// expected records a text of the instance as Next. If it is the text of the last push,
-// that push has arrived. A discarded job no longer has its text to show that.
+// expected records a text of the instance as Next. If it is the text of the push that was
+// sent last (guard), that push has arrived. A discarded job no longer has its text to show
+// that, and a rejected one was never saved. The text of any other job proves nothing.
 var expected = fmt.Sprintf(`UPDATE projections SET next_revision=?2,next=?3,writing=0,delivery=CASE WHEN delivery=%d AND EXISTS(
- SELECT 1 FROM (SELECT state,snapshot FROM jobs JOIN edits ON edits.job=jobs.id WHERE edits.projection=?1 AND entries<>'' ORDER BY jobs.id DESC LIMIT 1)
- WHERE state<>%d AND snapshot=?3) THEN %d ELSE delivery END`, Doubtful, domain.Discarded, Arrived)
+ SELECT 1 FROM jobs WHERE id=guard AND state NOT IN (%d,%d) AND snapshot=?3) THEN %d ELSE delivery END`, Doubtful, domain.Rejected, domain.Discarded, Arrived)
 
 // Expect records the latest server text before the file is touched.
 func (s *Store) Expect(id int64, name, principal, revision string, text domain.Snapshot) error {

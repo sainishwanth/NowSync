@@ -94,7 +94,8 @@ or a change of another one by somebody else moves it.
   newer revision that has the base text again.
 - A push whose text can still arrive also stops a review at an unchanged revision, with `unresolved_push` while a push of the record is unknown and
   `stale_base` after `job.abandon`, or after `job.reconcile` ended it as `conflict` without an answer to the update. Only `conflict.resolve` ends this, or
-  a read that finds the pushed text itself. A push that certainly arrived does not stop a later review when the instance has the base text again.
+  a read that finds the pushed text itself. After `job.discard` that text is gone, so then only `conflict.resolve` ends it, even when the same text
+  appears. A push that certainly arrived does not stop a later review when the instance has the base text again.
 - A session without this capability gets `stale_base` for a moved revision, as before. After `field.refresh` or `field.diff` it can push,
   because that was the last read. An older service does not know the capability and never sends `recordMoved`.
 - A browser is never offered it, and an older extension works with it.

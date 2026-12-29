@@ -105,7 +105,7 @@ func TestKillDuringBackup(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = s.db.Exec("ALTER TABLE projections DROP COLUMN delivery; ALTER TABLE projections DROP COLUMN writing; DROP TABLE history; DROP TABLE edits; PRAGMA user_version=3"); e != nil {
+	if _, e = s.db.Exec("ALTER TABLE projections DROP COLUMN delivery; ALTER TABLE projections DROP COLUMN writing; ALTER TABLE projections DROP COLUMN guard; DROP TABLE history; DROP TABLE edits; PRAGMA user_version=3"); e != nil {
 		t.Fatal(e)
 	}
 	s.Close()

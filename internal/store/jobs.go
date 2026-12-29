@@ -204,15 +204,16 @@ func (s *Store) advance(id int64, state domain.State, version int64, event domai
 		// From here on the instance may have the new text, and not the base of the file.
 		// Rejected is the only result that proves the opposite. Giving up proves nothing,
 		// also when the user has decided about the text of the file since the push. But a
-		// text that was seen to arrive stays seen.
+		// text that was seen to arrive stays seen. The file remembers which job this is about,
+		// because the numbers of the jobs are not the order in which they were sent.
 		if next == domain.Dispatching || next == domain.Rejected || next == domain.Abandoned {
 			delivery := Doubtful
 			if next == domain.Rejected {
 				delivery = Idle
 			}
-			if _, err = tx.Exec(`UPDATE projections SET delivery=CASE WHEN base IS NULL OR base=?2 THEN ?3
+			if _, err = tx.Exec(`UPDATE projections SET guard=?7,delivery=CASE WHEN base IS NULL OR base=?2 THEN ?3
  WHEN delivery=?4 AND ?5 THEN ?4 ELSE ?6 END WHERE id=?1`,
-				j.Projection, j.Update.Value.Bytes(), Idle, Arrived, next == domain.Abandoned, delivery); err != nil {
+				j.Projection, j.Update.Value.Bytes(), Idle, Arrived, next == domain.Abandoned, delivery, j.ID); err != nil {
 				return err
 			}
 		}

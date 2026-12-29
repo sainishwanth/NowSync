@@ -306,6 +306,40 @@ func TestTakenOverTextNeedsARefresh(t *testing.T) {
 	}
 }
 
+// A comparison saw a text that the file has by chance. That is not a write which was
+// interrupted, so a read that contradicts it does not settle it and then replace the file.
+func TestStaleReadDoesNotSettleASeenText(t *testing.T) {
+	for _, r := range []Remote{remote(idA, "Greeting", "7", "one"), remote(idA, "Greeting", "8", "one"), remote(idA, "Greeting", "7", "other"), remote(idA, "Greeting", "8", "other")} {
+		f := setup(t)
+		p := f.write(t, remote(idA, "Greeting", "7", "one"), clean).Projection
+		file, two := File(p), domain.Freeze([]byte("two"))
+		edit(t, file, "two")
+		if _, err := f.store.See(p.ID, two, "8"); err != nil {
+			t.Fatal(err)
+		}
+		f.reopen(t)
+		seen := want2(f, t, file)
+		got, err := f.Write(f.root, r, clean)
+		if r.Revision == "8" && r.Text != p.Base {
+			// Still a conflict, now with the text that was read last.
+			if err != nil || got.State != LocalChanges || got.Projection.Base != p.Base || got.Projection.Revision != "7" {
+				t.Fatal("took over the text: ", got.State, got.Projection.Revision, err)
+			}
+		} else if err != domain.StaleBase || want2(f, t, file) != seen {
+			t.Fatal("accepted a stale read: ", r.Revision, got.State, err)
+		}
+		if content(t, file) != "two" {
+			t.Fatal("replaced the file: ", content(t, file))
+		}
+		if _, err = f.store.See(p.ID, two, "8"); err != nil {
+			t.Fatal(err)
+		}
+		if got = f.write(t, remote(idA, "Greeting", "8", "two"), clean); got.State == LocalChanges || got.Projection.Revision != "8" || got.Projection.Base != two {
+			t.Fatal("the same read again settles it: ", got.State, got.Projection.Revision)
+		}
+	}
+}
+
 func TestLateAbandonedPushCannotOverwriteRestoredBase(t *testing.T) {
 	for _, discard := range []bool{false, true} {
 		f := setup(t)

@@ -363,7 +363,7 @@ If reconciliation cannot settle the result, `nowsync job abandon <id>` asks for 
 
 After you abandon a push, or a push without an answer ended as a conflict, a new push of the same file ends with `stale_base` until you decide, also when the instance shows no change. Check the record, then run `nowsync conflict <file> --keep local` or `--keep remote`. An editor may say that there is no conflict; use the terminal then.
 
-If `refresh`, `diff` and `conflict` all answer `stale_base`, NowSync has already seen another text of this field at the same or a later revision, and the browser now returns an older or contradictory one. Reload the ServiceNow page and try again. If the instance was restored or cloned over, its revision stays behind: copy your text elsewhere, set another workspace folder and open the field there.
+If `refresh`, `diff` and `conflict` all answer `stale_base`, NowSync has already seen another text of this field at the same or a later revision, and the browser now returns an older or contradictory one. Reload the ServiceNow page and try again. If the text was changed back on the instance without a new revision, for example by a script, this lasts until the next saved change of the record raises the revision. If the instance was restored or cloned over, its revision stays behind: copy your text elsewhere, set another workspace folder and open the field there.
 
 `queue_full` means the next edit would exceed the limit. The 64 MiB queue limit counts the proposed and previous texts of all jobs except verified, saved and discarded ones. Held, conflict, rejected and abandoned jobs count until discarded. Run `nowsync jobs`, then save and discard jobs you no longer need:
 

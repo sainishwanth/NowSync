@@ -77,7 +77,7 @@ func TestUpgradeFindsTheLastSentText(t *testing.T) {
 		for _, query := range []string{
 			fmt.Sprintf("UPDATE jobs SET state=%d", state),
 			map[bool]string{true: "UPDATE edits SET entries='{}'", false: "SELECT 1"}[state != domain.Staged],
-			"ALTER TABLE projections DROP COLUMN delivery; ALTER TABLE projections DROP COLUMN writing; PRAGMA user_version=4",
+			"ALTER TABLE projections DROP COLUMN delivery; ALTER TABLE projections DROP COLUMN writing; ALTER TABLE projections DROP COLUMN guard; PRAGMA user_version=4",
 		} {
 			if _, e = s.db.Exec(query); e != nil {
 				t.Fatal(e)
@@ -142,9 +142,73 @@ func TestUpgradeTellsArrivedFromDoubtful(t *testing.T) {
 	}
 }
 
+// The number of a job does not tell when it was sent. The events of the version before do,
+// for as long as they are kept. Without them, two sent jobs leave the file in doubt.
+func TestUpgradeFindsThePushThatWasSentLast(t *testing.T) {
+	const abandoned, verified, rejected = domain.Abandoned, domain.Verified, domain.Rejected
+	for name, tc := range map[string]struct {
+		first, second domain.State
+		sent          []int // the job numbers in the order of their dispatch events
+		upgraded      Delivery
+		one, two      Delivery // after the text of job 1 or 2 was read
+	}{
+		"in order":                   {abandoned, abandoned, []int{1, 2}, Doubtful, Doubtful, Arrived},
+		"the older job last":         {abandoned, abandoned, []int{2, 1}, Doubtful, Arrived, Doubtful},
+		"the first event is gone":    {abandoned, abandoned, []int{1}, Doubtful, Arrived, Doubtful},
+		"no events":                  {abandoned, abandoned, nil, Doubtful, Doubtful, Doubtful},
+		"no events, one is verified": {abandoned, verified, nil, Doubtful, Doubtful, Doubtful},
+		"verified last":              {verified, abandoned, []int{2, 1}, Arrived, Arrived, Arrived},
+		"verified before":            {abandoned, verified, []int{2, 1}, Doubtful, Arrived, Doubtful},
+		"rejected last":              {abandoned, rejected, []int{1, 2}, Doubtful, Doubtful, Doubtful},
+	} {
+		for read, want := range map[string]Delivery{"first text": tc.one, "second text": tc.two} {
+			t.Run(name+", "+read, func(t *testing.T) {
+				path := pathFor(t)
+				if e := preparePath(path); e != nil {
+					t.Fatal(e)
+				}
+				db, e := sql.Open("sqlite", fileURI(path))
+				if e != nil {
+					t.Fatal(e)
+				}
+				if e = migrate(db, 0, migrations[:6]); e != nil {
+					t.Fatal(e)
+				}
+				const target = `'https://acmedev.service-now.com','sys_script_include','11111111111111111111111111111111','script',`
+				queries := []string{`INSERT INTO projections(origin,table_name,sys_id,field,root,path,folded,name,principal,base,revision,next,next_revision,replaced)
+ VALUES(` + target + `'/w','a','a','Greeting','dev',CAST('base' AS BLOB),'7',CAST('base' AS BLOB),'7',1)`}
+				for i, state := range []domain.State{tc.first, tc.second} {
+					queries = append(queries, fmt.Sprintf(`INSERT INTO jobs(id,client,operation,origin,table_name,sys_id,field,principal,domain,generation,scope,update_set,base,snapshot,state,version)
+ VALUES(%d,'a','op %[1]d',%s'dev','','1','app','set','7',CAST('%s' AS BLOB),%d,1)`, i+1, target, []string{"first text", "second text"}[i], state),
+						fmt.Sprintf(`INSERT INTO edits(job,projection,previous,metadata,entries) VALUES(%d,1,CAST('base' AS BLOB),CAST('{}' AS BLOB),'{}')`, i+1))
+				}
+				for _, job := range tc.sent {
+					queries = append(queries, fmt.Sprintf("INSERT INTO outbox(job_id,state,version) VALUES(%d,%d,2)", job, domain.Dispatching))
+				}
+				for _, query := range queries {
+					if _, e = db.Exec(query); e != nil {
+						t.Fatal(e)
+					}
+				}
+				if e = db.Close(); e != nil {
+					t.Fatal(e)
+				}
+				s := openTest(t, path)
+				if p, e := s.ProjectionByID(1); e != nil || p.Delivery != tc.upgraded {
+					t.Fatal("upgraded: ", p.Delivery, e)
+				}
+				if p, e := s.See(1, domain.Freeze([]byte(read)), "8"); e != nil || p.Delivery != want {
+					t.Fatal("after the read: ", p.Delivery, e)
+				}
+				sound(t, s)
+			})
+		}
+	}
+}
+
 // The queue stores these numbers, and the upgrade writes them.
 func TestDeliveryNumbers(t *testing.T) {
-	if Idle != 0 || Arrived != 1 || Doubtful != 2 || domain.Verified != 7 || domain.Saved != 13 {
+	if Idle != 0 || Arrived != 1 || Doubtful != 2 || domain.Dispatching != 5 || domain.Verified != 7 || domain.Saved != 13 {
 		t.Fatal("stored numbers have another meaning")
 	}
 }
@@ -161,7 +225,7 @@ func TestUpgradeErasesLegacySentCopyButKeepsRollbackGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Recreate the v5 projection left behind after discarding a sent job.
-	if _, err = s.db.Exec(`ALTER TABLE projections DROP COLUMN delivery; ALTER TABLE projections DROP COLUMN writing;
+	if _, err = s.db.Exec(`ALTER TABLE projections DROP COLUMN delivery; ALTER TABLE projections DROP COLUMN writing; ALTER TABLE projections DROP COLUMN guard;
 		ALTER TABLE projections ADD COLUMN sent BLOB; PRAGMA user_version=5`); err != nil {
 		t.Fatal(err)
 	}

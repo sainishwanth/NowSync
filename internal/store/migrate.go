@@ -68,11 +68,16 @@ var migrations = []string{
  AND entries<>'' AND state NOT IN (11,12) ORDER BY id DESC LIMIT 1), 0);
  ALTER TABLE projections DROP COLUMN sent`,
 	// Replaced did not tell a push that arrived (1) from one that can still arrive (2). Only
-	// a verified (7) or saved (13) job proves the first. See Delivery.
+	// a verified (7) or saved (13) job proves the first. See Delivery. guard is the job that
+	// was sent last. The newest dispatch event (5) names it, because old events are removed
+	// first. Without one only a single sent job is certain, and 0 keeps the doubt.
 	`ALTER TABLE projections ADD COLUMN delivery INTEGER NOT NULL DEFAULT 0 CHECK(delivery IN (0,1,2));
  ALTER TABLE projections ADD COLUMN writing INTEGER NOT NULL DEFAULT 0 CHECK(writing IN (0,1));
- UPDATE projections SET delivery=CASE WHEN (SELECT state FROM jobs JOIN edits ON job=id
- WHERE projection=projections.id AND entries<>'' ORDER BY id DESC LIMIT 1) IN (7,13) THEN 1 ELSE 2 END WHERE replaced=1;
+ ALTER TABLE projections ADD COLUMN guard INTEGER NOT NULL DEFAULT 0;
+ UPDATE projections SET guard=coalesce(
+ (SELECT job_id FROM outbox JOIN edits ON job=job_id WHERE projection=projections.id AND state=5 ORDER BY sequence DESC LIMIT 1),
+ (SELECT CASE count(*) WHEN 1 THEN max(job) END FROM edits WHERE projection=projections.id AND entries<>''), 0) WHERE replaced=1;
+ UPDATE projections SET delivery=CASE WHEN (SELECT state FROM jobs WHERE id=guard) IN (7,13) THEN 1 ELSE 2 END WHERE replaced=1;
  ALTER TABLE projections DROP COLUMN replaced`,
 }
 
