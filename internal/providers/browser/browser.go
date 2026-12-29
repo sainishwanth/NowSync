@@ -265,10 +265,20 @@ func undelivered(err error) error {
 }
 
 func (b *Provider) GuardedUpdate(ctx context.Context, u domain.Update) (string, error) {
+	return b.update(ctx, u, false)
+}
+
+// UpdateMarked is GuardedUpdate for an instance that may count as production. The
+// caller has just checked that the user marked it as not production.
+func (b *Provider) UpdateMarked(ctx context.Context, u domain.Update) (string, error) {
+	return b.update(ctx, u, true)
+}
+
+func (b *Provider) update(ctx context.Context, u domain.Update, marked bool) (string, error) {
 	i := b.Instance()
 	r := u.Target.QueueKey()
 	desc, ok := domain.Describe(r.Table, u.Target.Field())
-	if !ok || !desc.Writable || !u.Valid() || u.Entries == "" || i.Production || i.Origin != r.Origin || b.identity(i) != u.Identity {
+	if !ok || !desc.Writable || !u.Valid() || u.Entries == "" || i.Production && !marked || i.Origin != r.Origin || b.identity(i) != u.Identity {
 		return "", domain.UnsupportedGuard
 	}
 	reply, err := b.peer.Call(ctx, updateMethod, params(u))

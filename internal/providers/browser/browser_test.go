@@ -223,6 +223,28 @@ func TestUpdateThatNeverLeft(t *testing.T) {
 	}
 }
 
+// An instance that counts as production is only updated by the caller that has
+// checked the statement of the user.
+func TestProductionUpdate(t *testing.T) {
+	b, f := setup(t, good)
+	i := b.Instance()
+	i.Production = true
+	b = New(f, "c1", i)
+	u := domain.Update{Target: target(t), Identity: b.identity(i), Base: "7", Operation: "op", Entries: "{}", Value: domain.Freeze([]byte("after"))}
+	if _, err := b.GuardedUpdate(t.Context(), u); err != domain.UnsupportedGuard || len(f.sent) != 0 {
+		t.Fatal(err, f.sent)
+	}
+	f.err = domain.Busy
+	if _, err := b.UpdateMarked(t.Context(), u); err != (domain.NotSent{Reason: domain.Busy}) || len(f.sent) != 1 {
+		t.Fatal(err, f.sent)
+	}
+	// Every other guard stays.
+	u.Entries = ""
+	if _, err := b.UpdateMarked(t.Context(), u); err != domain.UnsupportedGuard || len(f.sent) != 1 {
+		t.Fatal(err, f.sent)
+	}
+}
+
 // Writing arrives with the next release.Until then nothing may reach the browser.
 func TestReadOnly(t *testing.T) {
 	b, f := setup(t, good)

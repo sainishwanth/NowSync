@@ -1,8 +1,8 @@
 import * as vscode from 'vscode';
 import { randomUUID } from 'crypto';
 import { offerResolve } from './conflict';
-import type { Job, Resolved, Review } from './contract';
-import { explain, hiddenChanges, outcomeOf, plain, receipt, unknown, type Message } from './messages';
+import type { Job, PushStatus, Resolved, Review } from './contract';
+import { explain, hiddenChanges, markedSince, markedText, markedTitle, outcomeOf, plain, receipt, unknown, type Message } from './messages';
 import { activeFile, busy, say, wait, type Session } from './session';
 
 const nothing = 'Nothing was sent.';
@@ -31,9 +31,8 @@ async function review(session: Session) {
   if (unsaved()) return;
   const connection = session.connection();
   const file = await session.ask<Resolved>('workspace.resolve', { path }, wait.quick);
-  if (session.record(path)?.production) return warn(`${file.origin} is a production instance, which is read-only. ${nothing}`);
   if (file.state === 'synced') return void say({ level: 'info', text: 'This file has no changes to push.' });
-  const { enabled } = await session.ask<{ enabled: boolean }>('push.status', { origin: file.origin }, wait.quick);
+  const { enabled } = await session.ask<PushStatus>('push.status', { origin: file.origin }, wait.quick);
   if (!enabled) return warn(`Push is turned off for ${file.origin}. To read about its limits and turn it on, run: nowsync push enable ${file.origin}`);
   if (unsaved()) return;
 
@@ -45,9 +44,12 @@ async function review(session: Session) {
     const result = await busy('NowSync: checking the push', () => session.ask<Review>('edit.review', { jobId }, wait.read));
     // A review with problems has already ended on the service.
     pending = result.reviewId != null;
-    if (result.production) return warn(`${explain('production')} ${nothing}`);
-    if (result.preconditions.includes('stale_base')) return offerResolve(session, receipt(result.job), doc);
-    if (!result.reviewId || result.preconditions.length) return void say(receipt(result.job));
+    const since = markedSince(result);
+    if (result.production && !since) return warn(`${explain('production')} ${nothing}`);
+    const told = receipt(result.job);
+    if (since) told.text += ' ' + markedText(since);
+    if (result.preconditions.includes('stale_base')) return offerResolve(session, told, doc);
+    if (!result.reviewId || result.preconditions.length) return void say(told);
     await session.versions.diff(path, `instance (revision ${result.remoteRevision}) ↔ push`, result.remote, result.local);
     if (!await confirmed(result)) return void say({ level: 'info', text: `Push cancelled. ${nothing}` });
     // The approval belongs to the connection that showed it.
@@ -92,6 +94,7 @@ async function commit(session: Session, { job, reviewId }: Review): Promise<Mess
 // The list stays open beside the diff, which a modal question would block.
 async function confirmed(review: Review): Promise<boolean> {
   const { job, updateSet } = review;
+  const since = markedSince(review);
   const go = { label: `Push to ${job.origin}` };
   const stop = { label: 'Cancel' };
   const details = [
@@ -101,11 +104,13 @@ async function confirmed(review: Review): Promise<boolean> {
     `Scope: ${review.scope?.name ?? 'unknown'}`,
     `Update set: ${updateSet ? `${updateSet.name} (${updateSet.state})` : 'unknown'}`,
     `Revision: ${review.remoteRevision}`,
+    ...(since ? [markedText(since)] : []),
     ...hiddenChanges(review.remote, review.local),
   ].map(label => ({ label }));
   for (;;) {
     const chosen = await vscode.window.showQuickPick([...details, go, stop], {
-      title: 'Review this push', placeHolder: 'An edit made on the instance at the same moment can still be overwritten.', ignoreFocusOut: true,
+      // Typing filters the rows. The title stays.
+      title: 'Review this push' + (since ? `. ${markedTitle(since)}` : ''), placeHolder: 'An edit made on the instance at the same moment can still be overwritten.', ignoreFocusOut: true,
     });
     // The details are only there to be read.
     if (!chosen || chosen === go || chosen === stop) return chosen === go;

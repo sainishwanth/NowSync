@@ -126,7 +126,7 @@ export class Demo {
   }
   /** Why the service would refuse a push of this file now. */
   problems(file) {
-    return [this.instance.production && 'this is a production instance, which is read-only',
+    return [this.instance.production && 'the production check blocked this push. Only for a known development or test instance: nowsync push not-production <origin>. If it is already marked, update the clients and review again',
       this.instance.defaultSet && 'the current update set is Default. Choose another one in ServiceNow',
       this.stale(file) && 'the text on the instance has changed. Run :NowSyncLocal conflict'].filter(Boolean);
   }
@@ -647,7 +647,7 @@ export class Demo {
   }
   advise(file, view, saved, done) {
     if (view?.push && view.blocked) return this.stale(file) ? {label: 'Compare the two texts', say: 'Blocked. Nothing was sent, so nobody loses their work.', run: 'conflict'}
-      : this.instance.production ? {label: 'Use a development instance', say: 'Blocked. Production is read-only.', run: 'fix'}
+      : this.instance.production ? {label: 'Use a development instance', say: 'Blocked. NowSync treats this instance as production.', run: 'fix'}
       : {label: 'Choose another update set', say: 'Blocked. Default is never used.', run: 'fix'};
     if (view?.push) return {label: 'Approve and push', say: 'Check the user, update set and diff. Nothing has been sent yet.', run: 'approve'};
     if (view?.name === 'conflict') return {label: 'Keep my text', say: 'Your text on the left, theirs on the right. You decide.', run: 'keep'};
@@ -796,7 +796,7 @@ export class Demo {
   }
   shellBlocked(file, print) {
     const {production, defaultSet} = this.instance, stale = this.stale(file), state = stale ? 'conflict' : 'held';
-    const problems = [production && ['production', 'this is a production instance, which is read-only; push to a development instance'],
+    const problems = [production && ['production', 'the production check blocked this push; only for a known development or test instance: nowsync push not-production <origin>. If it is already marked, update the clients and review again'],
       defaultSet && ['default_set', 'the current update set is the Default set of its scope; choose another one in ServiceNow and push again'],
       stale && ['stale_base', 'the text on the instance has changed; compare with nowsync diff <file> and choose with nowsync conflict <file>']].filter(Boolean);
     if (!problems.length) return false;
@@ -808,7 +808,7 @@ export class Demo {
   shellPush(file, print) {
     if (file.disk === file.base) return print('Nothing to push: the file is the same as its base');
     print(`Checked push ${origin} ${file.table}/${file.id}.script`, 'revision ' + file.now, 'User: ' + named.user, 'Scope: ' + named.scope,
-      'Update set: ' + this.set + ' in progress', 'Production: ' + this.instance.production, ...this.unified(file));
+      'Update set: ' + this.set + ' in progress', 'Treat as production: ' + this.instance.production, ...this.unified(file));
     if (this.shellBlocked(file, print)) return;
     this.question = {prompt: 'Continue? [y/N] ', done: yes => {
       if (!yes) return print('Not pushed. The text stays in the file');

@@ -16,6 +16,7 @@ var refusals = []string{
 	"the configuration file is not valid JSON or has an unknown setting",
 	"default-editor must be neovim, vscode, emacs, ask or none",
 	"workspace must be an absolute path",
+	"notProduction must hold exact instances like https://name.service-now.com, each with a time",
 	"only neovim, vscode and emacs can be configured",
 	"editor.neovim must start with the absolute path of a program",
 	"editor.vscode must start with the absolute path of a program",
@@ -34,7 +35,11 @@ func FuzzLoad(f *testing.F) {
 	for _, text := range []string{
 		``, `{}`, `null`, `{`, `[]`,
 		`{"defaultEditor":"neovim","workspace":"` + abs + `","editors":{"neovim":["` + abs + `","+{file}"],"vscode":["` + abs + `","{file}"]},"push":{"https://acmedev.service-now.com":{"enabled":true,"defaultSet":false}}}`,
-		`{"editors":{},"push":{}}`,
+		`{"editors":{},"push":{},"notProduction":{}}`,
+		`{"notProduction":{"https://acmedev.service-now.com":"2026-12-28T01:30:00+05:30"}}`,
+		`{"notProduction":{"https://acmedev.service-now.com":"2026-12-28T01:30:00.123456789Z"}}`,
+		`{"notProduction":{"https://SECRET.service-now.com":"2026-12-28T01:30:00Z"}}`,
+		`{"notProduction":{"https://acmedev.service-now.com":"0001-01-01T00:00:00Z"}}`,
 		`{"defaultEditor":"SECRET"}`,
 		`{"SECRET":1}`,
 		`{"workspace":"SECRET"}`,
@@ -64,8 +69,8 @@ func FuzzLoad(f *testing.F) {
 			if !slices.Contains(refusals, err.Error()) {
 				t.Fatalf("refusal is not a fixed one: %q", err)
 			}
-			if err.Error() == refusals[0] && !reflect.DeepEqual(c, Config{}) {
-				t.Fatal("kept part of a file that does not parse")
+			if !reflect.DeepEqual(c, Config{}) {
+				t.Fatal("kept part of a refused file")
 			}
 			return
 		}
@@ -74,6 +79,11 @@ func FuzzLoad(f *testing.F) {
 		}
 		if c.Workspace != "" && (!filepath.IsAbs(c.Workspace) || strings.ContainsFunc(c.Workspace, unicode.IsControl)) {
 			t.Fatal("accepted a workspace that is no path")
+		}
+		for origin, at := range c.NotProduction {
+			if !strings.HasPrefix(origin, "https://") || strings.Count(origin, "/") != 2 || strings.ContainsAny(origin, "* ,?") || !strings.HasSuffix(origin, ".service-now.com") || len(at.Date()) != len("2026-12-28") {
+				t.Fatalf("accepted a statement for %q", origin)
+			}
 		}
 		for editor, command := range c.Editors {
 			if !slices.Contains(Editors, editor) || len(command) == 0 || !filepath.IsAbs(command[0]) {
@@ -101,6 +111,9 @@ func FuzzLoad(f *testing.F) {
 			}
 			if len(x.Push) == 0 {
 				x.Push = nil
+			}
+			if len(x.NotProduction) == 0 {
+				x.NotProduction = nil
 			}
 		}
 		if !reflect.DeepEqual(c, again) {

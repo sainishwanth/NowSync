@@ -60,7 +60,7 @@ Letters, digits, space, dot, underscore and hyphen are kept in a name. Anything 
 
 - It does not sign in for you, and it does not store the session cookie.
 - It does not push when you save. Save, Save All and autosave write the local file only.
-- It does not push to an instance it treats as production. This limit applies to record changes, not to the scope and update set picker. You can still open, refresh, compare, pull and report it.
+- It does not push to an instance it treats as production, unless you [marked that instance as not production](#an-instance-that-nowsync-treats-as-production). This limit applies to record changes, not to the scope and update set picker. You can still open, refresh, compare, pull and report it.
 - It does not call a push atomic. ServiceNow's Table API cannot say "save only if nobody else changed this". Someone else can change the record between the check and the update. The previous text stays in local history.
 - It does not open Workspace pages, lists, or a form that has not been saved. It recognises a saved record on a classic form, including the classic frame inside the navigation shell. A link with no sys_id, such as `/sys_script_include.do?sysparm_query=name=Greeting`, uses the record the saved form is showing. The name in the query does not have to be that record. That query withholds the form's record only when the URL has no sys_id and `sysparm_query` is exactly `sys_id=` plus a different 32-character id. If the URL already has a sys_id and the form is another record, nothing is offered.
 - It does not browse the instance from VS Code. Open a record from the browser, or pull a scope.
@@ -292,7 +292,7 @@ The popup can copy a host-install command. If the clipboard is blocked, select t
 
 Open `https://acmedev.service-now.com` and sign in. Click the NowSync icon, then Connect. The browser asks for access to that origin only. If you decline, the popup says `Site access was declined.` Disconnect is the same button.
 
-The popup then shows the signed-in user, the application scope, the current update set, and `Treat as production` when the instance is read-only. You can connect more than one origin. Each grant is that origin only.
+The popup then shows the signed-in user, the application scope, the current update set, and `Treat as production` when this browser concludes that from the instance. You can connect more than one origin. Each grant is that origin only.
 
 For reads, the service can try another connected browser for the same account and origin if the newest session is unavailable or signed out. It does not switch browsers on a timeout or instance error, or retry a push through another browser.
 
@@ -368,7 +368,7 @@ Push stays off until you enable it for that instance. The origin must be `https:
 nowsync push enable https://acmedev.service-now.com
 ```
 
-Read the question. It says that an overlapping change between the last read and the update can be overwritten, and that the revision check can only detect that afterwards. Production stays read-only. Answer `y` to turn it on. Any other answer leaves it off. `nowsync push disable https://acmedev.service-now.com` turns it off again. In a script, add `--yes` to the enable command. Without a terminal, enable and push refuse to continue unless you passed `--yes`.
+Read the question. It says that an overlapping change between the last read and the update can be overwritten, and that the revision check can only detect that afterwards. If NowSync treats the instance as production, it is refused unless you marked it as described below. The command asks the connected browsers. Without one it cannot tell, and you can still turn push on. Every push is checked again. Answer `y` to turn it on. Any other answer leaves it off. `nowsync push disable https://acmedev.service-now.com` turns it off again. In a script, add `--yes` to the enable command. Without a terminal, enable and push refuse to continue unless you passed `--yes`.
 
 Use an in-progress update set. NowSync blocks a set marked as default even if renamed, and any set named `Default` (ignoring case and surrounding spaces). It checks at review and again before sending. A missing or unreadable `is_default` flag blocks approval (`default_set_unknown`); the old `defaultSet` setting cannot override this. The application scope must match the record and the signed-in user must match the one who opened the file. Changing scope or update set invalidates the approval, not the connection. Start a fresh review.
 
@@ -379,11 +379,11 @@ nowsync push <file>
 ```
 
 1. Save the file first. Unsaved text is not pushed.
-2. Read the review. It shows the instance, record, user, scope, update set, revision, whether the instance is production, and a diff of the server text and the file. Hidden characters are shown as the codes above, including when you redirect the review. That diff is for reading. It is not a patch.
+2. Read the review. It shows the instance, record, user, scope, update set, revision, whether NowSync treats the instance as production, and a diff of the server text and the file. Hidden characters are shown as the codes above, including when you redirect the review. That diff is for reading. It is not a patch.
 3. If the review lists a problem, nothing is sent. Fix that problem and start again.
 4. Answer `y` to send the reviewed field once. Any other answer cancels the push. Nothing is sent.
 
-The review expires after five minutes. The update is not sent again, including when the page goes away after the request. A failure after the request is unknown, not a clean refusal.
+The review expires after five minutes, or when the clock of the computer is set back to before the review. The update is not sent again, including when the page goes away after the request. A failure after the request is unknown, not a clean refusal.
 
 The command prints a job id, a state, and two lines, `Value` and `Capture`. Exit code 0 means the state is `verified`. Exit code 9 means you did not answer `y`, or the job that came back is not `verified`. It is not the code for every failure. If the review cannot be printed, the command exits with 1 and does not send. If the stage, the review, or the commit fails, the exit code is 1, 4, 5, 6, 7 or 8, or 9 when the service refused the request.
 
@@ -402,6 +402,33 @@ The command prints a job id, a state, and two lines, `Value` and `Capture`. Exit
 `nowsync jobs` lists jobs. `nowsync history <file>` lists text that was replaced. The newest 50 entries of a file are kept. Entries older than 90 days are removed. `nowsync history <file> --show <id>` prints one saved text. On a terminal, hidden characters are shown as the codes above. If you redirect it, the bytes are exact.
 
 `nowsync conflict <file> --keep local` keeps your file and bases it on the current instance revision, so you can push it. `--keep remote` replaces the file with the instance text and keeps your text in history. The diff it shows first uses the same codes as a push review, including when you redirect it.
+
+### An instance that NowSync treats as production
+
+NowSync reads the property `glide.installation.production` in the signed-in browser. The property can be true or unavailable. A development or test instance is often a clone, so it can still say `true`. If the read fails, NowSync errs on the side of production. If the read gives no usable value, NowSync also looks at the host name. It cannot tell you which of these was the reason. If several browsers are connected to the instance, one that says production is enough.
+
+NowSync does not push to such an instance. If you know that it is a development or test instance, mark it on your computer:
+
+```text
+nowsync push not-production https://acmedev.service-now.com
+```
+
+The instance must be open in a connected browser, so that NowSync can ask. Read the text, then type the full host name, here `acmedev.service-now.com`. Anything else changes nothing. The command needs a terminal and has no `--yes`.
+
+- The mark is for this one instance and for you on this computer. Nothing changes on the instance.
+- It does not enable push. Run `nowsync push enable` too.
+- A push changes the instance for everyone who works on it. Every other check stays.
+- Each review says: "NowSync treats this instance as production. You marked it as not production on 2026-12-28." `nowsync doctor` lists the marks.
+- The browser popup shows the assessment of the browser, not your mark. It can still say `Treat as production`.
+- A review is only good for the decision and the mark that it showed. If either is another one when you answer, the push is held. Review again.
+- A personal developer instance needs no mark, and the command stores nothing for it.
+- Editors cannot set the mark. Update the program and the editor package together: an older editor package cannot use the mark. An older browser extension can stay, because the browser does not decide about the mark.
+
+The mark stays until you remove it. A push that is waiting for your answer is then not sent. NowSync looks at the mark for the last time right before it hands the update to the browser. After that, removing the mark does not stop the update:
+
+```text
+nowsync push not-production https://acmedev.service-now.com --remove
+```
 
 ### Recover or remove job text
 
@@ -500,7 +527,7 @@ Open a file from the browser. The status bar shows the connection, the instance,
 | NowSync: Reconnect | Start the connection again. It does not repeat a push |
 | NowSync: Open workspace folder | Open the NowSync folder |
 
-On push, save first. The diff opens with the instance, record, user, scope, update set and revision. Choose Push to …. Escape or Cancel sends nothing. The review ends if the connection changes, and it expires after five minutes. The result uses the same states: Verified, Saved with capture not proven, Rejected, Held, Conflict, and Unknown. On Unknown, do not push again. Check that job in the queue. A check while the record is unchanged stays unknown until 120 seconds after the send.
+On push, save first. The diff opens with the instance, record, user, scope, update set and revision. Choose Push to …. Escape or Cancel sends nothing. The review ends if the connection changes, and it expires after five minutes or when the clock is set back. The result uses the same states: Verified, Saved with capture not proven, Rejected, Held, Conflict, and Unknown. On Unknown, do not push again. Check that job in the queue. A check while the record is unchanged stays unknown until 120 seconds after the send.
 
 Keep my text leaves the file and bases it on the new revision. Keep the instance text replaces the file and moves your text to history. No choice changes nothing.
 
@@ -525,6 +552,12 @@ Version 0.2.0 does not know Emacs and refuses settings that name it. Before you 
 ```text
 nowsync config set default-editor
 nowsync config set editor.emacs
+```
+
+Version 0.2.1 and older refuse settings that mark an instance as not production. `nowsync doctor` lists the marks. `nowsync install --rollback` to such a version stops before it changes anything. Remove each mark first:
+
+```text
+nowsync push not-production https://acmedev.service-now.com --remove
 ```
 
 ```text

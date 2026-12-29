@@ -105,7 +105,9 @@ with R in the explorer. Files already written remain on disk.
 PUSH                                                     *nowsync-client-push*
 
 Pushing is off until you run `nowsync push enable <origin>` for the instance.
-Production instances are read-only.
+An instance that NowSync treats as production is read-only, unless you marked
+it with `nowsync push not-production <origin>` in a terminal. The review then
+says so.
 
 Save the file first: a modified buffer is refused. The review opens in a new
 tab. The upper window shows the instance, user, scope, update set and

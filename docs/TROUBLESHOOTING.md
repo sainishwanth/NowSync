@@ -105,9 +105,21 @@ Each line is `Problem` and `Next`. Do what `Next` says.
 
 Symptom: `cannot read the configuration file`, or the file is not valid JSON or has an unknown setting. Next: correct or delete the settings path.
 
-Cause: `config.json` is unreadable or has a key the program does not know.
+Cause: `config.json` is unreadable or has a key the program does not know. A program of version 0.2.1 or older does not know `notProduction`.
 
-Fix: `nowsync config list`. If it cannot load the file, fix the JSON or delete that file. The next command uses defaults. Push settings are in that file. Copy it first if you still need them.
+Fix: `nowsync config list`. If it cannot load the file, fix the JSON or delete that file. The next command uses defaults. Push settings are in that file. Copy it first if you still need them. If you went back to an older program, return to the newer one, run `nowsync push not-production <origin> --remove` for each marked instance, and go back again.
+
+Symptom: `Rollback to X stopped. That version cannot read settings with an instance marked as not production.`
+
+Cause: The previous program does not know the mark. Nothing was changed, and the service still runs.
+
+Fix: Run the listed `nowsync push not-production <origin> --remove` commands, then `nowsync install --rollback` again.
+
+Symptom: `another nowsync is changing the settings`
+
+Cause: Another command kept `config.json.lock` for five seconds. The file itself can stay; only a running program locks it.
+
+Fix: Try again. If it stays, end the other `nowsync` command.
 
 Symptom: `the running service has version X, this program Y`. Next: `nowsync stop`.
 
@@ -319,7 +331,7 @@ Fix: After the command has exited, delete that file.
 
 ## Push
 
-Read the review before you answer `y`. It names the instance, user, scope, update set, revision and whether the instance is production, then a diff. Characters that can hide or reorder text are shown as codes, such as `<U+001B>`. Any answer other than `y` sends nothing and exits with 9. `nowsync push enable` does the same.
+Read the review before you answer `y`. It names the instance, user, scope, update set, revision and whether NowSync treats the instance as production, then a diff. Characters that can hide or reorder text are shown as codes, such as `<U+001B>`. Any answer other than `y` sends nothing and exits with 9. `nowsync push enable` does the same.
 
 Exit code 0 means the job is `verified`. Exit code 9 means the job that came back is not `verified`, or you did not answer `y`. A review that cannot be printed exits with 1, and nothing is sent. If the stage, the review, or the commit fails, the exit code is 1, 4, 5, 6, 7 or 8. It is 9 only when that failure is the service refusing the request. The message is the reason.
 
@@ -335,7 +347,7 @@ Exit code 0 means the job is `verified`. Exit code 9 means the job that came bac
 
 `nowsync job reconcile <id>` checks the instance without resending. Use it for an unknown job or an interrupted send or verification. Matching text can be confirmed immediately. If an unacknowledged push left the record unchanged, check again at least 120 seconds after dispatch: only then can an unchanged record give `rejected` with `not_saved`. An unreadable record or a revision older than the one the instance confirmed still leaves the result unknown, even after that wait.
 
-The job line names the problem, for example `production`, `wrong_scope`, `default_set`, `unsaved_edits` or `delivery_unknown`. Do what the sentence on screen says. Production stays read-only. The current update set must be in progress and must not be Default. The application scope must be the record's scope. Save the file before you push. Saving does not push. If the commit fails, the command also prints `Check job <id> before another push.` Look at that job before you send the record again.
+The job line names the problem, for example `production`, `wrong_scope`, `default_set`, `unsaved_edits` or `delivery_unknown`. Do what the sentence on screen says. `production` means that the production check blocked the push: NowSync treats the instance as production, or that decision or your mark is not the same as in the review. Only for a known development or test instance, such as a clone, run `nowsync push not-production <origin>` in a terminal. If you did that and an editor still says `production`, update the editor package. If the mark or the answer of a browser changed after the review, review again. The current update set must be in progress and must not be Default. The application scope must be the record's scope. Save the file before you push. Saving does not push. If the commit fails, the command also prints `Check job <id> before another push.` Look at that job before you send the record again.
 
 Use an in-progress update set. NowSync blocks a set marked as default even if renamed, and any set named `Default` (ignoring case and surrounding spaces). It checks at review and again before sending. A missing or unreadable `is_default` flag blocks approval (`default_set_unknown`); the old `defaultSet` setting cannot override this. Update and reload the browser extension first: older extensions omit the flag. If it is still missing, check whether your account can read `sys_update_set.is_default`. After a scope or set change, review again.
 

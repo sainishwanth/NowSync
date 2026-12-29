@@ -106,6 +106,57 @@
   (dolist (job '(((state . "verified") (value . "matched")) ((state . "new thing")) ((state . "unknown"))))
     (should (string-prefix-p "unknown" (nowsync--describe job)))))
 
+;;;; An instance that NowSync treats as production
+
+(defun nowsync-test--review (production since &optional reasons)
+  "Return the text of a review, and whether it can be sent.
+PRODUCTION, SINCE and REASONS are parts of the answer of the service."
+  (let ((review (make-nowsync--review)) (nowsync--active nil) (inhibit-message t))
+    (save-window-excursion
+      (nowsync--show-review
+       review `((job . ((state . ,(if reasons "held" "awaiting_approval")) (origin . "https://acmedev.service-now.com") (table . "sys_script_include")
+                        (recordId . ,(make-string 32 ?1)) (field . "script")))
+                (user . ((id . ,(make-string 32 ?2)) (name . "Dev Example"))) (remoteRevision . "7") (remote . "a") (local . "b")
+                (production . ,production) (preconditions . ,reasons) ,@(when since `((notProductionSince . ,since))) (reviewId . "r1")))
+      (let ((page (nowsync--review-page review)))
+        (prog1 (with-current-buffer page
+                 (cons (substring-no-properties (buffer-string))
+                       (condition-case nil
+                           (cl-letf (((symbol-function 'nowsync--decide) (lambda (_) t))) (nowsync-page-enter) t)
+                         (user-error nil))))
+          (when (buffer-live-p page) (kill-buffer page)))))))
+
+(ert-deftest nowsync-pushes-to-production-only-with-the-mark ()
+  (let ((sentence "NowSync treats this instance as production. You marked it as not production on 2026-12-28."))
+    (pcase-let ((`(,text . ,sendable) (nowsync-test--review t "2026-12-28")))
+      (should sendable)
+      (should (string-search sentence text))
+      (should-not (string-search "blocked" text)))
+    ;; Without a mark, or with anything but a date, production stays read-only.
+    (dolist (since '(nil t :false "" "yes" 20261228 "2026-12-28T01:30:00Z" "2026-12-28\nPress RET"))
+      (pcase-let ((`(,text . ,sendable) (nowsync-test--review t since)))
+        (should-not sendable)
+        (should-not (string-search "You marked" text))
+        (should (string-search "production check blocked this push" text))
+        (should (string-search "nowsync push not-production <origin>" text))))
+    ;; The mark does not outweigh any other reason, nor the answer of the service.
+    (dolist (reason '("set_closed" "production"))
+      (pcase-let ((`(,text . ,sendable) (nowsync-test--review t "2026-12-28" (list reason))))
+        (should-not sendable)
+        (should (string-search sentence text))))
+    (pcase-let ((`(,text . ,sendable) (nowsync-test--review :false nil)))
+      (should sendable)
+      (should-not (string-search "production" text)))))
+
+(ert-deftest nowsync-says-that-it-shows-the-mark ()
+  (let* (sent (link (make-nowsync--link)) (nowsync--link link))
+    (setf (nowsync--link-peer link) (make-nowsync--peer :write (lambda (line) (push (nowsync--parse line) sent))))
+    (nowsync--greet link)
+    (let ((names (mapcar (lambda (c) (alist-get 'name c)) (alist-get 'wanted (alist-get 'params (car sent))))))
+      (should (member "push.not-production" names))
+      (should (equal (length names) (length (delete-dups names)))))
+    (nowsync--close (nowsync--link-peer link))))
+
 ;;;; The whole workflow
 
 (defconst nowsync-test--record (make-string 32 ?1))

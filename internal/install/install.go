@@ -93,6 +93,9 @@ func (f *Folder) Program() string { return filepath.Join(f.Dir, executable("nows
 
 func (f *Folder) Previous() string { return filepath.Join(f.Dir, executable("nowsync-previous")) }
 
+// PreviousVersion is the version that Rollback would go back to.
+func (f *Folder) PreviousVersion() string { return f.load().Previous.Version }
+
 // build identifies a program that was put here.
 type build struct {
 	Version string `json:"version"`

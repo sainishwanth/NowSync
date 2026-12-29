@@ -288,11 +288,9 @@ func (a app) config() int {
 	}
 	switch a.action {
 	case "set":
-		if e = c.Set(a.args[0], a.args[1:]); e != nil {
+		c, e = config.Update(a.places.Config, func(c *config.Config) error { return c.Set(a.args[0], a.args[1:]) })
+		if e != nil {
 			return a.fail(e, 1)
-		}
-		if config.Save(a.places.Config, c) != nil {
-			return a.fail(errors.New("cannot write "+a.places.Config), 1)
 		}
 		return a.print(c, line(c, a.args[0]))
 	case "get":

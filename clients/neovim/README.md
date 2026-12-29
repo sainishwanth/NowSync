@@ -124,7 +124,9 @@ a report, rescan with `R` and check open buffers. Neither action pushes.
 ### Push
 
 Allow it once per instance with `nowsync push enable <origin>`, which explains
-the limit of the check. Production instances stay read-only.
+the limit of the check. An instance that NowSync treats as production stays
+read-only, unless you marked it with `nowsync push not-production <origin>` in a
+terminal. The review then says so.
 
 1. Save the file and run `:NowSyncLocal push`.
 2. Read the review. It shows the instance, user, scope, update set, revision

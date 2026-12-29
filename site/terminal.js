@@ -48,7 +48,7 @@ function instance() {
   const file = Object.values(demo.files).find(file => file.name === 'GreetingService');
   const set = (name, text) => { if (show(name).textContent !== text) show(name).textContent = text; };
   set('revision', String(file.now));
-  set('set', demo.set.replace(/ \(.*/, '') + (demo.instance.production ? ' (production)' : ''));
+  set('set', demo.set.replace(/ \(.*/, '') + (demo.instance.production ? ' (treated as production)' : ''));
   set('captured', demo.entries.map(file => file.name).join(', ') || 'Nothing yet');
   if (file.remote === shown) return;
   const before = shown.split('\n'), lines = file.remote.split('\n');

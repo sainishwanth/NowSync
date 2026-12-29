@@ -35,7 +35,7 @@ func available(kind p.Kind) []p.Capability {
 		list = append(list, p.Capability{Name: "job.changed", Version: 1})
 	}
 	if kind != "browser" {
-		for _, name := range []string{"job.reconcile", "edit.cancel", "job.list", "history.list", "history.read", "conflict.resolve", "edit.stage", "edit.review", "edit.commit", "push.status", "report.updates"} {
+		for _, name := range []string{"job.reconcile", "edit.cancel", "job.list", "history.list", "history.read", "conflict.resolve", "edit.stage", "edit.review", "edit.commit", "push.status", p.NotProduction, "report.updates"} {
 			list = append(list, p.Capability{Name: name, Version: 1})
 		}
 	}

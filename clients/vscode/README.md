@@ -36,7 +36,7 @@ The status bar shows the connection, the instance, when the file differs from wh
 
 ## Push
 
-Push is off for an instance until you turn it on with `nowsync push enable <origin>`, which explains its limit: an edit made on the instance at the same moment can still be overwritten. Production is read-only.
+Push is off for an instance until you turn it on with `nowsync push enable <origin>`, which explains its limit: an edit made on the instance at the same moment can still be overwritten. An instance that NowSync treats as production is read-only, unless you marked it with `nowsync push not-production <origin>` in a terminal. The title and the list of the review then say so.
 
 1. Save the file. Unsaved text is refused.
 2. Run **NowSync: Push saved file…**. The changes open as a diff, with a list of the instance, record, user, scope, update set and revision. The list also names what a diff can hide: different line endings (`LF`, `CRLF` or `mixed CRLF and LF`), an added or removed final newline (`[noeol]` means there is none), and a whitespace-only change.

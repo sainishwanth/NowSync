@@ -52,6 +52,7 @@ type ConflictResolveResult struct {
 	State    LocalState `json:"state"`
 }
 type Count = uint32
+type Date = string
 type Disabled struct {
 	Name   Key    `json:"name"`
 	Reason Reason `json:"reason"`
@@ -103,19 +104,20 @@ type EditReviewRequest struct {
 	Params  EditReviewParams `json:"params"`
 }
 type EditReviewResult struct {
-	Base           Text       `json:"base"`
-	ExpiresAt      *Time      `json:"expiresAt,omitempty"`
-	Guard          Guard      `json:"guard"`
-	Job            Job        `json:"job"`
-	Local          Text       `json:"local"`
-	Preconditions  []Outcome  `json:"preconditions"`
-	Production     Boolean    `json:"production"`
-	Remote         Text       `json:"remote"`
-	RemoteRevision Revision   `json:"remoteRevision"`
-	ReviewID       *Key       `json:"reviewId,omitempty"`
-	Scope          *Scope     `json:"scope,omitempty"`
-	UpdateSet      *UpdateSet `json:"updateSet,omitempty"`
-	User           User       `json:"user"`
+	Base               Text       `json:"base"`
+	ExpiresAt          *Time      `json:"expiresAt,omitempty"`
+	Guard              Guard      `json:"guard"`
+	Job                Job        `json:"job"`
+	Local              Text       `json:"local"`
+	NotProductionSince *Date      `json:"notProductionSince,omitempty"`
+	Preconditions      []Outcome  `json:"preconditions"`
+	Production         Boolean    `json:"production"`
+	Remote             Text       `json:"remote"`
+	RemoteRevision     Revision   `json:"remoteRevision"`
+	ReviewID           *Key       `json:"reviewId,omitempty"`
+	Scope              *Scope     `json:"scope,omitempty"`
+	UpdateSet          *UpdateSet `json:"updateSet,omitempty"`
+	User               User       `json:"user"`
 }
 type EditStageMethod = string
 type EditStageParams struct {
@@ -782,10 +784,11 @@ type PushStatusRequest struct {
 	Params  PushStatusParams `json:"params"`
 }
 type PushStatusResult struct {
-	DefaultSet Boolean `json:"defaultSet"`
-	Enabled    Boolean `json:"enabled"`
-	Guard      Guard   `json:"guard"`
-	Origin     Origin  `json:"origin"`
+	DefaultSet         Boolean `json:"defaultSet"`
+	Enabled            Boolean `json:"enabled"`
+	Guard              Guard   `json:"guard"`
+	NotProductionSince *Date   `json:"notProductionSince,omitempty"`
+	Origin             Origin  `json:"origin"`
 }
 type RPC = string
 type Reason = string
