@@ -128,7 +128,8 @@ test('background form-fields reads only the inspected record for connected origi
     chrome.sender(tab)
   );
   assert.equal(forged.problem,'not_allowed');
-  assert.equal(chrome.scripts.size,1,'still connected');
+  assert.equal(chrome.scripts.size,2,'still connected');
+  assert.ok(chrome.scripts.has('nowsync-form-fields') && chrome.scripts.has('nowsync-command-palette'));
 });
 
 test('background form-fields returns unsaved without API request on new record',async()=>{
@@ -222,7 +223,7 @@ for (const phase of ['start','connect']) {
     const replies=[];
     if (phase==='connect') chrome.runtime.onMessage.emit({do:'connect',origin},{id:chrome.runtime.id},r=>replies.push(r));
     await new Promise(setImmediate);
-    assert.deepEqual(chrome.injected.map(i=>i.tabId),[failed.id,hung.id,tab.id]);
+    assert.deepEqual(chrome.injected.map(i=>i.tabId),[failed.id,failed.id,hung.id,hung.id,tab.id,tab.id]);
     assert.ok(service.received.some(([method])=>method==='provider.register'));
     if (phase==='connect') assert.deepEqual(replies,[{}]);
     chrome.runtime.onMessage.emit({do:'form-fields'},chrome.sender(tab),r=>replies.push(r));
@@ -332,4 +333,28 @@ test('permissions lost while the worker was asleep also clear saved access',asyn
   await new Promise(setImmediate);
   assert.deepEqual(chrome.storage.local.data.origins,[]);
   assert.equal(chrome.alarms.list.has('reconnect'),false);
+});
+
+test('no value leaves the worker while the page of the form is still being read',async()=>{
+  const {tab,instance,fields}=await connected();
+  tab.loading=true;
+  assert.deepEqual(await fields(),{problem:'no_record'});
+  assert.deepEqual(instance.calls,[],'nothing is even asked');
+});
+
+test('the worker finds the password fields itself, before and after the read, whatever the message says',async()=>{
+  const {tab,instance,fields}=await connected();
+  for (const name of ['pin','code','shut','late']) instance.tables.incident[0][name]='private';
+  tab.labels=[...tab.labels,'label.incident.pin'];
+  tab.types={'label.incident.pin':'password2'};
+  tab.passwordInputs=['incident.code','sys_readonly.incident.shut'];
+  instance.before=path=>{
+    if (!path.includes('/incident/')) return;
+    tab.labels=['label.incident.short_description','label.incident.late']; // pin is gone
+    tab.types['label.incident.late']='password';
+  };
+  const reply=await fields();
+  assert.doesNotMatch(JSON.stringify(reply),/private/);
+  for (const name of ['pin','code','shut','late']) assert.deepEqual(reply.fields.find(f=>f.name===name),{name,hidden:true});
+  assert.ok(reply.fields.some(f=>f.name==='priority' && f.value==='2'));
 });

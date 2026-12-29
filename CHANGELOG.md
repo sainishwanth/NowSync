@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The browser has a command palette on a connected instance. Press Alt+Shift+K, or **Command palette** in the popup. It runs the actions for the open record, opens plain lists, and searches scripts. A typed table name opens its list, filtered if you add a number or a sys_id. New records and direct record links are offered only for the supported script tables and the table of the open form, because a page with any other name could do something as soon as it opens. Typing sends no request to the instance.
+
+- The palette stays open with its text when only the URL around the form changes, and closes when the form itself changes. If a dialog of the page keeps the keyboard, the palette closes and the NowSync button says why. It opens again at the first try after the page has replaced its content. Alt+Shift+F moves from the palette to the fields panel. The key that closes the palette does not reach the page. **Command palette** in the popup no longer closes an open palette. A busy page is called busy. Typing is quicker on very large pages.
+
+- The fields panel reads nothing until the page of the form has loaded, so a password field that arrives late is not taken for a normal one. The background worker now finds the password fields itself and gives no values to a half-loaded form. A password field that the form adds later is hidden again.
+
 - Right before a push the browser extension asks once more who is signed in, together with the current update set, and sends nothing if the user changed since its first check. Before, a new sign-in or an impersonation in another tab within these few requests could save the text as the new user. The 18 seconds for a push now also include the time to store its marker. So a computer that sleeps in that step can no longer send the update later than the marker counts.
 
 - A push is held at the review, with the reason `set_scope_unknown`, when NowSync cannot read which application the current update set belongs to. Before, you could approve it, and it was then always refused with a text that blamed the instance. The popup then takes no scope from your preferences for such a set either. Every client explains the reason. An older `nowsync` command refuses the reply and also cannot list the jobs while one of them has this reason.

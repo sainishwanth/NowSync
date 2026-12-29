@@ -1,4 +1,4 @@
-import type {FieldOpenResult,Instance} from '../../../contracts/v1/types.js';
+import type {Instance} from '../../../contracts/v1/types.js';
 import {fieldsOf,isOrigin,outcomeOf} from './contract.js';
 import {inspect} from './inspect.js';
 import {find,values,kinds,type Field} from './lookup.js';
@@ -9,6 +9,7 @@ import {pickerScopes,type PickerCurrent,type SwitchResult,type SwitchTarget} fro
 import {lastSwitch,matches,pair,type Pair} from './set-history.js';
 import {setList,deniedText,tableDenied,scopeDenied,currentHidden,type Known} from './set-list.js';
 import {action,el,make,shown} from './popup-dom.js';
+import {advice,editorName,explain,moved,paletteProblem,searchNotice,searchProblem,type Outcome} from './wording.js';
 const refresh = el('refresh') as HTMLButtonElement;
 const wrap = el('wrap') as HTMLInputElement;
 wrap.onchange = () => el('source').classList.toggle('nowrap', !wrap.checked);
@@ -85,42 +86,10 @@ async function read() {
 const connect = el('connect') as HTMLButtonElement, open = el('open') as HTMLButtonElement;
 const feedback = el('feedback');
 const send = (message:object)=>chrome.runtime.sendMessage(message);
-const advice:Record<string,string> = {
-  missing:'Native host unavailable. Install NowSync for this browser.',
-  failed:'The native host failed. Run nowsync doctor and refresh.',
-  connecting:'Reconnecting to NowSync. Try again.',
-  extension_old:'Update the NowSync extension and reload it.',
-  service_old:'Update the NowSync service and restart it.',
-  invalid_params:'The service refused this request. Check the supported instance domain and update NowSync.',
-  not_signed_in:'Sign in to the instance and refresh.',
-  tab_unavailable:'Open a tab on the instance and refresh.',
-  instance_unavailable:'Check the instance and Table API access.',
-  not_connected:'Connect this instance first.',
-  no_record:'Open the form of a saved script or widget and refresh.',
-  identity_changed:'Your account changed. Refresh and open again.',
-  timeout:'The request timed out. Try again.',
-  too_large:'The record exceeds the size limit.',
-  invalid_reply:'Unexpected response. Nothing from it is shown.'
-};
-type Outcome = {result?:FieldOpenResult,problem?:string,host?:string,access?:string};
 type State = Outcome & {origin?:string,editor?:string,doubleClick?:boolean,connected:boolean,look:Look,instance?:Instance,last?:Outcome,recovery?:SwitchResult};
-const editorName = (name?:string)=>name === 'neovim' ? 'Neovim' : name === 'vscode' ? 'VS Code' : name === 'emacs' ? 'Emacs' : 'the editor';
-function explain({result:r,problem,host,access}:Outcome) {
-  el('install').hidden = host !== 'missing';
-  if (host && host !== 'ready') return advice[host];
-  if (problem === 'field_unavailable') return access === 'hidden' ? 'The API hid this field. Check field permissions.'
-    : access === 'denied' ? 'Access denied. Check Table API permissions.' : 'Record or field missing. Refresh the form.';
-  if (problem) return advice[problem] ?? 'NowSync refused the request. Run nowsync doctor and try again.';
-  if (!r) return '';
-  const name = editorName(r.editor);
-  const route = {
-    delivered:'Opened in '+name+'.', launched:'Started '+name+'. Waiting for it to open the file.',
-    choose:'Choose an editor and open again.', none:'File only.',
-    not_found:'Editor not found. Choose another editor.', not_configured:'Editor not configured. Choose another editor.',
-    no_answer:'The editor did not confirm. Check the editor or choose another.'
-  };
-  return [r.state === 'local_changes' && 'Local changes kept.',route[r.route],
-    r.choices.length && 'Available editors include '+r.choices.map(editorName).join(', ')+'.',r.path].filter(Boolean).join(' ');
+function tell(outcome:Outcome) {
+  el('install').hidden = outcome.host !== 'missing';
+  feedback.textContent = explain(outcome);
 }
 el('command').textContent = 'nowsync host install --browser chrome --extension-id '+chrome.runtime.id;
 el('copy').onclick = async ()=>{
@@ -176,11 +145,19 @@ async function connection() {
     const reply = await send({do:'toggle-fields',origin,tabId,via:'popup'}).catch(()=>undefined);
     if (!reply || reply.problem) feedback.textContent = 'Could not identify a classic form in this tab.';
   };
+  const paletteBtn = el('palette-btn') as HTMLButtonElement;
+  paletteBtn.hidden = !connected;
+  paletteBtn.onclick = async ()=>{
+    const reply = await send({do:'command-palette',origin,tabId}).catch(()=>undefined);
+    // While the popup is open, it gets the keys and not the palette.
+    if (reply && !reply.problem) window.close();
+    else feedback.textContent = paletteProblem(reply?.problem);
+  };
   editor.value = state.editor ?? '';
   label();
   el('actions').hidden = !connected || !record;
   offer(record?.table);
-  feedback.textContent = explain(state.problem || state.host && state.host !== 'ready' ? state : state.last ?? state);
+  tell(state.problem || state.host && state.host !== 'ready' ? state : state.last ?? state);
   ++switcherTurn;
   if (connected && tabId != null) void setupSwitcher(tabId, origin, state.recovery, instance);
   connect.onclick = async ()=>{
@@ -202,7 +179,7 @@ async function connection() {
     open.disabled = true;
     feedback.textContent = 'Opening saved version…';
     try {
-      feedback.textContent = explain(await send({do:'open',origin,tabId,recordId:record.id,table:record.table,field:field.value,
+      tell(await send({do:'open',origin,tabId,recordId:record.id,table:record.table,field:field.value,
         editor:editor.value}));
     } catch { feedback.textContent = 'Refresh NowSync and try again.'; }
     finally { open.disabled = false; open.focus(); }
@@ -431,7 +408,6 @@ async function setupSwitcher(tabId:number, origin:string, recovery?:SwitchResult
   };
   await show(recovery,knownPair(instance));
 }
-const moved = 'The page changed. Refresh NowSync.';
 
 // Search and values ask the page directly too. A new turn drops what is still on its way.
 let turn = 0, watch:ReturnType<typeof setInterval>|undefined, opened = false;
@@ -463,27 +439,16 @@ function finder(tabId:number, origin:string) {
     el('found').textContent = 'Searching…';
     let message = '';
     try {
-      const {matches,denied,missing,more} = await inPage(tabId,origin,fetch=>find(fetch,text.value));
+      const found = await inPage(tabId,origin,fetch=>find(fetch,text.value));
       if (mine !== turn) return;
-      const names = (tables:string[])=>tables.map(t=>kinds[t]).join(', ')+'.';
-      message = denied.length === Object.keys(kinds).length ? 'Access denied. No script table could be read.' : [
-        matches.length ? matches.length+(matches.length === 1 ? ' script.' : ' scripts.') : 'None that your account can see.',
-        more.length && 'Only the first 50 are shown and more exist: '+names(more),
-        missing.length && 'Not on this instance: '+names(missing),
-        denied.length && 'Could not be read: '+names(denied)].filter(Boolean).join(' ');
-      el('matches').replaceChildren(...matches.map(({table,id,name,scope})=>{
+      message = searchNotice(found);
+      el('matches').replaceChildren(...found.matches.map(({table,id,name,scope})=>{
         const button = action('',()=>chrome.tabs.create({url:`${origin}/${table}.do?sys_id=${id}`}));
         button.replaceChildren(make('span','',...name == null ? ['Name not shown to you'] : shown(name)),' ',
           make('span','kind',kinds[table]+' · ',...scope == null ? ['Scope not shown to you'] : shown(scope)));
         return make('li','',button);
       }));
-    } catch (e) {
-      const outcome = outcomeOf(e);
-      message = outcome === 'invalid_params' ? 'Type 2 to 80 letters, digits, spaces or _ . -'
-        : outcome === 'tab_unavailable' ? moved : advice[outcome] ?? 'The search failed. Try again.';
-      // Reads from workspace pages are not proven to work.
-      if (outcome === 'not_signed_in' || outcome === 'instance_unavailable') message += ' If you are signed in, try again from a classic form.';
-    }
+    } catch (e) { message = searchProblem(outcomeOf(e)); }
     if (mine !== turn) return;
     el('found').textContent = message;
     search.disabled = false;

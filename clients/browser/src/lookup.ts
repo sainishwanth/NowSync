@@ -14,6 +14,9 @@ const labels:Record<string,string> = {sys_script_include:'Script Include', sys_s
 export const kinds:Record<string,string> = Object.fromEntries(supported.map(s => [s.table, labels[s.table] ?? s.table]));
 const shown = 50, parallel = 4;
 
+// Anything else could add a condition or be evaluated by the instance.
+export const canFind = (typed:string) => /^[\p{L}\p{M}\p{Nd} _.-]{2,80}$/u.test(typed.trim());
+
 // Access may change with the account, so an answer counts only if the same user is signed in before and after.
 async function asOneUser<T>(fetch:Fetch, work:() => Promise<T>): Promise<T> {
   const user = await signedIn(fetch), done = await work();
@@ -52,8 +55,7 @@ async function searchTable(fetch:Fetch, table:string, text:string): Promise<Matc
 // find lists the supported scripts whose name contains the text.
 export async function find(fetch:Fetch, typed:string): Promise<{matches:Match[]; denied:string[]; missing:string[]; more:string[]}> {
   const text = typed.trim();
-  // Anything else could add a condition or be evaluated by the instance.
-  if (!/^[\p{L}\p{M}\p{Nd} _.-]{2,80}$/u.test(text)) throw new Refusal('invalid_params');
+  if (!canFind(typed)) throw new Refusal('invalid_params');
   return asOneUser(fetch, async () => {
     const tables = Object.keys(kinds), waiting = [...tables], found = new Map<string,Match[]>(), missing = new Set<string>();
     await Promise.all(Array.from({length:parallel}, async () => {
