@@ -268,7 +268,7 @@ test('a comparison cannot be pushed', async t => {
 });
 
 test('saving one or many files never talks to the instance', async t => {
-  const w = await start(t);
+  const w = await start(t, { 'workspace.resolve': ({ path }) => path === other ? refuse('not_in_workspace') : resolved() });
   await w.service.ask('editor.open', openRequest());
   const before = w.service.sent.length;
   w.type(greeting, 'one');
@@ -279,7 +279,8 @@ test('saving one or many files never talks to the instance', async t => {
   w.save(other);
   w.save(greeting);
   await new Promise(setImmediate);
-  assert.equal(w.service.sent.length, before);
+  // Switching to the second file does a local lookup. Neither save asks the browser.
+  assert.deepEqual(w.service.sent.slice(before).map(m => m.method), ['workspace.resolve']);
 });
 
 test('a verified push clears the difference in the status bar', async t => {

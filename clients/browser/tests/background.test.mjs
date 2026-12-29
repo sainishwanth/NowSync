@@ -31,7 +31,7 @@ test('connecting introduces the browser and registers the instance once',async()
   await connected();
   const [hello]=service.sent('session.hello');
   assert.equal(hello.kind,'browser');assert.equal(hello.major,1);assert.equal(hello.minor,1);
-  assert.deepEqual(hello.wanted.map(w=>w.name),['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','provider.updates','field.open']);
+  assert.deepEqual(hello.wanted.map(w=>w.name),['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','provider.updates','field.open','provider.reviewPage']);
   assert.deepEqual(service.sent('provider.register').map(i=>[i.origin,i.user.id,i.production]),[[origin,ids.user,false]]);
   const s=await state(tab);
   assert.equal(s.connected,true);assert.equal(s.host,'ready');assert.equal(s.instance.user.name,'Dev Example');
@@ -109,6 +109,19 @@ test('lists an update set only for a connected origin',async()=>{
   assert.equal(await outcome({...page,origin:other}),'provider_unavailable');
   assert.equal(await outcome({...page,updateSetId:ids.set+'^ORDERBYname'}),'invalid_params');
   assert.equal(await outcome({...page,limit:5000}),'invalid_params');
+  assert.equal(remote.calls.length,calls);
+});
+test('reviews an update set only for a connected origin and only with names that are no query',async()=>{
+  browser.tab(form);start();await connected();
+  const name='sys_script_include_'+ids.record;
+  remote.tables.sys_update_xml=[{sys_id:ids.other,name,target_name:'Greeting',update_set:ids.set}];
+  const page={origin,updateSetId:ids.set,offset:0,limit:1000};
+  assert.deepEqual((await service.ask('provider.reviewPage',page)).result.entries,[{id:ids.other,name,targetName:'Greeting'}]);
+  assert.deepEqual((await service.ask('provider.reviewPage',{...page,names:[name]})).result.entries,[]);
+  const calls=remote.calls.length, outcome=async params=>(await service.ask('provider.reviewPage',params)).error.data.outcome;
+  assert.equal(await outcome({...page,origin:other}),'provider_unavailable');
+  for (const more of [{updateSetId:ids.set+'^ORDERBYname'},{limit:5000},{limit:0},{offset:-1},{fields:['payload']},{names:[]},{names:name},{names:Array(51).fill(name)},
+    ...['a^b','a,b','javascript:gs.x()','','a b','-a','x'.repeat(161),7].map(bad=>({names:[name,bad]}))]) assert.equal(await outcome({...page,...more}),'invalid_params',JSON.stringify(more).slice(0,80));
   assert.equal(remote.calls.length,calls);
 });
 test('signed out, closed tab and denied fields are told apart',async()=>{
@@ -218,7 +231,7 @@ test('different versions name the side to update and are not retried quickly',as
   mock.timers.tick(30000);await settled();
   assert.equal(browser.ports.length,ports);
 });
-// No operation is optional yet, so these tests ask for an existing one as if it were.
+// These tests ask for a needed operation as if it were optional.
 const needed=['provider.register','provider.read','provider.identity','provider.update','provider.capture','provider.scope','provider.list','field.open'];
 const offers={needed,optional:['provider.updates']};
 const lacks=name=>p=>({major:1,minor:1,enabled:p.wanted.filter(w=>w.name!==name),disabled:[{name,reason:'unavailable'}]});
@@ -237,6 +250,14 @@ test('a service without an optional operation still registers, opens and pushes;
   assert.equal(remote.record.script,'after');
   const calls=remote.calls.length;
   assert.equal(await entries(),'method_not_found');
+  assert.equal(remote.calls.length,calls);
+});
+test('a service from before the review loses only the review',async()=>{
+  const tab=browser.tab(form);service.answers['session.hello']=lacks('provider.reviewPage');start();await connected();
+  assert.equal((await state(tab)).host,'ready');
+  assert.deepEqual(await open(tab),{result:opened});
+  const calls=remote.calls.length;
+  assert.equal((await answered('provider.reviewPage',{origin,updateSetId:ids.set,offset:0,limit:1000})).error?.data.outcome,'method_not_found');
   assert.equal(remote.calls.length,calls);
 });
 test('an optional operation in another version is off too',async()=>{

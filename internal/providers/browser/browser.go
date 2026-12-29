@@ -7,8 +7,10 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"math"
+	"slices"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/sainishwanth/NowSync/internal/domain"
 	p "github.com/sainishwanth/NowSync/internal/protocol"
@@ -24,10 +26,13 @@ type Provider struct {
 	connection string
 	mu         sync.Mutex
 	instance   p.Instance
+	observed   time.Time
 }
 
+// New stores the wall clock only, here and below: the monotonic one stops while
+// the computer sleeps, and an old report would then look new.
 func New(peer Caller, connection string, i p.Instance) *Provider {
-	return &Provider{peer: peer, connection: connection, instance: i}
+	return &Provider{peer: peer, connection: connection, instance: i, observed: time.Now().Round(0)}
 }
 
 // Instance is what the browser last said about its session.
@@ -35,6 +40,13 @@ func (b *Provider) Instance() p.Instance {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.instance
+}
+
+// Observation returns one consistent snapshot without asking the browser.
+func (b *Provider) Observation() (p.Instance, time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.instance, b.observed
 }
 
 // Connection is the name that this session has in the service.
@@ -49,6 +61,7 @@ func (b *Provider) Choose(i p.Instance) bool {
 		return false
 	}
 	b.instance = i
+	b.observed = time.Now().Round(0)
 	return true
 }
 
@@ -78,6 +91,7 @@ func (b *Provider) Describe(ctx context.Context) (domain.Identity, error) {
 	}
 	b.mu.Lock()
 	b.instance = now
+	b.observed = time.Now().Round(0)
 	b.mu.Unlock()
 	return b.identity(now), nil
 }
@@ -202,6 +216,40 @@ func (b *Provider) Updates(ctx context.Context, setID string, offset, limit uint
 		return p.ProviderUpdatesResult{}, domain.IdentityChanged
 	}
 	return got, nil
+}
+
+// ReviewPage reads one page of the entries in an update set with what a review shows.
+// With names it reads the entries of other update sets in progress that have exactly
+// these names. As in Updates, Count includes entries that the user may not see. It also
+// includes OtherCase, the entries of this page whose name differs in case only.
+func (b *Provider) ReviewPage(ctx context.Context, setID string, offset, limit uint32, names []string) (p.ProviderReviewPageResult, error) {
+	instance := b.Instance()
+	q := p.ProviderReviewPageParams{Origin: instance.Origin, UpdateSetID: setID, Offset: offset, Limit: limit}
+	if names != nil {
+		q.Names = &names
+	}
+	reply, err := b.call(ctx, "provider.reviewPage", q)
+	if err != nil {
+		return p.ProviderReviewPageResult{}, err
+	}
+	got := reply.(*p.ProviderReviewPageReply).Result
+	if got.Origin != instance.Origin || got.UpdateSetID != setID || got.Offset != offset || len(got.Entries) > int(limit) || got.Access != "present" && len(got.Entries) != 0 ||
+		got.UpdateSet != nil && got.UpdateSet.ID != setID || got.OtherCase != nil && (names == nil || uint64(*got.OtherCase)+uint64(len(got.Entries)) > uint64(limit)) {
+		return p.ProviderReviewPageResult{}, domain.InvalidReply
+	}
+	for _, e := range got.Entries {
+		if names == nil && e.UpdateSet != nil || names != nil && !matches(e, setID, names) {
+			return p.ProviderReviewPageResult{}, domain.InvalidReply
+		}
+	}
+	if got.UserID != instance.User.ID {
+		return p.ProviderReviewPageResult{}, domain.IdentityChanged
+	}
+	return got, nil
+}
+
+func matches(e p.ReviewRow, setID string, names []string) bool {
+	return e.Name != nil && slices.Contains(names, *e.Name) && e.UpdateSet != nil && e.UpdateSet.ID != setID && e.UpdateSet.State != nil && *e.UpdateSet.State == "in progress"
 }
 
 var access = map[p.Access]domain.Access{"present": domain.Present, "missing": domain.Missing, "hidden": domain.Hidden, "denied": domain.Denied}

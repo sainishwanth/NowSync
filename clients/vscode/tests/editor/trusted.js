@@ -21,6 +21,10 @@ let screen;
 let records = 0;
 
 const status = text => until('status ' + text, async () => await screen.status() === 'NowSync: ' + text);
+const fileStatus = (dirty = false) => until('active record context', async () => {
+  const text = await screen.status();
+  return /^NowSync: acmedev · global · Greeting work · \d+[sm] ago/.test(text) && text.endsWith(' (differs)') === dirty;
+});
 // VS Code does not pop up a message that follows several others at once, but lists it.
 const note = text => until('notification ' + text, async () => {
   if ((await screen.notes()).some(item => item.includes(text))) return true;
@@ -90,7 +94,7 @@ exports.tests = {
     assert.equal(doc.languageId, 'javascript');
     assert.equal(doc.isDirty, false);
     assert.equal(readFileSync(path, 'utf8'), '// 字\r\ntwo');
-    await status(origin);
+    await fileStatus();
   },
 
   async 'a refresh reloads a file without unsaved text'() {
@@ -117,7 +121,7 @@ exports.tests = {
     assert.equal(doc.getText(), 'mine old');
     assert.equal(doc.isDirty, true);
     assert.equal(readFileSync(path, 'utf8'), 'old');
-    await status(origin + ' (differs from instance)');
+    await fileStatus(true);
     await doc.save();
   },
 
@@ -130,7 +134,7 @@ exports.tests = {
     symlinkSync(dirname(path), link);
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(join(link, basename(path))));
     await type(doc, 'mine ');
-    await status(origin + ' (differs from instance)');
+    await fileStatus(true);
     Object.assign(record, { revision: '8', text: 'new' });
     await assert.rejects(nowsync('refresh', path, '--json'), error => error.code === 1 && JSON.parse(error.stdout).cause === 'unsaved');
     assert.equal(doc.getText(), 'mine old');
@@ -203,7 +207,7 @@ exports.tests = {
     // Neither a new connection nor a second push sends it again.
     await run('reconnect');
     await vscode.window.showTextDocument(doc);
-    await status(origin);
+    await fileStatus();
     await run('push');
     await note('no changes to push');
     assert.equal(sent().length, 1);
@@ -223,7 +227,7 @@ exports.tests = {
 
   async 'Save As creates an untracked copy that cannot be pushed'() {
     const { doc, path, record } = await open('Original', 'old');
-    await status(origin);
+    await fileStatus();
     const copy = join(dirname(path), 'Copy.script.js');
     const jobs = await nowsync('jobs', '--json');
     const updates = browser.calls('provider.update').length;
@@ -254,7 +258,7 @@ exports.tests = {
     assert.equal(browser.calls('provider.update').length, updates);
     assert.ok(record.text === 'old');
     await vscode.window.showTextDocument(vscode.Uri.file(path));
-    await status(origin);
+    await fileStatus();
   },
 
   async 'Save All sends nothing'() {
@@ -281,7 +285,7 @@ exports.tests = {
     await status('not connected');
     await type(doc, 'mine ');
     await run('reconnect');
-    await status(origin + ' (differs from instance)');
+    await status('acmedev · browser not connected (differs)');
     assert.equal(doc.getText(), 'mine old');
     await doc.save();
     browser.check();

@@ -29,7 +29,9 @@ local calls = {
   ['edit.review'] = 60000,
   ['edit.stage'] = 40000,
   ['editor.register'] = 10000,
+  ['editor.context'] = 10000,
   ['field.diff'] = 40000,
+  ['field.open'] = 40000,
   ['field.refresh'] = 40000,
   ['history.list'] = 10000,
   ['history.read'] = 10000,
@@ -37,6 +39,8 @@ local calls = {
   ['job.reconcile'] = 60000,
   ['push.status'] = 10000,
   ['report.updates'] = 300000,
+  -- The list, and up to a minute for the look into other update sets.
+  ['review.list'] = 360000,
   ['workspace.resolve'] = 10000,
 }
 -- Starting the service can take 10 seconds.
@@ -136,11 +140,14 @@ local function register(link, done)
 end
 
 local function greet(link)
-  local wanted, needed = {}, vim.tbl_keys(M.handlers)
-  for _, name in ipairs(vim.list_extend(vim.tbl_keys(calls), needed)) do
+  local wanted, needed = {}, {}
+  for name, handler in pairs(M.handlers) do
+    if not handler.optional then table.insert(needed, name) end
+  end
+  for _, name in ipairs(vim.list_extend(vim.tbl_keys(calls), vim.tbl_keys(M.handlers))) do
     wanted[#wanted + 1] = { name = name, version = 1 }
   end
-  -- Not a request: every review here shows when the user marked an instance as not
+  -- Not a request: every push review here shows when the user marked an instance as not
   -- production. Without it the service refuses such a push. An older service does not know it.
   wanted[#wanted + 1] = { name = 'push.not-production', version = 1 }
   -- The same for a review that says when only the revision of the record has changed.

@@ -87,6 +87,15 @@ func (c *Client) ReportUpdates(ctx context.Context, origin string) (p.ReportUpda
 	return r.(*p.ReportUpdatesReply).Result, nil
 }
 
+// ReviewList lists every entry of an update set for a review, also in pages.
+func (c *Client) ReviewList(ctx context.Context, q p.ReviewListParams) (p.ReviewListResult, error) {
+	r, e := c.call(ctx, "review.list", q, 10*time.Minute)
+	if e != nil {
+		return p.ReviewListResult{}, e
+	}
+	return r.(*p.ReviewListReply).Result, nil
+}
+
 func (c *Client) Inspect(ctx context.Context) (p.ServiceInspectResult, error) {
 	r, e := c.call(ctx, "service.inspect", p.ServiceInspectParams{}, slow)
 	if e != nil {

@@ -22,7 +22,7 @@ const minor = 1
 // offers lists what each kind of client may use. It also keeps a browser away
 // from local files and from stopping the service.
 var offers = map[p.Kind][]string{
-	"browser": {"provider.register", "provider.read", "provider.identity", "provider.update", "provider.capture", "provider.scope", "provider.list", "provider.updates", "field.open"},
+	"browser": {"provider.register", "provider.read", "provider.identity", "provider.update", "provider.capture", "provider.scope", "provider.list", "provider.updates", "provider.reviewPage", "field.open"},
 	"neovim":  {"editor.register", "editor.open", "editor.state", "field.open", "field.refresh", "field.diff", "workspace.resolve"},
 	"vscode":  {"editor.register", "editor.open", "editor.state", "field.open", "field.refresh", "field.diff", "workspace.resolve"},
 	"emacs":   {"editor.register", "editor.open", "editor.state", "field.open", "field.refresh", "field.diff", "workspace.resolve"},
@@ -32,10 +32,11 @@ var offers = map[p.Kind][]string{
 func available(kind p.Kind) []p.Capability {
 	list := []p.Capability{{Name: "session.hello", Version: 1}, {Name: "job.inspect", Version: 1}, {Name: "events.resume", Version: 1}}
 	if kind != "browser" && kind != "cli" {
-		list = append(list, p.Capability{Name: "job.changed", Version: 1})
+		list = append(list, p.Capability{Name: "job.changed", Version: 1},
+			p.Capability{Name: "editor.context", Version: 1}, p.Capability{Name: "context.changed", Version: 1})
 	}
 	if kind != "browser" {
-		for _, name := range []string{"job.reconcile", "edit.cancel", "job.list", "history.list", "history.read", "conflict.resolve", "edit.stage", "edit.review", "edit.commit", "push.status", p.NotProduction, p.MovedRecord, "report.updates"} {
+		for _, name := range []string{"job.reconcile", "edit.cancel", "job.list", "history.list", "history.read", "conflict.resolve", "edit.stage", "edit.review", "edit.commit", "push.status", p.NotProduction, p.MovedRecord, "report.updates", "review.list"} {
 			list = append(list, p.Capability{Name: name, Version: 1})
 		}
 	}
@@ -57,6 +58,7 @@ type member struct {
 	ctx      context.Context // ends with the connection or the service
 	work     sync.WaitGroup
 	slots    chan struct{}
+	watches  chan observation
 }
 
 // maxWork bounds the slow requests one client may have open.
@@ -183,14 +185,16 @@ var (
 	errNoJob       = errors.New("job not found")
 )
 
+type success struct {
+	JSONRPC string `json:"jsonrpc"`
+	ID      p.ID   `json:"id"`
+	Result  any    `json:"result"`
+}
+
 // answer replies with a result or with an error that names only its outcome.
 func (m *member) answer(id p.ID, result any, err error) error {
 	if err == nil {
-		return m.send(id, struct {
-			JSONRPC string `json:"jsonrpc"`
-			ID      p.ID   `json:"id"`
-			Result  any    `json:"result"`
-		}{"2.0", id, result})
+		return m.send(id, success{"2.0", id, result})
 	}
 	var outcome domain.Outcome
 	var field *unavailable
@@ -232,6 +236,8 @@ func (m *member) dispatch(ctx context.Context, id p.ID, method string, req any) 
 		return quick(h.exportJob(q.Params.JobID))
 	case *p.JobDiscardRequest:
 		return quick(h.discardJob(q.Params.JobID))
+	case *p.EditorContextRequest:
+		return quick(m.editorContext(q.Params.Origin))
 	case *p.WorkspaceResolveRequest:
 		return quick(h.resolve(q.Params.Path))
 	case *p.ProviderRegisterRequest:
@@ -257,6 +263,14 @@ func (m *member) dispatch(ctx context.Context, id p.ID, method string, req any) 
 		return m.slow(id, func(ctx context.Context) (any, error) { return h.listScope(ctx, m, q.Params) })
 	case *p.ReportUpdatesRequest:
 		return m.slow(id, func(ctx context.Context) (any, error) { return h.reportUpdates(ctx, m, q.Params.Origin) })
+	case *p.ReviewListRequest:
+		return m.slow(id, func(ctx context.Context) (any, error) {
+			return h.reviewList(ctx, m, q.Params, func(r p.ReviewListResult) int {
+				// A failure here fails the answer as well, with its own outcome.
+				wire, _ := json.Marshal(success{"2.0", id, r})
+				return len(wire)
+			})
+		})
 	case *p.PushStatusRequest:
 		return quick(h.pushStatus(q.Params.Origin))
 	case *p.EditCommitRequest:

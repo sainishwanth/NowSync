@@ -5,7 +5,7 @@ current read and push after a review. Requires Neovim 0.10+ and the Go `nowsync`
 dependencies. On Linux, macOS or Windows, put the binary on PATH or set
 `cmd` to its absolute path. A bare name is looked up in the absolute folders of
 PATH only, never in the current folder. Use a signed-in, connected NowSync browser tab
-for pull, remote open, refresh, diff, conflict, push, report and checking a job. Keep other sync plugins in separate workspaces.
+for pull, remote open, refresh, diff, conflict, push, report, review and checking a job. Keep other sync plugins in separate workspaces.
 
 ## Install from a release
 
@@ -55,6 +55,8 @@ installed directory. See `:help nowsync-client` and `:checkhealth nowsync_client
 
 ## Use
 
+On a projected file, use `:NowSyncLocal browser` to open the record, `:NowSyncLocal link` to copy its link or `:NowSyncLocal sys_id` to copy its ID. The copy commands use the `+` clipboard. The system default browser opens. It may use another profile.
+
 A UI starts one `nowsync connect` child automatically. For optional settings
 use the lazy.nvim `opts` table or call this during startup.
 
@@ -84,6 +86,7 @@ program, connection and negotiated protocol version (client version offline).
 | `:NowSyncLocal history` | Pick a saved version and view it read-only |
 | `:NowSyncLocal queue` | List the jobs and check one with an unknown result |
 | `:NowSyncLocal report` | List the records in the current update set |
+| `:NowSyncLocal review` | List every entry of that set, with what to look at. Enter opens one |
 | `:NowSyncLocal stop` | Stop this editor's child and retries |
 | `:NowSyncLocal start` | Connect or retry immediately |
 
@@ -157,12 +160,26 @@ pushed after `nowsync conflict <file> --keep local` or `--keep remote`.
 Held, conflict, rejected and abandoned jobs stay until
 `nowsync job discard <id>`. `nowsync job export <id> <FILE>` saves their text.
 
+### Review
+
+`:NowSyncLocal review` only reads. It opens a read-only tab for the current update
+set of the instance that this file is from. First come the things to look at, such
+as deletions, a Default set or hidden entries. These checks read the list, not the
+scripts, so they never show that a set is safe. Then come possible overlaps:
+entries with the same name in another update set in progress. Press Enter on an
+entry to open it as a file, if NowSync supports its table. Reading update sets
+usually needs an administrator role on the instance.
+
 ### Conflict
 
 Press Enter in the upper window to choose. Keep local leaves the file as it
 is and makes the text on the instance its new base, so that you can push it.
 Keep remote replaces the file and saves your text in the history. Closing the
 comparison changes nothing.
+
+The status line keeps the file state and adds the last browser report, for example `NowSync synced · acmedev · Global · Greeting work · 2m ago`. It warns about Default, a closed set or production. `?` means unknown. `Default?` means the browser did not say whether the set is Default. `production (last known)` stays when the browser or the service is no longer connected. If browsers differ, check the accounts and sets. If the browser is not connected, connect it for this instance. `context unavailable` means that the service is older or did not answer.
+
+`:NowSyncLocal context` shows the user, set state, push setting and any not-production mark. This does not read the instance. Push checks again. An older service still shows file status.
 
 No default shortcuts. Each command has a normal-mode
 `<Plug>(NowSyncLocal-<command>)` mapping. For example

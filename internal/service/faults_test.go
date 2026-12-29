@@ -527,7 +527,8 @@ func TestSettlingOutlivesTheService(t *testing.T) {
 	}
 	// Checking must not start the wait again.
 	at.pass(settling / 2)
-	if j := reconciled(c, "1"); j.State != "rejected" || *j.Value != "not_saved" {
+	// The instance never confirmed the update, so the advice about a refusal stays.
+	if j := reconciled(c, "1"); j.State != "rejected" || *j.Value != "not_saved" || !slices.Equal(j.Problems, []string{"delivery_unknown", "capture_unknown"}) {
 		t.Fatal(j.State, j.Problems)
 	}
 }
@@ -576,7 +577,7 @@ func TestAcknowledgedPushNeedsNoSettling(t *testing.T) {
 		t.Fatal(j.State)
 	}
 	b.on("provider.read", read)
-	if j := reconciled(c, "1"); j.State != "rejected" || *j.Value != "not_saved" {
+	if j := reconciled(c, "1"); j.State != "rejected" || *j.Value != "not_saved" || !slices.Equal(j.Problems, []string{"capture_unknown"}) {
 		t.Fatal(j.State, j.Problems)
 	}
 }

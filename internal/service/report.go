@@ -29,41 +29,40 @@ func (h *hub) reportUpdates(ctx context.Context, m *member, origin string) (any,
 		return nil, domain.SetUnknown
 	}
 	r := p.ReportUpdatesResult{Origin: now.Origin, User: now.User, UpdateSet: *now.UpdateSet, Records: []p.UpdateRecord{}}
-	type key struct{ table, id string }
-	entries, records := map[string]bool{}, map[key]bool{}
-	count := uint32(0)
-	for offset := uint32(0); offset == 0 || offset < count; offset += pageSize {
+	read := func(offset uint32) (p.ProviderUpdatesResult, error) {
 		reading, cancel := context.WithTimeout(ctx, h.wait.read)
+		defer cancel()
 		page, err := from.Updates(reading, r.UpdateSet.ID, offset, pageSize)
-		cancel()
-		if err != nil {
-			return nil, err
+		if err == nil && page.Access != "present" {
+			err = &unavailable{page.Access}
 		}
-		if page.Access != "present" {
-			return nil, &unavailable{page.Access}
+		if err == nil && page.Count > maxRecords {
+			err = domain.TooLarge
 		}
-		if count = page.Count; count > maxRecords {
-			return nil, domain.TooLarge
+		return page, err
+	}
+	first, err := read(0)
+	if err != nil {
+		return nil, err
+	}
+	first, entries, err := wholeList(first, read,
+		func(page p.ProviderUpdatesResult) (uint32, []p.UpdateEntry) { return page.Count, page.Entries }, func(e p.UpdateEntry) string { return e.ID })
+	if err != nil {
+		return nil, err
+	}
+	type key struct{ table, id string }
+	records := map[key]bool{}
+	for _, e := range entries {
+		if e.Table == nil {
+			r.Unnamed++
+			continue
 		}
-		for _, e := range page.Entries {
-			// An entry moves to another page when an earlier one is deleted or added.
-			if entries[e.ID] {
-				continue
-			}
-			entries[e.ID] = true
-			if e.Table == nil {
-				r.Unnamed++
-				continue
-			}
-			if k := (key{*e.Table, *e.RecordID}); !records[k] {
-				records[k] = true
-				r.Records = append(r.Records, p.UpdateRecord{Table: k.table, RecordID: k.id, Name: e.Name})
-			}
+		if k := (key{*e.Table, *e.RecordID}); !records[k] {
+			records[k] = true
+			r.Records = append(r.Records, p.UpdateRecord{Table: k.table, RecordID: k.id, Name: e.Name})
 		}
 	}
 	// The instance counts every entry but shows only those that the user may read.
-	if seen := uint32(len(entries)); seen < count {
-		r.Hidden = count - seen
-	}
+	r.Hidden = first.Count - uint32(len(entries))
 	return r, nil
 }

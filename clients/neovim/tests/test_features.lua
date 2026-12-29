@@ -56,7 +56,7 @@ test('commands mappings and info', function(t)
   local fake = require('fake')
   local client = require('nowsync_client')
   client.setup({ cmd = fake.cmd })
-  local names = { 'conflict', 'diff', 'explorer', 'history', 'info', 'open', 'pull', 'push', 'queue', 'refresh', 'report','start', 'status', 'stop' }
+  local names = { 'browser', 'conflict', 'context', 'diff', 'explorer', 'history', 'info', 'link', 'open', 'pull', 'push', 'queue', 'refresh', 'report', 'review', 'start', 'status', 'stop', 'sys_id' }
   t.eq(names, vim.fn.getcompletion('NowSyncLocal ', 'cmdline'))
   for _, name in ipairs(names) do
     assert(vim.fn.maparg('<Plug>(NowSyncLocal-' .. name .. ')', 'n') ~= '')
@@ -128,10 +128,11 @@ test('disabled operations stay local', function(t)
   local fake = require('fake')
   fake.answers['session.hello'] = function(params)
     return { major = 1, minor = 1, enabled = vim.tbl_filter(function(c)
-      return c.name ~= 'field.diff'
+      return c.name ~= 'field.diff' and c.name ~= 'editor.context' and c.name ~= 'context.changed'
     end, params.wanted) }
   end
   local _, s = project(t, 'one')
+  t.match('context unavailable', require('nowsync_client').statusline())
   vim.cmd('NowSyncLocal diff')
   t.note('does not support')
   t.eq({}, s.requests)
@@ -297,4 +298,21 @@ test('finds the workspace of a user without NOWSYNC_ROOT', function(t)
   t.eq({ 0, 13 }, { started(first, env), started(second, env) })
   t.write(home .. '/.config/nowsync/config.json', vim.json.encode({ workspace = home .. '/other' }))
   t.eq({ 13, 0 }, { started(first, env), started(second, env) })
+end)
+test('record links use the resolved target', function(t)
+  local _, _, _, record = project(t, 'one')
+  local opened, copied
+  vim.ui.open = function(url) opened = url return {} end
+  vim.fn.setreg = function(reg, text) if reg == '+' then copied = text end return 0 end
+  local url = record.origin .. '/sys_script_include.do?sys_id=' .. record.recordId
+  vim.cmd('NowSyncLocal browser')
+  t.wait('browser', function() return opened == url end)
+  vim.cmd('NowSyncLocal link')
+  t.wait('link', function() return copied == url end)
+  vim.cmd('NowSyncLocal sys_id')
+  t.wait('id', function() return copied == record.recordId end)
+  record.origin = 'http://acmedev.service-now.com'
+  vim.cmd('NowSyncLocal browser')
+  t.note('Invalid record')
+  t.eq(url, opened)
 end)

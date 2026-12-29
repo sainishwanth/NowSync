@@ -28,21 +28,23 @@ These fields can be opened and pushed. Each one is its own file. A second table 
 | Widget CSS (`sp_widget`) | `css` | `.css.css` |
 | UI script (`sys_ui_script`) | `script` | `.script.js` |
 | Fix script (`sys_script_fix`), not in 0.2.1 | `script` | `.script.js` |
+| Widget client script (`sp_widget`), not in 0.2.1 | `client_script` | `.client_script.js` |
+| Widget link function (`sp_widget`), not in 0.2.1 | `link` | `.link.js` |
+| UI action (`sys_ui_action`), not in 0.2.1 | `script` | `.script.js` |
+| Catalog client script (`catalog_script_client`), not in 0.2.1 | `script` | `.script.js` |
 
-**A push of a fix script saves its text and never runs it.** To run it, use ServiceNow. Update the program and the browser extension together: an older extension refuses this push and sends nothing.
+**A push of a fix script saves its text and never runs it.** To run it, use ServiceNow.
 
-**Unreleased:** The following fields are not in 0.2.1. Update the program and browser extension together to open, refresh and compare them. A scope pull can now create additional files. These fields cannot be pushed, even when push is enabled for the instance.
+Update the program and the browser extension together. If either only reads a field, the push stops before the instance gets an update.
+
+**Unreleased:** The following fields are not in 0.2.1. You can open, refresh and compare them. A scope pull can now create additional files. These fields cannot be pushed, even when push is enabled for the instance.
 
 | Record | Field | File name ends with |
 |---|---|---|
-| Widget client script (`sp_widget`) | `client_script` | `.client_script.js` |
-| Widget link function (`sp_widget`) | `link` | `.link.js` |
-| UI action (`sys_ui_action`) | `script` | `.script.js` |
 | UI page, HTML (`sys_ui_page`) | `html` | `.html.html` |
 | UI page, client script (`sys_ui_page`) | `client_script` | `.client_script.js` |
 | UI page, processing script (`sys_ui_page`) | `processing_script` | `.processing_script.js` |
 | UI macro (`sys_ui_macro`) | `xml` | `.xml.xml` |
-| Catalog client script (`catalog_script_client`) | `script` | `.script.js` |
 | Scheduled script (`sysauto_script`) | `script` | `.script.js` |
 | Script action (`sysevent_script_action`) | `script` | `.script.js` |
 | Scripted REST resource (`sys_ws_operation`) | `operation_script` | `.operation_script.js` |
@@ -50,7 +52,7 @@ These fields can be opened and pushed. Each one is its own file. A second table 
 | Service Portal style sheet (`sp_css`) | `css` | `.css.css` |
 | Header or footer (`sp_header_footer`) | `script`, `template`, `css`, `client_script`, `link` | as for a widget |
 
-A widget has five files. Choose a field in the popup or pass `--field`. Only `script`, `template` and `css` can be pushed, one at a time. All five share one record revision. After a push of one, or a change of another field by somebody else, you can push the next file as usual. Its review says that the record changed and that this field on the instance matches your base exactly. If the text of the field itself changed on the instance, it is a conflict: compare the file before you resolve it.
+A widget has five files. Choose a field in the popup or pass `--field`. Push any one of the five at a time. All five share one record revision. After a push of one, or a change of another field by somebody else, you can push the next file as usual. Its review says that the record changed and that this field on the instance matches your base exactly. If the text of the field itself changed on the instance, it is a conflict: compare the file before you resolve it.
 
 The file is `<workspace>/<instance>/<scope>/<table>/<name>.<field>.<extension>`. The instance folder is the host without `.service-now.com`, such as `acmedev`. If two records would share a name, the later file gets the first eight characters of its sys_id, or the whole sys_id. The database, not the file name, decides which record a file belongs to. A renamed or copied file is not connected to a record.
 
@@ -60,7 +62,7 @@ Letters, digits, space, dot, underscore and hyphen are kept in a name. Anything 
 
 - It does not sign in for you, and it does not store the session cookie.
 - It does not push when you save. Save, Save All and autosave write the local file only.
-- It does not push to an instance it treats as production, unless you [marked that instance as not production](#an-instance-that-nowsync-treats-as-production). This limit applies to record changes, not to the scope and update set picker. You can still open, refresh, compare, pull and report it.
+- It does not push to an instance it treats as production, unless you [marked that instance as not production](#an-instance-that-nowsync-treats-as-production). This limit applies to record changes, not to the scope and update set picker. You can still open, refresh, compare, pull, report and review it.
 - It does not call a push atomic. ServiceNow's Table API cannot say "save only if nobody else changed this". Someone else can change the record between the check and the update. The previous text stays in local history.
 - It does not open Workspace pages, lists, or a form that has not been saved. It recognises a saved record on a classic form, including the classic frame inside the navigation shell. A link with no sys_id, such as `/sys_script_include.do?sysparm_query=name=Greeting`, uses the record the saved form is showing. The name in the query does not have to be that record. That query withholds the form's record only when the URL has no sys_id and `sysparm_query` is exactly `sys_id=` plus a different 32-character id. If the URL already has a sys_id and the form is another record, nothing is offered.
 - It does not browse the instance from VS Code. Open a record from the browser, or pull a scope.
@@ -74,8 +76,9 @@ The popup can also do two things without the service or Connect. Both only read.
 - **Find a script.** On any page of the instance, type part of the name and press Enter. Choose a result to open its form in a new tab, then use Open in editor there. The search covers all 16 supported tables. It skips records from unsupported child tables. Each record appears under its own table. The popup names missing tables, tables it could not read and tables with more than 50 matches. It shows up to 50 per table. If access rules hide some matches, the list may be shorter without a “more exist” notice. "None that your account can see" does not prove that the script does not exist.
 - **Show field names and values.** On a saved record of any table, this lists the technical name and stored value of each field, and the display value where it differs. Filter the list, or copy a name or a value. Unsaved form edits are not included, and fields that your account may not read can be missing. The values are cleared when you refresh the popup or the page changes.
 
-After you connect an instance, two more tools are available in the browser:
+After you connect an instance, three more tools are available in the browser:
 
+- **Command palette.** Press Alt+Shift+K, or click **Command palette** in the popup. Type to narrow the actions for this page, then use the arrow keys and Enter. On a saved classic form you can copy the sys_id, link or query, open the table list, show fields, or open a supported record in the editor you chose. You can also open plain lists, such as the script tables, update sets in progress, the system log, scheduled jobs, tables, the dictionary and properties. A typed table name offers its list. A table and a number, or a table and a sys_id, opens that list filtered to the record. **New record** and **Open record** open the form directly. They are offered only for the script tables that NowSync supports and for the table of the saved form you have open, because NowSync cannot know what a page with any other name does when it opens. For another table, open its list and go on from there. **Search scripts** is last, and nothing is searched until you choose it. Ctrl+Enter (Cmd+Enter on macOS) opens a page in a background tab. Escape or a click outside closes the palette. It also closes when you leave the page or the form, disconnect, or reload the extension. If the page keeps the keyboard for itself, for example in an open dialog, the palette does not stay open. If it cannot open or stay open, the NowSync button shows **!** and its tooltip says why.
 - **Fields on the form.** Double-click an empty part of a classic form or a field label, press Alt+Shift+F, or click **Show fields** in the popup. Each label gets a small button with its column name (click copies the column; Shift+click copies `table.column`). A right-hand panel lists every field with its stored value, display value, unsaved form changes, reference links, and encoded query copies. Double-click again or press Escape to close it. Classic forms only; Workspace pages have no classic labels, so nothing is shown there. On a new record, the panel shows labels and column names only, because nothing is stored yet. You can turn double-click off in the popup.
 
   The panel shows the saved record at the time it was read. **Refresh** reads the saved record again and marks labels that the form added later. If a read fails, the panel says why and shows no old values.
@@ -86,7 +89,9 @@ After you connect an instance, two more tools are available in the browser:
 
   **Changed** checks the form again each time you choose it. It accepts the saved value or its display text. It ignores differences in line endings. It skips currency, prices, durations, journals and read-only text. It also skips a list if the saved choice is missing. An editor may not have put your latest text in the form yet. The panel cannot see that text.
 
-  The panel hides password fields and columns whose names contain `password`, `passwd` or `secret`, or end in `_token`. The type of the label or of the input tells what is a password field. The panel checks this again when the reply arrives. A password field that is not on the form is hidden only if its name matches. The popup list uses only the name rule. The page can see the keys you type in the filter and the text you select in the panel. An unreadable value gets its own note. **Copy query** skips `^`, control characters, line breaks, `javascript:` prefixes and special words such as `NULL`.
+  On a form that still loads, the panel opens with **Waiting for the form…** and reads nothing until the page is complete enough to show all its fields.
+
+  The panel hides password fields and columns whose names contain `password`, `passwd` or `secret`, or end in `_token`. The type of the label or of the input tells what is a password field. NowSync checks this in the form before and after the read, and hides a value again if the form adds its password field later. A password field that is not on the form is hidden only if its name matches. The popup list uses only the name rule. The page can see the keys you type in the filter and the text you select in the panel. An unreadable value gets its own note. **Copy query** skips `^`, control characters, line breaks, `javascript:` prefixes and special words such as `NULL`.
 - **Update set switcher.** The popup shows your current scope and set. It warns about Default. Pin a set with a star or pick from the last 5 sets you switched to. Some readable sets belong to scopes you cannot enter. If the picker cannot list scopes, you can only switch within your current scope.
 
   Search by set name or scope. The current scope comes first. Typing searches the instance after a short pause. `^`, control or hidden characters, line breaks and `javascript:` at the start are not allowed. Clear the box to see pins and recent sets again. A pinned set that the instance does not find is marked **Not found**. You can unpin it there. An unknown Default status means the popup could not verify that flag. The update set table and the picker have separate permissions. By default, only administrators can use the picker. Without it you still see your current set, but no list.
@@ -337,6 +342,8 @@ An editor that is already connected is used first. Otherwise NowSync starts the 
 
 ## Edit
 
+In VS Code, use **NowSync: Open in browser**, **Copy link** or **Copy sys_id**. In Neovim use `:NowSyncLocal browser`, `link` or `sys_id` on the file. The system default browser opens. It may use another profile.
+
 Change the file in your editor and save it. Saving does not push.
 
 `nowsync refresh <file>` reads the record again. If the file has local edits, or an editor has unsaved text, the file is left as it is and the command exits with 1. It tells you when the server version is also newer.
@@ -344,6 +351,20 @@ Change the file in your editor and save it. Saving does not push.
 If you restore the pre-push text after sending a change, refresh treats the restoration as a local edit rather than replacing it with the pushed text.
 
 `nowsync pull https://acmedev.service-now.com x_acme_app` reads every supported field of one scope. The scope is its technical name, or `global`. There is no way to pull every scope at once. A pull never pushes. At most four fields are read at a time. The command exits with 0 only when every supported field was opened and every supported table was listed. Ctrl+C starts no new reads. A second Ctrl+C leaves at once.
+
+### Check where you are
+
+Look for `acmedev · Global · Greeting work · 2m ago`. The age tells you when the browser last reported the scope and update set. NowSync does not contact the instance for this display. `?` means unknown. `Default?` means the browser did not say whether the set is Default. If you see **Default**, **closed** or **production**, check the instance before you push. **production (last known)** stays when the browser or the service is no longer connected. Change sets in ServiceNow, not in the editor. Push still runs its own checks.
+
+- **Browser not connected**: connect the browser for this instance. **Browsers differ**: check the signed-in accounts, scopes and sets. NowSync does not pick one for you.
+- In VS Code, hover over the status to see the user, set state, production flag, any not-production mark and the push setting. Click for Compare, Push and the record commands.
+- In Neovim, use `:NowSyncLocal context` for the same details. Add this to your configuration to show the summary without a plugin:
+
+```lua
+vim.opt.statusline:append(" %{v:lua.require'nowsync_client'.statusline()}")
+```
+
+With an older service you still see file status and **context unavailable**. Update the program and reconnect for context. The same words appear when the service did not answer.
 
 ## Diff
 
@@ -370,7 +391,7 @@ nowsync push enable https://acmedev.service-now.com
 
 Read the question. It says that an overlapping change between the last read and the update can be overwritten, and that the revision check can only detect that afterwards. If NowSync treats the instance as production, it is refused unless you marked it as described below. The command asks the connected browsers. Without one it cannot tell, and you can still turn push on. Every push is checked again. Answer `y` to turn it on. Any other answer leaves it off. `nowsync push disable https://acmedev.service-now.com` turns it off again. In a script, add `--yes` to the enable command. Without a terminal, enable and push refuse to continue unless you passed `--yes`.
 
-Use an in-progress update set. NowSync blocks a set marked as default even if renamed, and any set named `Default` (ignoring case and surrounding spaces). It checks at review and again before sending. A missing or unreadable `is_default` flag blocks approval (`default_set_unknown`); the old `defaultSet` setting cannot override this. The application scope must match the record and the signed-in user must match the one who opened the file. Changing scope or update set invalidates the approval, not the connection. Start a fresh review.
+Use an in-progress update set. NowSync blocks a set marked as default even if renamed, and any set named `Default` (ignoring case and surrounding spaces). It checks at review and again before sending. A missing or unreadable `is_default` flag blocks approval (`default_set_unknown`); the old `defaultSet` setting cannot override this. If the application of the set cannot be read, the review holds the push too (`set_scope_unknown`). The application scope must match the record and the signed-in user must match the one who opened the file. Changing scope or update set invalidates the approval, not the connection. Start a fresh review.
 
 Then:
 
@@ -383,6 +404,8 @@ nowsync push <file>
 3. If the review lists a problem, nothing is sent. Fix that problem and start again.
 4. Answer `y` to send the reviewed field once. Any other answer cancels the push. Nothing is sent.
 
+If ServiceNow returns HTTP 403 for a script, NowSync cannot tell you so: the job says `unknown` with `delivery_unknown`. Check the job first. If the text was not saved, check your access to the record and field. Since Zurich, even an admin may also need `snc_required_script_writer_permission`. That is only one possible cause. `update_rejected` is something else: NowSync's own last check stopped the push and nothing was sent. Push again to get a new review.
+
 The review expires after five minutes, or when the clock of the computer is set back to before the review. The update is not sent again, including when the page goes away after the request. A failure after the request is unknown, not a clean refusal.
 
 The command prints a job id, a state, and two lines, `Value` and `Capture`. Exit code 0 means the state is `verified`. Exit code 9 means you did not answer `y`, or the job that came back is not `verified`. It is not the code for every failure. If the review cannot be printed, the command exits with 1 and does not send. If the stage, the review, or the commit fails, the exit code is 1, 4, 5, 6, 7 or 8, or 9 when the service refused the request.
@@ -392,7 +415,7 @@ The command prints a job id, a state, and two lines, `Value` and `Capture`. Exit
 | verified | The instance has the text you sent, the revision moved by one, and the update set has an entry attributable to this push. Value is `matched` and capture is `proven`. |
 | saved | The instance has the text. The update-set entry was not proven. Check the update set yourself. This is not verified. |
 | unknown | Delivery or verification is uncertain. Check the job instead of repeating the push. |
-| rejected | `not_sent` means the update never went out. Fix the reported cause before pushing again. `not_saved` means the check found the record unchanged. |
+| rejected | `not_sent` and `update_rejected` mean the update never went out. Fix the reported cause before pushing again. `not_saved` means the check found the record unchanged. |
 | abandoned | You stopped checking an uncertain push. It might still arrive. |
 | held | Nothing was sent. The problem names the reason. |
 | conflict | The text on the instance is another one, or the record changed after the review. Nothing may have been sent, or the text was sent and the instance now has different text. The value line says which. |
@@ -418,7 +441,7 @@ The instance must be open in a connected browser, so that NowSync can ask. Read 
 - The mark is for this one instance and for you on this computer. Nothing changes on the instance.
 - It does not enable push. Run `nowsync push enable` too.
 - A push changes the instance for everyone who works on it. Every other check stays.
-- Each review says: "NowSync treats this instance as production. You marked it as not production on 2026-12-28." `nowsync doctor` lists the marks.
+- Each review of a push says: "NowSync treats this instance as production. You marked it as not production on 2026-12-28." `nowsync doctor` lists the marks.
 - The browser popup shows the assessment of the browser, not your mark. It can still say `Treat as production`.
 - A review is only good for the decision and the mark that it showed. If either is another one when you answer, the push is held. Review again.
 - A personal developer instance needs no mark, and the command stores nothing for it.
@@ -450,6 +473,25 @@ Both export forms require a new file. If the export fails, the job is not discar
 
 The 64 MiB queue limit counts the proposed and previous texts of all jobs except verified, saved and discarded ones. Held, conflict, rejected and abandoned jobs count until discarded. At startup, the service removes verified, saved and discarded jobs last updated more than 30 days ago. It keeps the highest job id to prevent reuse, but clears both texts if that row qualifies for cleanup. No other state expires by age.
 
+## Review an update set
+
+This is not in 0.2.1. It needs the program and the browser extension of the same newer version. It only reads.
+
+```text
+nowsync review https://acmedev.service-now.com
+nowsync review https://acmedev.service-now.com --set <sys_id>
+```
+
+The first command reviews your current update set, the second one any set that you may read. In Neovim use `:NowSyncLocal review` and in VS Code **NowSync: Review update set**, both in a file from that instance. Emacs has no review yet. Reading update sets usually needs an administrator role. Without it NowSync says so and shows no review. The page has three parts:
+
+- **Things to look at.** Entries that delete something, a Default set, another set with the name Default, a set that is not in progress, entries of another application, hidden entries, and entries that name no single record, such as dictionary entries. The checks read only the list, not the scripts. If they find nothing, that does not show that the set is safe.
+- **Possible overlaps.** Entries with the same name in another update set in progress, with who changed them and when. The same name does not prove a conflict: look at both. NowSync checks up to 1000 names for up to a minute. It skips names with spaces or special characters. The page says what was not checked. That includes the names of hidden entries.
+- **All entries**, by type. Two entries of one record are both listed.
+
+The instance decides what you see. "Hidden from you" counts entries that it holds but does not show to your account. Text such as `[name not shown]` means the same for one value. NowSync cannot know about entries that the instance does not even count. If entries are added or removed while it reads the list, it reads the list once more, and then asks you to try again later. It cannot notice every change, so review the set when nobody is working in it.
+
+In Neovim press Enter on an entry to open it as a file. In VS Code, Ctrl+click its underlined name (Cmd+click on macOS). This works for the fields in the tables above, not for deleted records. A set with more than 10,000 entries is too large for a review. So is one whose review does not fit into one answer of the program. That limit is 8 MiB, less 2 KiB that stay free for notes. It counts the whole answer, with the names of its parts and the coding of special characters, so the texts alone can be smaller. If only the possible overlaps do not fit, the page leaves some out and says how many.
+
 ## Neovim
 
 Needs Neovim 0.10 or newer and the `nowsync` program. Unpack `nowsync-0.2.1-neovim.zip` into a folder that can stay, and add that folder to the runtime path in `init.lua`:
@@ -476,6 +518,8 @@ Then `:NowSyncLocal start`. `:checkhealth nowsync_client` shows the program, the
 | `:NowSyncLocal explorer` | Browse local files by instance, scope and table |
 | `:NowSyncLocal open <path>` | Open a workspace file |
 | `:NowSyncLocal pull <origin> <scope>` | Read that scope into the workspace |
+| `:NowSyncLocal context` | Show the last reported context and push setting |
+| `:NowSyncLocal browser`, `link`, `sys_id` | Open the record, copy its link or copy its ID |
 | `:NowSyncLocal info` | Show the record and base revision of this file |
 | `:NowSyncLocal status` | Connection, workspace and this file |
 | `:NowSyncLocal refresh` | Read again, and keep local and unsaved edits |
@@ -485,6 +529,7 @@ Then `:NowSyncLocal start`. `:checkhealth nowsync_client` shows the program, the
 | `:NowSyncLocal history` | View a saved version, read-only |
 | `:NowSyncLocal queue` | List jobs. Enter checks an unknown job. That only reads |
 | `:NowSyncLocal report` | List the current update set |
+| `:NowSyncLocal review` | Review the current update set. Enter opens a supported entry |
 | `:NowSyncLocal stop` | Stop this editor's child |
 | `:NowSyncLocal start` | Connect or retry now |
 
@@ -515,7 +560,7 @@ Needs VS Code 1.150 or newer. Install `nowsync-0.2.1-vscode.vsix`: in the Extens
 
 Set NowSync: Binary (`nowsync.binary`) to the program, for this computer. A workspace setting cannot choose it. If a workspace tries, the extension ignores it and says so. In an untrusted workspace the extension stays off.
 
-Open a file from the browser. The status bar shows the connection, the instance, when the file differs from what was opened, and a production warning. The NowSync sidebar has Files and Job queue. Files are the ones already opened, by instance, scope, table and file. The queue lists pushes, newest first. An unknown job has Check the result. That only reads.
+Open a projected file from disk or the browser. The status bar shows the instance, scope, update set and whether the file differs. The NowSync sidebar has Files and Job queue. Files are the ones already opened, by instance, scope, table and file. The queue lists pushes, newest first. An unknown job has Check the result. That only reads.
 
 | Command | What it does |
 |---|---|
@@ -525,6 +570,8 @@ Open a file from the browser. The status bar shows the connection, the instance,
 | NowSync: Resolve conflict… | Keep your text or the instance text |
 | NowSync: Show saved versions | Open an earlier local copy, read-only |
 | NowSync: List current update set | Records in the current update set of this file's instance |
+| NowSync: Review update set | Every entry of that set, with what to look at. Click an underlined name to open it |
+| NowSync: Open in browser, Copy link, Copy sys_id | Open the record or copy its address or ID |
 | NowSync: Show record | Instance, record, field and revision |
 | NowSync: Reconnect | Start the connection again. It does not repeat a push |
 | NowSync: Open workspace folder | Open the NowSync folder |

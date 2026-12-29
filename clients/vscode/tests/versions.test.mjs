@@ -126,6 +126,12 @@ test('the report lists the records of the current update set', async t => {
   for (const part of [origin, 'Dev Example', 'Greeting work', 'in progress', 'sys_script_include', recordId, 'Greeting', '2 more', '1 more']) assert.ok(document.text.includes(part), part);
 });
 
+test('a refused report speaks of update sets, not of a field', async t => {
+  const w = await start(t, { 'workspace.resolve': resolved, 'report.updates': () => refuse('field_unavailable') });
+  await w.run('nowsync.report');
+  assert.match(w.said('error')[0], /Your account may not read update sets on this instance\. This usually needs an administrator role/);
+});
+
 test('the report needs a file that names the instance', async t => {
   const w = await launch(t, { answers: { 'workspace.resolve': () => refuse('not_in_workspace') } });
   await w.open(greeting);

@@ -38,7 +38,10 @@ type hub struct {
 }
 
 // waits are the deadlines that contracts/v1/README.md promises.
-type waits struct{ read, identity, open, state time.Duration }
+type waits struct {
+	read, identity, open, state time.Duration
+	overlaps                    time.Duration // for the whole look into other update sets
+}
 
 type registration struct {
 	member   *member
@@ -52,7 +55,7 @@ type editor struct {
 
 func newHub(s *store.Store, o Options) *hub {
 	return &hub{store: s, files: workspace.New(s), options: o, stop: func() {}, now: time.Now, launch: launch,
-		wait:     waits{read: 20 * time.Second, identity: 5 * time.Second, open: 5 * time.Second, state: 3 * time.Second},
+		wait:     waits{read: 20 * time.Second, identity: 5 * time.Second, open: 5 * time.Second, state: 3 * time.Second, overlaps: time.Minute},
 		starting: map[p.Editor]time.Time{}, fields: map[domain.Target]chan struct{}{}}
 }
 

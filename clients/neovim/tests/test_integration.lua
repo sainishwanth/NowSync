@@ -78,6 +78,21 @@ test('real binary with a fake browser', function(t)
           count = 1, entries = { { id = string.rep('5', 32), name = 'Greeting', table = 'sys_script_include', recordId = string.rep('1', 32) } } })
       end,
     },
+    -- One entry in this set, and one with its name in another set. The names are optional, so pairs() must not see them.
+    ['provider.reviewPage'] = {
+      params = setmetatable({ origin = 'string', updateSetId = 'string', offset = 'number', limit = 'number' }, { __index = { names = 'table' } }),
+      run = function(p, reply)
+        local row = { id = string.rep('5', 32), name = 'sys_script_include_' .. string.rep('1', 32), type = 'Script Include', targetName = 'Greeting',
+          action = 'INSERT_OR_UPDATE', scope = { id = 'global', name = 'Global' }, updatedBy = 'dev.example', updatedOn = '2026-01-02 03:04:05' }
+        local set = { id = p.updateSetId, name = 'Greeting work', state = 'in progress', isDefault = false, scope = { id = 'global', name = 'Global' } }
+        if p.names then
+          assert(vim.deep_equal({ row.name }, p.names))
+          row.id, row.updateSet, set = string.rep('6', 32), vim.tbl_extend('force', set, { id = string.rep('7', 32), name = 'Other work' }), nil
+        end
+        reply({ origin = p.origin, updateSetId = p.updateSetId, userId = identity.user.id, access = 'present', offset = p.offset,
+          count = 1, updateSet = set, entries = { row } })
+      end,
+    },
   }
   -- A second line proxy exercises the browser role without installing a native host.
   local peer, exited
@@ -99,7 +114,7 @@ test('real binary with a fake browser', function(t)
     return result
   end
   local wanted = {}
-  for _, name in ipairs({ 'provider.register', 'provider.read', 'provider.identity', 'provider.update', 'provider.capture', 'provider.updates', 'field.open' }) do
+  for _, name in ipairs({ 'provider.register', 'provider.read', 'provider.identity', 'provider.update', 'provider.capture', 'provider.updates', 'provider.reviewPage', 'field.open' }) do
     wanted[#wanted + 1] = { name = name, version = 1 }
   end
   ask('session.hello', { major = 1, minor = 1, kind = 'browser', clientId = 'fake', wanted = wanted })
@@ -109,6 +124,9 @@ test('real binary with a fake browser', function(t)
     field = 'script', preferredEditor = 'neovim',
   })
   t.eq('delivered', file.route)
+  t.wait('cached context', function()
+    return require('nowsync_client').statusline():find('acmedev.*global.*Greeting work.*ago')
+  end)
   assert(t.read(file.path) == content and vim.fn.getline(1) == '字')
   revision, content = '8', 'next\r\ntwo'
   vim.cmd('NowSyncLocal refresh')
@@ -146,6 +164,13 @@ test('real binary with a fake browser', function(t)
   ui.tabs(t, 2)
   t.match('1 record.*Greeting', ui.shown()[1])
   vim.cmd.tabclose()
+
+  run('review')
+  ui.tabs(t, 2)
+  t.match('Greeting .*in Other work, application Global.*Script Include %(1%)\n  INSERT_OR_UPDATE Greeting', ui.shown()[1])
+  ui.enter()
+  t.wait('the file of the entry', function() return vim.fn.getline(1) == 'mine' and vim.bo.buftype == '' end)
+  vim.cmd('tabclose 2')
 
   -- Someone else edits another field of the record.
   revision = '10'

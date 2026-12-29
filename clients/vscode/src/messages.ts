@@ -1,6 +1,8 @@
 // What the user reads. No editor types here, and never script text.
 import type { Job, Review } from './contract';
 
+const scriptHint = ' One possible cause: the instance refused the script with HTTP 403, because even an admin may need the snc_required_script_writer_permission role.';
+
 const words: Record<string, string> = {
   // The service refused or could not finish a request.
   disconnected: 'NowSync is not connected. Run "NowSync: Reconnect".',
@@ -17,7 +19,7 @@ const words: Record<string, string> = {
   too_large: 'The text is too large to transfer.',
   invalid_reply: 'The browser returned something else than was asked for. Update the extension and nowsync.',
   busy: 'Too many operations are running. Try again in a moment.',
-  unsupported_field: 'NowSync does not handle this table and field.',
+  unsupported_field: 'NowSync does not handle this table and field, or the record\'s class is hidden or does not match the table.',
   field_unavailable: 'The field cannot be read: it is missing, or your account may not see it.',
   not_in_workspace: 'This file does not belong to a ServiceNow record. Open the field with NowSync first.',
   file_unavailable: 'The file cannot be read or written, or it changed meanwhile.',
@@ -37,10 +39,12 @@ const words: Record<string, string> = {
   identity_changed: 'The signed-in user changed.',
   scope_unknown: 'The application scope is not known.',
   wrong_scope: 'The record belongs to another application scope than the current one.',
-  set_unknown: 'There is no current update set, or the instance does not show it.',
+  set_unknown: 'There is no current update set, the instance does not show it, or it could not be read just now. Choose one in ServiceNow if there is none, and try again.',
+  set_scope_unknown: 'NowSync cannot read which application the current update set belongs to. Check the application of the set and your access to it in ServiceNow, then push again. If the read only failed just now, pushing again is enough.',
   set_changed: 'The current update set changed.',
   set_closed: 'The current update set is not in progress.',
   default_set_unknown: 'Cannot tell whether this is the default update set. Check the browser extension version and read access.',
+  list_changed: 'Entries were added or removed while the update set was read, so nothing is shown. Wait until nobody changes it and try again.',
   no_text: 'This job no longer holds its text.',
   not_sent: 'The update did not leave this computer.',
   default_set: 'The current update set is the Default set.',
@@ -48,15 +52,18 @@ const words: Record<string, string> = {
   no_change: 'The instance already has this text.',
   approval_expired: 'The review expired.',
   unresolved_push: 'An earlier push of this record has no known result. Check it in the job queue first.',
-  update_rejected: 'The instance refused the update.',
+  update_rejected: 'NowSync\'s last check stopped this push and nothing was sent. The record, user, scope or update set may no longer match the review. Push again to get a new one.',
   capture_unknown: 'The entry in the update set could not be confirmed.',
-  delivery_unknown: 'The reply to the update was lost.',
+  delivery_unknown: 'The instance did not confirm the update.' + scriptHint,
   overlap_possible: 'Somebody else may have changed the record at the same time.',
 };
 
 export function explain(outcome: string): string {
   return words[outcome] ?? `The request failed (${outcome}).`;
 }
+
+// For a report or a review, where the refusal is not about a field.
+export const noSets = 'Your account may not read update sets on this instance. This usually needs an administrator role.';
 
 // When the user marked an instance that NowSync treats as production. Anything but a date is no mark.
 export function markedSince({ production, notProductionSince: since }: Pick<Review, 'production' | 'notProductionSince'>): string | undefined {
@@ -92,6 +99,12 @@ export function plain(text: string): string {
   return text.replaceAll('[', '(').replaceAll(']', ')');
 }
 
+// Shows control and other hidden characters by their code, also line breaks. So a name from the
+// instance stays in its line, and nobody takes a part of it for a line of its own.
+export function inLine(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, c => `<U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`);
+}
+
 export type Message = { level: 'info' | 'warning' | 'error'; text: string };
 
 export function isVerified(job: Job): boolean {
@@ -110,7 +123,7 @@ export function receipt(job: Job): Message {
     case 'abandoned':
       return say('warning', `Abandoned: ${what}. Delivery is unknown. The update may still arrive.`);
     case 'rejected':
-      if (job.problems.includes('not_sent')) return say('error', `Not sent: ${what}.`);
+      if (job.problems.some(problem => problem === 'not_sent' || problem === 'update_rejected')) return say('error', `Not sent: ${what}.`);
       return say('error', `Rejected: ${what} did not take the text.`);
     case 'held':
       return say('warning', `Held: ${what}. Nothing was sent.`);

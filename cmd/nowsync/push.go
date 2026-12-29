@@ -222,6 +222,10 @@ func (a app) pushCommand(ctx context.Context, c *client.Client) int {
 		return a.report(r.Job)
 	}
 	allowed := pushable(r)
+	// The question goes to stderr. Whoever answers it there must see the mark there too.
+	if statement != "" && !a.yes && !terminal(a.out) {
+		fmt.Fprint(a.stderr, statement)
+	}
 	if !allowed || !a.confirm() {
 		if _, e = call("edit.cancel", p.EditCancelParams{JobID: id}); e != nil {
 			return a.failed(e)
