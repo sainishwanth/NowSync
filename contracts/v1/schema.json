@@ -138,7 +138,9 @@
         "provider_outdated",
         "default_set_unknown",
         "no_text",
-        "not_sent"
+        "not_sent",
+        "list_changed",
+        "set_scope_unknown"
       ]
     },
     "State": {
@@ -210,6 +212,93 @@
       "type": "object",
       "properties": {"table": {"$ref": "#/$defs/Table"}, "recordId": {"$ref": "#/$defs/RecordID"}, "name": {"$ref": "#/$defs/Label"}},
       "required": ["table", "recordId"],
+      "additionalProperties": true
+    },
+    "QueryName": {"type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,159}$"},
+    "ReviewScope": {
+      "type": "object",
+      "properties": {"id": {"$ref": "#/$defs/ScopeID"}, "name": {"$ref": "#/$defs/Text"}},
+      "required": ["id"],
+      "additionalProperties": true
+    },
+    "ReviewSet": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/RecordID"},
+        "name": {"$ref": "#/$defs/Text"},
+        "state": {"$ref": "#/$defs/Text"},
+        "scope": {"$ref": "#/$defs/ReviewScope"},
+        "isDefault": {"$ref": "#/$defs/Boolean"}
+      },
+      "required": ["id"],
+      "additionalProperties": true
+    },
+    "ReviewRow": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/RecordID"},
+        "name": {"$ref": "#/$defs/Text"},
+        "type": {"$ref": "#/$defs/Text"},
+        "targetName": {"$ref": "#/$defs/Text"},
+        "action": {"$ref": "#/$defs/Text"},
+        "scope": {"$ref": "#/$defs/ReviewScope"},
+        "replaceOnUpgrade": {"$ref": "#/$defs/Boolean"},
+        "updatedBy": {"$ref": "#/$defs/Text"},
+        "updatedOn": {"$ref": "#/$defs/Stamp"},
+        "updateSet": {"$ref": "#/$defs/ReviewSet"}
+      },
+      "required": ["id"],
+      "additionalProperties": true
+    },
+    "ReviewEntry": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/RecordID"},
+        "name": {"$ref": "#/$defs/Text"},
+        "type": {"$ref": "#/$defs/Text"},
+        "targetName": {"$ref": "#/$defs/Text"},
+        "action": {"$ref": "#/$defs/Text"},
+        "table": {"$ref": "#/$defs/Table"},
+        "recordId": {"$ref": "#/$defs/RecordID"},
+        "scope": {"$ref": "#/$defs/ReviewScope"},
+        "replaceOnUpgrade": {"$ref": "#/$defs/Boolean"},
+        "updatedBy": {"$ref": "#/$defs/Text"},
+        "updatedOn": {"$ref": "#/$defs/Stamp"},
+        "fields": {"type": "array", "items": {"$ref": "#/$defs/Field"}}
+      },
+      "required": ["id", "fields"],
+      "additionalProperties": true
+    },
+    "ReviewPointKind": {"type": "string", "enum": ["default_set", "default_name", "set_not_in_progress", "set_unclear", "deletes", "other_scope", "hidden", "no_single_record", "fields_not_shown"]},
+    "ReviewPoint": {
+      "type": "object",
+      "properties": {"kind": {"$ref": "#/$defs/ReviewPointKind"}, "text": {"$ref": "#/$defs/Text"}},
+      "required": ["kind", "text"],
+      "additionalProperties": true
+    },
+    "ReviewOverlap": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/RecordID"},
+        "name": {"$ref": "#/$defs/QueryName"},
+        "updateSet": {"$ref": "#/$defs/ReviewSet"},
+        "updatedBy": {"$ref": "#/$defs/Text"},
+        "updatedOn": {"$ref": "#/$defs/Stamp"}
+      },
+      "required": ["id", "name", "updateSet"],
+      "additionalProperties": true
+    },
+    "ReviewOverlaps": {
+      "type": "object",
+      "properties": {
+        "found": {"type": "array", "items": {"$ref": "#/$defs/ReviewOverlap"}},
+        "checked": {"$ref": "#/$defs/Count"},
+        "notChecked": {"$ref": "#/$defs/Count"},
+        "complete": {"$ref": "#/$defs/Boolean"},
+        "outcome": {"$ref": "#/$defs/Outcome"},
+        "notes": {"type": "array", "items": {"$ref": "#/$defs/Text"}}
+      },
+      "required": ["found", "checked", "notChecked", "complete", "notes"],
       "additionalProperties": true
     },
     "EditorChoice": {"type": "string", "enum": ["neovim", "vscode", "emacs", "ask", "none"]},
@@ -1757,6 +1846,85 @@
       "additionalProperties": true,
       "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
     },
+    "ProviderReviewPageMethod": {"type": "string", "enum": ["provider.reviewPage"]},
+    "ProviderReviewPageParams": {
+      "type": "object",
+      "properties": {
+        "origin": {"$ref": "#/$defs/Origin"},
+        "updateSetId": {"$ref": "#/$defs/RecordID"},
+        "offset": {"$ref": "#/$defs/Count"},
+        "limit": {"$ref": "#/$defs/Count"},
+        "names": {"type": "array", "items": {"$ref": "#/$defs/QueryName"}}
+      },
+      "required": ["origin", "updateSetId", "offset", "limit"],
+      "additionalProperties": false
+    },
+    "ProviderReviewPageResult": {
+      "type": "object",
+      "properties": {
+        "origin": {"$ref": "#/$defs/Origin"},
+        "updateSetId": {"$ref": "#/$defs/RecordID"},
+        "offset": {"$ref": "#/$defs/Count"},
+        "userId": {"$ref": "#/$defs/RecordID"},
+        "access": {"$ref": "#/$defs/Access"},
+        "count": {"$ref": "#/$defs/Count"},
+        "otherCase": {"$ref": "#/$defs/Count"},
+        "updateSet": {"$ref": "#/$defs/ReviewSet"},
+        "entries": {"type": "array", "items": {"$ref": "#/$defs/ReviewRow"}}
+      },
+      "required": ["origin", "updateSetId", "offset", "userId", "access", "count", "entries"],
+      "additionalProperties": true
+    },
+    "ProviderReviewPageRequest": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "method": {"$ref": "#/$defs/ProviderReviewPageMethod"}, "params": {"$ref": "#/$defs/ProviderReviewPageParams"}},
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+    "ProviderReviewPageReply": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "result": {"$ref": "#/$defs/ProviderReviewPageResult"}},
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": true,
+      "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
+    },
+    "ReviewListMethod": {"type": "string", "enum": ["review.list"]},
+    "ReviewListParams": {
+      "type": "object",
+      "properties": {
+        "origin": {"$ref": "#/$defs/Origin"},
+        "updateSetId": {"$ref": "#/$defs/RecordID"}
+      },
+      "required": ["origin"],
+      "additionalProperties": false
+    },
+    "ReviewListResult": {
+      "type": "object",
+      "properties": {
+        "origin": {"$ref": "#/$defs/Origin"},
+        "user": {"$ref": "#/$defs/User"},
+        "updateSet": {"$ref": "#/$defs/ReviewSet"},
+        "entries": {"type": "array", "items": {"$ref": "#/$defs/ReviewEntry"}},
+        "hidden": {"$ref": "#/$defs/Count"},
+        "attention": {"type": "array", "items": {"$ref": "#/$defs/ReviewPoint"}},
+        "overlaps": {"$ref": "#/$defs/ReviewOverlaps"}
+      },
+      "required": ["origin", "user", "updateSet", "entries", "hidden", "attention", "overlaps"],
+      "additionalProperties": true
+    },
+    "ReviewListRequest": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "method": {"$ref": "#/$defs/ReviewListMethod"}, "params": {"$ref": "#/$defs/ReviewListParams"}},
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+    "ReviewListReply": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "result": {"$ref": "#/$defs/ReviewListResult"}},
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": true,
+      "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
+    },
     "EditorOpenMethod": {"type": "string", "enum": ["editor.open"]},
     "EditorOpenParams": {
       "type": "object",
@@ -2346,6 +2514,10 @@
     {"$ref": "#/$defs/ProviderUpdatesReply"},
     {"$ref": "#/$defs/ReportUpdatesRequest"},
     {"$ref": "#/$defs/ReportUpdatesReply"},
+    {"$ref": "#/$defs/ProviderReviewPageRequest"},
+    {"$ref": "#/$defs/ProviderReviewPageReply"},
+    {"$ref": "#/$defs/ReviewListRequest"},
+    {"$ref": "#/$defs/ReviewListReply"},
     {"$ref": "#/$defs/EditorOpenRequest"},
     {"$ref": "#/$defs/EditorOpenReply"},
     {"$ref": "#/$defs/EditorStateRequest"},

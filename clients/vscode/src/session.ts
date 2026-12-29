@@ -13,6 +13,8 @@ export type Session = {
   // Another value after every reconnect, undefined without a connection.
   connection(): object | undefined;
   record(path: string): OpenRequest | undefined;
+  // Shows a file of the workspace in this window and remembers its record.
+  open(request: OpenRequest): Promise<unknown>;
   // Asks the service again how the file compares with its base.
   settle(path: string): Promise<void>;
   reload(doc: vscode.TextDocument): Promise<void>;

@@ -78,6 +78,10 @@ test('a stopped job distinguishes uncertain delivery from no dispatch', () => {
   assert.match(said({ state: 'abandoned' }).text, /may still arrive/);
   assert.match(said({ state: 'rejected', problems: ['not_sent'] }).text, /^Not sent:/);
   assert.match(explain('default_set_unknown'), /default update set/);
+  assert.match(explain('set_scope_unknown'), /cannot read which application the current update set belongs to.*push again/i);
+  assert.match(explain('set_unknown'), /could not be read just now.*try again/i);
+  // The report shows it as well as the review.
+  assert.doesNotMatch(explain('list_changed'), /review/);
   assert.match(explain('no_text'), /no longer holds/);
   assert.match(explain('queue_full'), /job discard/);
 });

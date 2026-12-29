@@ -39,6 +39,7 @@ const (
 	ScopeNotFound        Outcome = "scope_not_found"
 	ProviderOutdated     Outcome = "provider_outdated"
 	SetUnknown           Outcome = "set_unknown"
+	ListChanged          Outcome = "list_changed"
 )
 
 // NotSent is the error of an update that certainly never reached the instance.

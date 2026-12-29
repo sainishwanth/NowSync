@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -100,7 +101,6 @@ func TestReportUpdatesCounts(t *testing.T) {
 		{"nothing visible", 3, "", 0, 3, 0},
 		{"no sys_id in the entry", 2, record("a", "1") + `,{"id":"` + strings.Repeat("b", 32) + `"}`, 1, 0, 1},
 		{"two entries of one record", 2, record("a", "1") + "," + record("b", "1"), 1, 0, 0},
-		{"added after the count", 1, record("a", "1") + "," + record("b", "2"), 2, 0, 0},
 	} {
 		b.on("provider.updates", func(params string) string {
 			var q p.ProviderUpdatesParams
@@ -110,6 +110,57 @@ func TestReportUpdatesCounts(t *testing.T) {
 		if r := c.report(); len(r.Records) != x.records || int(r.Hidden) != x.hidden || int(r.Unnamed) != x.unnamed {
 			t.Errorf("%s: %+v", x.name, r)
 		}
+	}
+}
+
+// An entry that moves to a page that was already read would be missing without a word.
+func TestReportOfAChangingList(t *testing.T) {
+	_, b, c := reportParties(t, "cli")
+	// The set holds the entries from first to last. change runs before each page after the first one.
+	var first, last, hidden int
+	var offsets []uint32
+	var change func()
+	b.on("provider.updates", func(params string) string {
+		var q p.ProviderUpdatesParams
+		if json.Unmarshal([]byte(params), &q) != nil {
+			return refuse("invalid_params")("")
+		}
+		if offsets = append(offsets, q.Offset); q.Offset > 0 {
+			change()
+		}
+		var list []string
+		for i := first + int(q.Offset); i <= min(last, first+int(q.Offset+q.Limit)-1); i++ {
+			list = append(list, fmt.Sprintf(`{"id":"%s","table":"sys_script_include","recordId":"%s"}`, id32(i), id32(i)))
+		}
+		return updatesReply(q, "present", last-first+1+hidden, strings.Join(list, ","))
+	})
+	for name, x := range map[string]struct {
+		change              func()
+		first, last, hidden int
+	}{
+		"the first one is deleted":                       {func() { first = 2 }, 2, 1500, 0},
+		"the first one of a set with hidden ones":        {func() { first = 2 }, 2, 1500, 5},
+		"one is added in front":                          {func() { first = 0 }, 0, 1500, 0},
+		"one is added in front and the last one deleted": {func() { first, last = 0, 1499 }, 0, 1499, 0},
+	} {
+		first, last, hidden, offsets, change = 1, 1500, x.hidden, nil, x.change
+		r := c.report()
+		if len(r.Records) != x.last-x.first+1 || r.Records[0].RecordID != id32(x.first) || r.Records[len(r.Records)-1].RecordID != id32(x.last) || int(r.Hidden) != x.hidden ||
+			!slices.Equal(offsets, []uint32{0, 1000, 0, 1000}) {
+			t.Errorf("%s: %d records, %d hidden, pages %v", name, len(r.Records), r.Hidden, offsets)
+		}
+	}
+	// It is read again only once. Then the user hears of it, without a partial list.
+	first, last, hidden, offsets, change = 1, 1500, 0, nil, func() { first++ }
+	c.refused("report.updates", reportAcme, "list_changed")
+	if !slices.Equal(offsets, []uint32{0, 1000, 0, 1000}) {
+		t.Error(offsets)
+	}
+	// More entries than counted: they changed between the count and the page.
+	first, last, hidden, offsets = 1, 2, -1, nil
+	c.refused("report.updates", reportAcme, "list_changed")
+	if !slices.Equal(offsets, []uint32{0, 0}) {
+		t.Error(offsets)
 	}
 }
 

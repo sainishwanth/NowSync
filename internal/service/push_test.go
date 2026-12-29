@@ -116,6 +116,40 @@ func TestDefaultSetIsNeverPushed(t *testing.T) {
 	}
 }
 
+// The last check before the update needs the application of the set. When the browser cannot read it, an approval
+// would only lead to a refusal, so the review itself says what is missing.
+func TestSetWithoutAnApplicationIsHeldAtTheReview(t *testing.T) {
+	const scope = `,"scope":{"id":"` + userB + `","name":"Acme App"}`
+	hide := func(b *party) {
+		was := b.answer("provider.identity")
+		b.on("provider.identity", func(q string) string {
+			without := strings.Replace(was(q), scope, "", 1)
+			if without == was(q) {
+				t.Error("the scope was not left out")
+			}
+			return without
+		})
+	}
+	h, s := hubFor(t), greeting("before")
+	allowPush(t, h)
+	b := s.browser(t, h, false)
+	f := b.openField(s.table, "script")
+	edit(t, f.Path, "after")
+	hide(b)
+	c := cliFor(t, h)
+	r := review(c, stage(c, f.Handle, "op").JobID)
+	if r.ReviewID != nil || r.Job.State != "held" || !slices.Equal(r.Preconditions, []string{"set_scope_unknown"}) || !slices.Equal(r.Job.Problems, r.Preconditions) || s.sent() != 0 {
+		t.Fatal(r.Job.State, r.Preconditions, s.sent())
+	}
+
+	h, s = hubFor(t), greeting("before")
+	b, c, r = push(t, h, s, "after")
+	hide(b)
+	if j := commit(c, r); j.State != "held" || !slices.Contains(j.Problems, "set_scope_unknown") || slices.Contains(j.Problems, "scope_unknown") || s.sent() != 0 {
+		t.Fatal(j.State, j.Problems, s.sent())
+	}
+}
+
 func prepare(t *testing.T) (*hub, *party, *party, p.EditReviewResult, *atomic.Int32) {
 	h := hubFor(t)
 	configure(t, h, config.Config{Push: map[string]config.Push{origin: {Enabled: true}}})

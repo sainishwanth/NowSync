@@ -47,6 +47,9 @@
 (ert-deftest nowsync-explains-every-outcome ()
   (should (string-match-p "update set switch.*earlier push.*two minutes.*NowSync popup"
                           (nowsync--explain '((outcome . "provider_unavailable")))))
+  (should (string-match-p "cannot read which application the current update set belongs to.*push again"
+                          (nowsync--explain '((outcome . "set_scope_unknown")))))
+  (should (string-match-p "could not be read just now.*try again" (nowsync--explain '((outcome . "set_unknown")))))
   (let* ((schema (with-temp-buffer (insert-file-contents (concat nowsync-test--repo "contracts/v1/schema.json")) (nowsync--parse (encode-coding-string (buffer-string) 'utf-8))))
          (outcomes (alist-get 'enum (alist-get 'Outcome (alist-get '$defs schema)))))
     (should (> (length outcomes) 30))
@@ -176,6 +179,7 @@ PRODUCTION, SINCE and REASONS are parts of the answer of the service."
 (defvar nowsync-test--updates)
 (defvar nowsync-test--lose)
 (defvar nowsync-test--entries)
+(defvar nowsync-test--denied nil "Whether the account may not read update sets.")
 (defconst nowsync-test--identity
   `((origin . "https://acmedev.service-now.com") (production . :false)
     (user . ((id . ,(make-string 32 ?2)) (name . "Dev Example"))) (scope . ((id . "global") (name . "global")))
@@ -207,9 +211,11 @@ PRODUCTION, SINCE and REASONS are parts of the answer of the service."
       ("provider.updates" ((offset . number) (limit . number) ,@(funcall strings 'origin 'updateSetId))
        . ,(lambda (p reply)
             (let-alist p
-              (funcall reply `((origin . ,.origin) (updateSetId . ,.updateSetId) (userId . ,(make-string 32 ?2)) (access . "present") (offset . ,.offset)
-                               (count . 1) (entries . [((id . ,(make-string 32 ?5)) (name . "Greeting") (table . "sys_script_include")
-                                                        (recordId . ,nowsync-test--record))])))))))))
+              (funcall reply `((origin . ,.origin) (updateSetId . ,.updateSetId) (userId . ,(make-string 32 ?2)) (offset . ,.offset)
+                               ,@(if nowsync-test--denied '((access . "denied") (count . 0) (entries . []))
+                                   `((access . "present") (count . 1)
+                                     (entries . [((id . ,(make-string 32 ?5)) (name . "Greeting") (table . "sys_script_include")
+                                                  (recordId . ,nowsync-test--record))])))))))))))
 
 (defun nowsync-test--page (name)
   "Wait for the page NAME, select it and return its text."
@@ -231,7 +237,7 @@ PRODUCTION, SINCE and REASONS are parts of the answer of the service."
          (bin (expand-file-name "nowsync.exe" root)) (origin "https://acmedev.service-now.com")
          (process-environment (cons (concat "NOWSYNC_ROOT=" root) process-environment))
          (nowsync-command (list bin)) (require-final-newline t) (mode-require-final-newline t)
-         (nowsync-test--revision "7") (nowsync-test--text "字\r\ntwo") (nowsync-test--updates 0) (nowsync-test--lose nil) (nowsync-test--entries [])
+         (nowsync-test--revision "7") (nowsync-test--text "字\r\ntwo") (nowsync-test--updates 0) (nowsync-test--lose nil) (nowsync-test--entries []) (nowsync-test--denied nil)
          (inhibit-message t) (enable-local-variables :all) (enable-local-eval t)
          browser peer path file ask old-environment)
     (setq old-environment (default-value 'process-environment))
@@ -316,6 +322,10 @@ PRODUCTION, SINCE and REASONS are parts of the answer of the service."
           (set-buffer file)
           (nowsync-report)
           (should (string-match-p "1 record\n.*Greeting" (nowsync-test--page "report")))
+          (setq nowsync-test--denied t)
+          (set-buffer file)
+          (nowsync-report)
+          (nowsync-test--note "your account may not read update sets on this instance")
 
           ;; Someone else edits the record.
           (setq nowsync-test--revision "10" nowsync-test--text "theirs\r\ntwo")

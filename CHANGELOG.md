@@ -7,14 +7,32 @@
 - When NowSync's own last check stops a push (`update_rejected`), the command line and all three editors now say so, and that nothing was sent. Before, they said that the update was refused.
 - When the instance did not confirm a push, they name the missing role `snc_required_script_writer_permission` (HTTP 403) as one possible cause. The advice stays when a later check finds the old text.
 
-- Fix scripts (`sys_script_fix.script`) can be pushed after a review, like the other writable fields. A push saves the text and does not run the script. Update the program and the browser extension together. The live check on a developer instance is still open.
+- Right before a push the browser extension asks once more who is signed in, together with the current update set, and sends nothing if the user changed since its first check. Before, a new sign-in or an impersonation in another tab within these few requests could save the text as the new user. The 18 seconds for a push now also include the time to store its marker. So a computer that sleeps in that step can no longer send the update later than the marker counts.
+
+- A push is held at the review, with the reason `set_scope_unknown`, when NowSync cannot read which application the current update set belongs to. Before, you could approve it, and it was then always refused with a text that blamed the instance. The popup then takes no scope from your preferences for such a set either. Every client explains the reason. An older `nowsync` command refuses the reply and also cannot list the jobs while one of them has this reason.
+
+- `nowsync report` and the report in the editors compare the pages of a large update set like the review does. If entries are added or removed meanwhile, the list is read once more, and then refused. Before, a set with more than 1000 entries could miss one and still say that nothing is hidden.
+
+- When no current update set can be seen, the message now also says that it may only have failed to read it just now, and to try again.
+
+- Review an update set before you hand it over: `nowsync review <origin> [--set <sys_id>]`, `:NowSyncLocal review` in Neovim and **NowSync: Review update set** in VS Code. It lists every entry by type. First it names what to look at: deletions, a Default set, a set that is not in progress, entries of another application, hidden entries and entries that name no single record. It also shows possible overlaps, which are entries with the same name in other update sets in progress. In the editors you can open an entry that NowSync supports. The review only reads. It never requests the payload, stores nothing and does not say that a set is safe. It needs the new extension and the new program. With an older one of them only the review is off. Reading update sets usually needs an administrator role, and the review says so when the account may not read them. If the list changes while it is read, NowSync reads it once more and then refuses. If only the possible overlaps change meanwhile, it asks once more, and then says that this check is not complete. If the possible overlaps do not fit into the answer, it leaves some of them out and says so, never entries. Emacs does not have it yet. A live check on a personal developer instance passed on 2026-12-29, as an administrator and as a user who may not read update sets.
+
+- The browser extension makes its last checks before a push later: after it has stored the note about the push, and right before the update. Before, another update set chosen in that short time was missed. It now also refuses if the set is no longer in progress, or does not belong to the scope that you reviewed. ServiceNow's own picker or another browser can still switch between the last check and the update. If the browser stops the extension during the checks, pushes and switches on that instance wait for up to 120 seconds, although nothing was sent.
+
+- `nowsync report` and the report in the editors say when your account may not read the entries of the update set. Before, they could show an empty report, or count the entries as hidden. Neovim, VS Code and Emacs now speak of update sets there, not of a field.
+
+- The browser extension uses the current update set and scope only when the instance shows that these preferences belong to the signed-in user. Before, an instance that ignored the user in the question could have shown the set of somebody else as the current one, also before a push. Then a push is now refused. If only the scope preference is odd, the extension reads the update set once more alone.
+
+- `nowsync report` gives exit code 1, not 6, when the connection to the service is lost.
+
+- Fix scripts (`sys_script_fix.script`) can be pushed after a review, like the other writable fields. A push saves the text and does not run the script. Update the program and the browser extension together. A live check on a personal developer instance passed on 2026-12-28: the push was refused for the Default set, then saved once and captured in the chosen set. The text was identical and the script was not run.
 - An older browser extension that cannot push a field yet now gives "not sent, update the extension" instead of an unknown result.
 - `nowsync open` names Emacs too when no default editor is set.
-- NowSync often treats a clone of production as production too and refuses to push to it. If you know that it is a development or test instance, `nowsync push not-production <origin>` marks that one instance on your computer. It asks for the full host name. `nowsync push enable` is still a separate step. Every review and `nowsync doctor` show the mark and its date. `--remove` takes it back.
+- NowSync often treats a clone of production as production too and refuses to push to it. If you know that it is a development or test instance, `nowsync push not-production <origin>` marks that one instance on your computer. It asks for the full host name. `nowsync push enable` is still a separate step. Every review of a push and `nowsync doctor` show the mark and its date. `--remove` takes it back.
 - `nowsync push enable` refuses an instance that NowSync treats as production, if a connected browser can tell and you have not marked it. Every push is checked again.
 - An instance counts as production when any connected browser says so. A push is held if that decision or the mark is not the same as in its review. The settings are read once more right before the update goes to the browser.
 - Commands that change the settings at the same time no longer undo each other.
-- A review also ends when the clock is set back to before the review.
+- The review of a push also ends when the clock is set back to before the review.
 - Update the program and the editor packages together. An older editor package cannot use the mark. The mark does not need a newer browser extension.
 - To go back to 0.2.1 or older, first remove every mark with `nowsync push not-production <origin> --remove`. Older programs refuse settings with a mark, so `nowsync install --rollback` stops before it changes anything and lists the marks.
 

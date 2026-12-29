@@ -242,7 +242,7 @@ test('has an explanation for every outcome', function()
     'scope_unknown', 'wrong_scope', 'set_unknown', 'set_changed', 'set_closed', 'default_set', 'stale_base', 'no_change',
     'approval_expired', 'capture_unknown', 'delivery_unknown', 'unresolved_push', 'overlap_possible', 'update_rejected',
     'wrong_state', 'job_not_found', 'no_conflict', 'unsaved_edits', 'history_not_found', 'provider_outdated',
-    'unsupported_field', 'operation_reused', 'default_set_unknown', 'not_sent', 'queue_full', 'too_large' }) do
+    'unsupported_field', 'operation_reused', 'default_set_unknown', 'set_scope_unknown', 'not_sent', 'queue_full', 'too_large', 'list_changed' }) do
     if explain({ outcome = outcome }) == explain({ outcome = 'new' }) then missing[#missing + 1] = outcome end
   end
   assert(#missing == 0, 'no explanation for ' .. table.concat(missing, ', '))
@@ -287,6 +287,8 @@ for _, case in ipairs({
     { 'abandoned', 'gave up', 'may be on the instance' }, { 'rejected', 'NowSyncLocal queue' } },
   { 'default set not known', { state = 'held', problems = { 'default_set_unknown' } },
     { 'held', 'was not sent', 'Default', 'Update the extension' } },
+  { 'application of the set not known', { state = 'held', problems = { 'set_scope_unknown' } },
+    { 'held', 'was not sent', 'cannot read which application the current update set belongs to', 'ush again' } },
   { 'held', { state = 'held', problems = { 'set_changed' } },
     { 'held', 'was not sent', 'another one than before' } },
   { 'conflict before the update', { state = 'conflict', problems = { 'stale_base' } },
