@@ -401,7 +401,11 @@ export async function update(p:ProviderUpdateParams, connected = ()=>true): Prom
       const got = await updateSet(fetch, p.updateSetId), set = got?.set;
       // The same rules as in the service, applied again right before the request.
       if (!set || set.isDefault !== false || namedDefault(set.name) || set.state !== 'in progress' || got.application !== p.scopeId) throw new Refusal('update_rejected');
-      const target = await record(fetch, p.table, p.recordId, 'sys_id,sys_mod_count,sys_scope');
+      // Parent URLs can return a child, e.g. a header under sp_widget. The write
+      // allowlist and the update-set entry both depend on the exact table.
+      const checkClass = ['sp_widget','sys_ui_action','sys_script_client','catalog_script_client'].includes(p.table);
+      const target = await record(fetch, p.table, p.recordId, 'sys_id,sys_mod_count,sys_scope' + (checkClass ? ',sys_class_name' : ''));
+      if (checkClass && 'row' in target && target.row.sys_class_name !== p.table) throw new Refusal('unsupported_field');
       // The user can change between the checks, and an administrator may read the preference of the old one. So ask again who it is.
       const [current,after] = await Promise.all([currentSet(fetch, user), signedIn(fetch)]);
       if (user.id !== p.userId || after.id !== user.id || !('row' in target) || target.row.sys_mod_count !== p.revision || target.row.sys_scope !== p.scopeId || current !== p.updateSetId) throw new Refusal('update_rejected');

@@ -19,9 +19,23 @@ test('only a matched and captured text is called verified', () => {
   }
 });
 
+test('an unconfirmed update names the script role as a possible cause, also after a later check', () => {
+  for (const more of [{ state: 'unknown' }, { state: 'rejected', value: 'not_saved' }]) {
+    assert.match(said({ ...more, problems: ['delivery_unknown'] }).text, /possible cause.*403.*snc_required_script_writer_permission/);
+  }
+});
+
+test('a push that the last check stopped was not sent and not refused', () => {
+  const { level, text } = said({ state: 'rejected', problems: ['update_rejected'] });
+  assert.equal(level, 'error');
+  assert.match(text, /^Not sent:.*last check.*nothing was sent/);
+  assert.doesNotMatch(text, /refused|role|403|did not take/i);
+  assert.match(explain('unsupported_field'), /class/);
+});
+
 test('every end of a push has its own words', () => {
   assert.match(said({ state: 'saved', value: 'matched', capture: 'not_proven' }).text, /^Saved, capture not proven/);
-  assert.match(said({ state: 'rejected', problems: ['update_rejected'] }).text, /^Rejected/);
+  assert.match(said({ state: 'rejected', value: 'not_saved', problems: ['capture_unknown'] }).text, /^Rejected/);
   assert.match(said({ state: 'held', problems: ['set_changed'] }).text, /^Held.*Nothing was sent.*update set.*changed/);
   assert.match(said({ state: 'unknown' }).text, /^Unknown.*Do not push again/);
 });

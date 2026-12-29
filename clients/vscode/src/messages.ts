@@ -1,6 +1,8 @@
 // What the user reads. No editor types here, and never script text.
 import type { Job, Review } from './contract';
 
+const scriptHint = ' One possible cause: the instance refused the script with HTTP 403, because even an admin may need the snc_required_script_writer_permission role.';
+
 const words: Record<string, string> = {
   // The service refused or could not finish a request.
   disconnected: 'NowSync is not connected. Run "NowSync: Reconnect".',
@@ -17,7 +19,7 @@ const words: Record<string, string> = {
   too_large: 'The text is too large to transfer.',
   invalid_reply: 'The browser returned something else than was asked for. Update the extension and nowsync.',
   busy: 'Too many operations are running. Try again in a moment.',
-  unsupported_field: 'NowSync does not handle this table and field.',
+  unsupported_field: 'NowSync does not handle this table and field, or the record\'s class is hidden or does not match the table.',
   field_unavailable: 'The field cannot be read: it is missing, or your account may not see it.',
   not_in_workspace: 'This file does not belong to a ServiceNow record. Open the field with NowSync first.',
   file_unavailable: 'The file cannot be read or written, or it changed meanwhile.',
@@ -50,9 +52,9 @@ const words: Record<string, string> = {
   no_change: 'The instance already has this text.',
   approval_expired: 'The review expired.',
   unresolved_push: 'An earlier push of this record has no known result. Check it in the job queue first.',
-  update_rejected: 'The instance refused the update.',
+  update_rejected: 'NowSync\'s last check stopped this push and nothing was sent. The record, user, scope or update set may no longer match the review. Push again to get a new one.',
   capture_unknown: 'The entry in the update set could not be confirmed.',
-  delivery_unknown: 'The reply to the update was lost.',
+  delivery_unknown: 'The instance did not confirm the update.' + scriptHint,
   overlap_possible: 'Somebody else may have changed the record at the same time.',
 };
 
@@ -109,7 +111,7 @@ export function receipt(job: Job): Message {
     case 'abandoned':
       return say('warning', `Abandoned: ${what}. Delivery is unknown. The update may still arrive.`);
     case 'rejected':
-      if (job.problems.includes('not_sent')) return say('error', `Not sent: ${what}.`);
+      if (job.problems.some(problem => problem === 'not_sent' || problem === 'update_rejected')) return say('error', `Not sent: ${what}.`);
       return say('error', `Rejected: ${what} did not take the text.`);
     case 'held':
       return say('warning', `Held: ${what}. Nothing was sent.`);

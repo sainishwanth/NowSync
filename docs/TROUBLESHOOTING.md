@@ -340,7 +340,7 @@ Exit code 0 means the job is `verified`. Exit code 9 means the job that came bac
 | verified | The text matched, the revision moved by one, and the update set has an entry attributable to this push. Value is `matched` and capture is `proven`. |
 | saved | The instance has the text. The update-set entry was not proven. This is not verified. |
 | unknown | Delivery or verification is uncertain. Check the job instead of repeating the push. |
-| rejected | `not_sent` means the update never went out. Fix the reported cause before pushing again. `not_saved` means the check found the record unchanged. |
+| rejected | `not_sent` and `update_rejected` mean the update never went out. Fix the reported cause before pushing again. `not_saved` means the check found the record unchanged. |
 | abandoned | You stopped checking an uncertain push. It might still arrive. |
 | held | Nothing was sent. The problem on the job line names the reason. |
 | conflict | The instance has different text. The value line says whether anything was sent. |

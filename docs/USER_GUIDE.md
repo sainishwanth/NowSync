@@ -28,21 +28,23 @@ These fields can be opened and pushed. Each one is its own file. A second table 
 | Widget CSS (`sp_widget`) | `css` | `.css.css` |
 | UI script (`sys_ui_script`) | `script` | `.script.js` |
 | Fix script (`sys_script_fix`), not in 0.2.1 | `script` | `.script.js` |
+| Widget client script (`sp_widget`), not in 0.2.1 | `client_script` | `.client_script.js` |
+| Widget link function (`sp_widget`), not in 0.2.1 | `link` | `.link.js` |
+| UI action (`sys_ui_action`), not in 0.2.1 | `script` | `.script.js` |
+| Catalog client script (`catalog_script_client`), not in 0.2.1 | `script` | `.script.js` |
 
-**A push of a fix script saves its text and never runs it.** To run it, use ServiceNow. Update the program and the browser extension together: an older extension refuses this push and sends nothing.
+**A push of a fix script saves its text and never runs it.** To run it, use ServiceNow.
 
-**Unreleased:** The following fields are not in 0.2.1. Update the program and browser extension together to open, refresh and compare them. A scope pull can now create additional files. These fields cannot be pushed, even when push is enabled for the instance.
+Update the program and the browser extension together. If either only reads a field, the push stops before the instance gets an update.
+
+**Unreleased:** The following fields are not in 0.2.1. You can open, refresh and compare them. A scope pull can now create additional files. These fields cannot be pushed, even when push is enabled for the instance.
 
 | Record | Field | File name ends with |
 |---|---|---|
-| Widget client script (`sp_widget`) | `client_script` | `.client_script.js` |
-| Widget link function (`sp_widget`) | `link` | `.link.js` |
-| UI action (`sys_ui_action`) | `script` | `.script.js` |
 | UI page, HTML (`sys_ui_page`) | `html` | `.html.html` |
 | UI page, client script (`sys_ui_page`) | `client_script` | `.client_script.js` |
 | UI page, processing script (`sys_ui_page`) | `processing_script` | `.processing_script.js` |
 | UI macro (`sys_ui_macro`) | `xml` | `.xml.xml` |
-| Catalog client script (`catalog_script_client`) | `script` | `.script.js` |
 | Scheduled script (`sysauto_script`) | `script` | `.script.js` |
 | Script action (`sysevent_script_action`) | `script` | `.script.js` |
 | Scripted REST resource (`sys_ws_operation`) | `operation_script` | `.operation_script.js` |
@@ -50,7 +52,7 @@ These fields can be opened and pushed. Each one is its own file. A second table 
 | Service Portal style sheet (`sp_css`) | `css` | `.css.css` |
 | Header or footer (`sp_header_footer`) | `script`, `template`, `css`, `client_script`, `link` | as for a widget |
 
-A widget has five files. Choose a field in the popup or pass `--field`. Only `script`, `template` and `css` can be pushed, one at a time. All five share one record revision, so pushing one can leave another edited file out of date. Compare that file before resolving the conflict.
+A widget has five files. Choose a field in the popup or pass `--field`. Push any one of the five at a time. All five share one record revision, so pushing one can leave another edited file out of date. Compare that file before resolving the conflict.
 
 The file is `<workspace>/<instance>/<scope>/<table>/<name>.<field>.<extension>`. The instance folder is the host without `.service-now.com`, such as `acmedev`. If two records would share a name, the later file gets the first eight characters of its sys_id, or the whole sys_id. The database, not the file name, decides which record a file belongs to. A renamed or copied file is not connected to a record.
 
@@ -386,6 +388,8 @@ nowsync push <file>
 3. If the review lists a problem, nothing is sent. Fix that problem and start again.
 4. Answer `y` to send the reviewed field once. Any other answer cancels the push. Nothing is sent.
 
+If ServiceNow returns HTTP 403 for a script, NowSync cannot tell you so: the job says `unknown` with `delivery_unknown`. Check the job first. If the text was not saved, check your access to the record and field. Since Zurich, even an admin may also need `snc_required_script_writer_permission`. That is only one possible cause. `update_rejected` is something else: NowSync's own last check stopped the push and nothing was sent. Push again to get a new review.
+
 The review expires after five minutes, or when the clock of the computer is set back to before the review. The update is not sent again, including when the page goes away after the request. A failure after the request is unknown, not a clean refusal.
 
 The command prints a job id, a state, and two lines, `Value` and `Capture`. Exit code 0 means the state is `verified`. Exit code 9 means you did not answer `y`, or the job that came back is not `verified`. It is not the code for every failure. If the review cannot be printed, the command exits with 1 and does not send. If the stage, the review, or the commit fails, the exit code is 1, 4, 5, 6, 7 or 8, or 9 when the service refused the request.
@@ -395,7 +399,7 @@ The command prints a job id, a state, and two lines, `Value` and `Capture`. Exit
 | verified | The instance has the text you sent, the revision moved by one, and the update set has an entry attributable to this push. Value is `matched` and capture is `proven`. |
 | saved | The instance has the text. The update-set entry was not proven. Check the update set yourself. This is not verified. |
 | unknown | Delivery or verification is uncertain. Check the job instead of repeating the push. |
-| rejected | `not_sent` means the update never went out. Fix the reported cause before pushing again. `not_saved` means the check found the record unchanged. |
+| rejected | `not_sent` and `update_rejected` mean the update never went out. Fix the reported cause before pushing again. `not_saved` means the check found the record unchanged. |
 | abandoned | You stopped checking an uncertain push. It might still arrive. |
 | held | Nothing was sent. The problem names the reason. |
 | conflict | The text on the instance is another one. Nothing may have been sent, or the text was sent and the instance now has different text. The value line says which. |

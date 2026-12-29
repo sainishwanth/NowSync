@@ -26,19 +26,21 @@ These fields can be opened and pushed. The second table lists fields that can on
 | Widget, CSS | `sp_widget.css` | `<name>.css.css` |
 | UI script | `sys_ui_script.script` | `<name>.script.js` |
 | Fix script, not in 0.2.1 | `sys_script_fix.script` | `<name>.script.js` |
+| Widget client script, not in 0.2.1 | `sp_widget.client_script` | `<name>.client_script.js` |
+| Widget link function, not in 0.2.1 | `sp_widget.link` | `<name>.link.js` |
+| UI action, not in 0.2.1 | `sys_ui_action.script` | `<name>.script.js` |
+| Catalog client script, not in 0.2.1 | `catalog_script_client.script` | `<name>.script.js` |
 
-**Unreleased:** The following fields are not in 0.2.1. Update the program and browser extension together to open, refresh and compare them. A scope pull can now create additional files. These fields cannot be pushed, even when push is enabled for the instance.
+Update the program and browser extension together. If either only reads a field, the push stops before the instance gets an update.
+
+**Unreleased:** The following fields are not in 0.2.1. You can open, refresh and compare them. A scope pull can now create additional files. These fields cannot be pushed, even when push is enabled for the instance.
 
 | Record | Field | File |
 |---|---|---|
-| Widget client script | `sp_widget.client_script` | `<name>.client_script.js` |
-| Widget link function | `sp_widget.link` | `<name>.link.js` |
-| UI action | `sys_ui_action.script` | `<name>.script.js` |
 | UI page, HTML | `sys_ui_page.html` | `<name>.html.html` |
 | UI page, client script | `sys_ui_page.client_script` | `<name>.client_script.js` |
 | UI page, processing script | `sys_ui_page.processing_script` | `<name>.processing_script.js` |
 | UI macro | `sys_ui_macro.xml` | `<name>.xml.xml` |
-| Catalog client script | `catalog_script_client.script` | `<name>.script.js` |
 | Scheduled script | `sysauto_script.script` | `<name>.script.js` |
 | Script action | `sysevent_script_action.script` | `<name>.script.js` |
 | Scripted REST resource | `sys_ws_operation.operation_script` | `<name>.operation_script.js` |
@@ -46,7 +48,7 @@ These fields can be opened and pushed. The second table lists fields that can on
 | Service Portal style sheet | `sp_css.css` | `<name>.css.css` |
 | Header or footer | the five fields of a widget, on `sp_header_footer` | as for a widget |
 
-A widget has five files. Choose a field in the popup or pass `--field`. Only `script`, `template` and `css` can be pushed, one at a time. All five share one record revision, so pushing one can leave another edited file out of date. Compare that file before resolving the conflict.
+A widget has five files. Choose a field in the popup or pass `--field`. Push any one of the five at a time. All five share one record revision, so pushing one can leave another edited file out of date. Compare that file before resolving the conflict.
 
 The toolbar can still preview a Script Include when the service is not running. That preview does not open a file.
 

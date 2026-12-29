@@ -55,7 +55,8 @@ The review ends when the connection changes, and expires after five minutes. The
 |---|---|
 | Verified | The instance has the text, and the update set has its entry |
 | Saved, capture not proven | The instance has the text. Look for its entry in the update set yourself |
-| Rejected | The instance did not take the text |
+| Rejected | The instance does not have the text. The message says what is known about the cause |
+| Not sent | A check stopped the push, or it never left the browser. The message says why |
 | Held | Nothing was sent. The message says why |
 | Conflict | The record changed on the instance. The message says whether your text was sent |
 | Unknown | The reply was lost. Do not push again: check the job in the queue |

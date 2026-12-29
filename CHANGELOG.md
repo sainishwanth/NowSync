@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- You can review and push widget client scripts, widget link functions, UI action scripts and catalog client scripts. Each push changes one field. Update the program and browser extension together. On 2026-12-29 one push of each field was checked live on a personal developer instance, as admin: the text matched and the chosen update set captured it.
+- A push of a widget, UI action, client script or catalog client script stops if the record’s class is hidden or differs from the reviewed table. Nothing is sent, and the message gives the class as a possible reason.
+- When NowSync's own last check stops a push (`update_rejected`), the command line and all three editors now say so, and that nothing was sent. Before, they said that the update was refused.
+- When the instance did not confirm a push, they name the missing role `snc_required_script_writer_permission` (HTTP 403) as one possible cause. The advice stays when a later check finds the old text.
+
 - The browser has a command palette on a connected instance. Press Alt+Shift+K, or **Command palette** in the popup. It runs the actions for the open record, opens plain lists, and searches scripts. A typed table name opens its list, filtered if you add a number or a sys_id. New records and direct record links are offered only for the supported script tables and the table of the open form, because a page with any other name could do something as soon as it opens. Typing sends no request to the instance.
 
 - The palette stays open with its text when only the URL around the form changes, and closes when the form itself changes. If a dialog of the page keeps the keyboard, the palette closes and the NowSync button says why. It opens again at the first try after the page has replaced its content. Alt+Shift+F moves from the palette to the fields panel. The key that closes the palette does not reach the page. **Command palette** in the popup no longer closes an open palette. A busy page is called busy. Typing is quicker on very large pages.
@@ -52,7 +57,7 @@
 - Find a script searches all 16 supported tables. Catalog client scripts and headers or footers appear once, under their own type.
 - Classic forms on a connected instance now show technical column names beside labels and a right-hand fields panel on double-click, Alt+Shift+F, or **Show fields** in the popup. It shows stored values, display values, unsaved form changes, same-origin reference links, and safe encoded query copies inside closed shadow roots, without reading `sys_dictionary`. A switch in the popup turns double-click off.
 - The popup now has an update set switcher for connected instances. It shows the current scope and set, warns on default sets, lists in-progress sets across readable scopes with search, pins and last 5 recent sets, switches across scopes in order (application then set), verifies what is current afterwards, and offers **Undo**, **Go back**, and **Reload active tab**.
-- Nineteen more fields can be opened, refreshed, compared and pulled: widget client scripts and link functions, UI actions, UI pages, UI macros, catalog client scripts, scheduled scripts, fix scripts, script actions, scripted REST resources, Angular providers, Service Portal style sheets, and headers and footers. Only fix scripts can be pushed yet.
+- Nineteen more fields can be opened, refreshed, compared and pulled: widget client scripts and link functions, UI actions, UI pages, UI macros, catalog client scripts, scheduled scripts, fix scripts, script actions, scripted REST resources, Angular providers, Service Portal style sheets, and headers and footers.
 
 ## 0.2.1
 
