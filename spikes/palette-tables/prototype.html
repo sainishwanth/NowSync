@@ -1,0 +1,670 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>NowSync · Open a table</title>
+<style>
+/* Design tokens of popup, fields panel, column names and palette. The build copies this file into the scripts that run
+   in the page. There :host>* is what stands in the closed shadow root, so no style of the page can change a value.
+   The light look is used always. A dark one needs only a second set of values here. */
+:root,:host>* {
+  --bg:#f3f5f6; --surface:#ffffff; --fill:#e5e9eb; --fill-hover:#d9dfe2; --raised:#ffffff; --line:#dde2e5; --edge:#7c8891;
+  --text:#14212b; --text-2:#51606b;
+  --accent:#08705a; --accent-hover:#065a48; --on-accent:#ffffff; --accent-soft:#dcf0ea; --select:#08705a;
+  --warn:#7a4300; --warn-soft:#fbeed6; --danger:#b3261e;
+  --shadow-1:0 1px 2px rgba(20,33,43,.16);
+  --shadow-2:0 0 0 1px rgba(20,33,43,.10),0 12px 32px rgba(20,33,43,.20);
+  --shadow-side:-4px 0 20px rgba(20,33,43,.18);
+  --r-s:6px; --r-m:8px; --r-l:10px; --r-xl:12px;
+  --fast:120ms;
+  --sans:system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:ui-monospace,"Cascadia Mono","DejaVu Sans Mono",monospace;
+  color-scheme:light;
+  -webkit-text-fill-color:currentColor; /* inherited from the page otherwise, and stronger than color */
+}
+@media (prefers-contrast:more) {
+  :root,:host>* {--text-2:#33414b; --line:#7c8891; --accent:#045543;}
+}
+@media (prefers-reduced-motion:reduce) {
+  * {transition:none!important; animation:none!important}
+}
+
+body{margin:0;background:var(--bg);color:var(--text);font:13px/18px var(--sans)}
+nav,header,section{display:flex;align-items:center;gap:12px;padding:0 24px}
+nav{position:relative;z-index:2147483647;height:54px;background:white;border-bottom:1px solid var(--line);overflow:auto;white-space:nowrap}
+nav span{color:var(--text-2);margin-right:auto}
+button{font:inherit;color:inherit;border:0;cursor:pointer;background:none;padding:6px 10px;border-radius:6px}
+button:hover{background:var(--fill)}
+button[aria-pressed=true]{color:var(--accent);background:var(--accent-soft);font-weight:600}
+#show{background:var(--accent);color:white;font-weight:600}
+header{height:48px;background:#243946;color:white;gap:28px}
+header strong{font-size:16px}header span{margin-left:auto}
+section{height:68px;border-bottom:1px solid var(--line);font-size:15px}
+section small{margin-left:auto;color:var(--text-2)}
+main{padding:34px 5%;background:white;display:grid;grid-template-columns:1fr 1fr;gap:18px 8%;color:#455966}
+main div{display:grid;grid-template-columns:125px 1fr;align-items:center;text-align:right;gap:14px}
+main span{border:1px solid #c1cdd3;padding:8px 12px;border-radius:4px;text-align:left;color:#213542}
+.wide{grid-column:1/-1}
+p{margin:24px 5%;color:var(--text-2)}
+output{position:fixed;bottom:7%;left:50%;transform:translateX(-50%);padding:12px 18px;border-radius:8px;background:#14212b;color:white;font:13px var(--mono);overflow-wrap:anywhere}
+output:empty{display:none}
+</style>
+<nav><b>NowSync</b><span>Table prototype</span><button aria-pressed="true">Normal</button><button>Slow load (1.5 s)</button><button>Refused</button><button>Failed read</button><button>No recent tables</button><button id="show">Open palette · Ctrl K</button></nav>
+<header><strong>Northwind</strong> All　 Favorites　 History <span>Service desk　　 Morgan Lee</span></header>
+<section>←　 <b>Incident</b> INC0010428 <small>Updated 8 minutes ago</small></section>
+<main>
+<div>Number<span>INC0010428</span></div><div>State<span>In progress</span></div>
+<div>Caller<span>Casey Brooks</span></div><div>Impact<span>2 – Medium</span></div>
+<div>Category<span>Network</span></div><div>Urgency<span>3 – Low</span></div>
+<div>Subcategory<span>Wireless</span></div><div>Priority<span>4 – Low</span></div>
+<div>Location<span>West office</span></div><div>Assignment group<span>Network support</span></div>
+<div>Contact type<span>Phone</span></div><div>Assigned to<span>Morgan Lee</span></div>
+<div class="wide">Short description<span>Guest Wi-Fi disconnects in meeting room 3B</span></div>
+<div class="wide">Description<span style="height:72px">Connection drops every few minutes during video calls.</span></div>
+</main><p>Work notes　　 Related records　　 Resolution information</p>
+<output></output>
+<script>
+const supported = [
+  {table:'sys_script_include', field:'script', writable:true},
+  {table:'sys_script', field:'script', writable:true},
+  {table:'sys_script_client', field:'script', writable:true},
+  {table:'sp_widget', field:'script', writable:true},
+  {table:'sp_widget', field:'template', writable:true},
+  {table:'sp_widget', field:'css', writable:true},
+  {table:'sys_ui_script', field:'script', writable:true},
+  {table:'sp_widget', field:'client_script', writable:true},
+  {table:'sp_widget', field:'link', writable:true},
+  {table:'sys_ui_action', field:'script', writable:true},
+  {table:'sys_ui_page', field:'html'},
+  {table:'sys_ui_page', field:'client_script'},
+  {table:'sys_ui_page', field:'processing_script'},
+  {table:'sys_ui_macro', field:'xml'},
+  {table:'catalog_script_client', field:'script', writable:true},
+  {table:'sysauto_script', field:'script'},
+  {table:'sys_script_fix', field:'script', writable:true},
+  {table:'sysevent_script_action', field:'script'},
+  {table:'sys_ws_operation', field:'operation_script'},
+  {table:'sp_angular_provider', field:'script'},
+  {table:'sp_css', field:'css'},
+  {table:'sp_header_footer', field:'script'},
+  {table:'sp_header_footer', field:'template'},
+  {table:'sp_header_footer', field:'css'},
+  {table:'sp_header_footer', field:'client_script'},
+  {table:'sp_header_footer', field:'link'},
+];
+const isRecordId = (v        )              => typeof v === 'string' && /^[a-f0-9]{32}$/.test(v);
+const labels                       = {sys_script_include:'Script Include', sys_script:'Business rule', sys_script_client:'Client script',
+  sp_widget:'Widget', sys_ui_script:'UI script', sys_ui_action:'UI action', sys_ui_page:'UI page', sys_ui_macro:'UI macro',
+  catalog_script_client:'Catalog client script', sysauto_script:'Scheduled script', sys_script_fix:'Fix script',
+  sysevent_script_action:'Script action', sys_ws_operation:'Scripted REST resource', sp_angular_provider:'Angular provider',
+  sp_css:'Style sheet', sp_header_footer:'Header or footer'};
+const kinds                       = Object.fromEntries(supported.map(s => [s.table, labels[s.table] ?? s.table]));
+const validSearch = (text        )                =>
+  typeof text === 'string' && /^[\p{L}\p{M}\p{Nd} _.-]{2,80}$/u.test(text);
+const canFind = (typed       ) => validSearch(typed.trim());
+// The commands of the palette. The worker builds every URL here, and the content script only shows the rows.
+
+
+
+
+
+
+
+const tableName = /^[a-z][a-z0-9_]{0,79}$/;
+const numberValue = /^[A-Za-z0-9_-]{1,40}$/;
+// /{name}.do can also be a page or a processor that does something as soon as it opens, such as cache or logout.
+// So only a supported table and current, the table of the form that is open now, are known to have a form.
+const hasForm = (table       , current        ) => Object.hasOwn(kinds,table) || table === current;
+
+const places                                            = [
+  ...Object.entries(kinds).map(([table,label]) => ({key:'list:'+table, title:'Open '+label+' list', path:`/${table}_list.do`})),
+  {key:'updates', title:'Update sets in progress', path:'/sys_update_set_list.do?sysparm_query='+encodeURIComponent('state=in progress')},
+  {key:'syslog', title:'System log', path:'/syslog_list.do'},
+  {key:'jobs', title:'Scheduled jobs', path:'/sysauto_list.do'},
+  {key:'tables', title:'Tables', path:'/sys_db_object_list.do'},
+  {key:'dictionary', title:'Dictionary', path:'/sys_dictionary_list.do'},
+  {key:'properties', title:'Properties', path:'/sys_properties_list.do'},
+];
+
+// Every typed word must occur. A word that starts a word in the title ranks ahead of a match in the middle.
+function filterCommands                          (commands    , typed       )      {
+  const tokens = typed.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return commands.slice();
+  const scored                                        = [];
+  commands.forEach((item,index) => {
+    const title = item.title.toLowerCase();
+    if (!tokens.every(token => title.includes(token))) return;
+    const words = title.split(/[^\p{L}\p{Nd}]+/u).filter(Boolean);
+    const prefix = tokens.every(token => words.some(word => word.startsWith(token)));
+    scored.push({item, rank:prefix ? 0 : 1, index});
+  });
+  scored.sort((a,b) => a.rank - b.rank || a.index - b.index);
+  return scored.map(item => item.item);
+}
+
+function parseTyped(text       , current        )            {
+  const [table,value,...more] = text.trim().split(/ +/);
+  if (more.length || !tableName.test(table)) return [];
+  const row = (title       , open     )         => ({group:'Table', title, open});
+  if (value === undefined) return [
+    row('Open list '+table, {kind:'list', table}),
+    ...(hasForm(table,current) ? [row('New record in '+table, {kind:'new', table})] : []),
+  ];
+  if (isRecordId(value)) return [hasForm(table,current) ? row('Open record', {kind:'record', table, id:value})
+    : row(`Find ${table} with this sys_id`, {kind:'id', table, id:value})];
+  return numberValue.test(value) ? [row(`Find ${table} with number ${value}`, {kind:'number', table, value})] : [];
+}
+
+// pagePath checks every part again, because the page's process can change what the content script sends.
+function pagePath({kind,table = '',id,value = '',key}     , current        )                   {
+  if (kind === 'goto') return places.find(place => place.key === key)?.path;
+  if (!tableName.test(table)) return;
+  if (kind === 'list') return `/${table}_list.do`;
+  if (kind === 'new' && hasForm(table,current)) return `/${table}.do?sys_id=-1`;
+  if (kind === 'record' && hasForm(table,current) && isRecordId(id)) return `/${table}.do?sys_id=${id}`;
+  if (kind === 'id' && isRecordId(id)) return `/${table}_list.do?sysparm_query=${encodeURIComponent('sys_id='+id)}`;
+  if (kind === 'number' && numberValue.test(value)) return `/${table}_list.do?sysparm_query=${encodeURIComponent('number='+value)}`;
+}
+
+function recordCommands({table,id,origin,editor}           )            {
+  const group = 'This record';
+  return [
+    {group, title:'Copy sys_id', copy:id},
+    {group, title:'Copy link', copy:`${origin}/${table}.do?sys_id=${id}`},
+    {group, title:'Copy encoded query', copy:'sys_id='+id},
+    {group, title:'Open table list', open:{kind:'list', table}},
+    {group, title:'Show fields', run:'fields'},
+    ...(editor ? [{group, title:'Open in editor', run:'editor'}         ] : []),
+  ];
+}
+
+function commandsFor(record                     , typed       )            {
+  const text = typed.trim();
+  return [
+    ...filterCommands([...(record ? recordCommands(record) : []),
+      ...places.map(({key,title})         => ({group:'Go to', title, open:{kind:'goto', key}}))], text),
+    ...parseTyped(text,record?.table),
+    ...(canFind(text) ? [{group:'Search', title:`Search scripts for "${text}"`, find:text}         ] : []),
+  ];
+}
+const record={table:'incident',id:'a'.repeat(32),origin:'https://northwind.invalid',editor:false};
+const common={
+ ...kinds,incident:'Incident',incident_task:'Incident Task',incident_alert:'Incident Alert',incident_state:'Incident State',
+ incident_metric:'Incident Metric',incident_sla:'Incident SLA',incident_category:'Incident Category',incident_problem:'Incident Problem',
+ incident_assignee:'Incident Assignee',incident_template:'Incident Template',incident_history:'Incident History',
+ sys_user:'User',sys_user_group:'Group',sys_user_role:'Role',sys_user_grmember:'Group Member',
+ sys_db_object:'Table',sys_dictionary:'Dictionary',sys_properties:'System Property',syslog:'System Log',sysauto:'Scheduled Job',
+ sys_update_set:'Update Set',task:'Task',problem:'Problem',change_request:'Change Request',change_task:'Change Task',
+ cmdb_ci:'Configuration Item',cmdb_ci_server:'Server',sc_request:'Request',sc_req_item:'Requested Item',sc_task:'Catalog Task',
+ sn_hr_core_case:'HR Case',sn_hr_core_task:'HR Task',sn_hr_core_profile:'HR Profile',sn_hr_core_service:'HR Service',
+ sn_hr_core_topic_detail:'HR Topic Detail',sn_hr_core_case_payroll:'HR Payroll Case',sn_hr_core_case_benefits:'HR Benefits Case',
+ sn_hr_core_case_operations:'HR Operations Case',sn_hr_core_case_relations:'HR Employee Relations Case',
+ sn_customerservice_case:'Customer Service Case',kb_knowledge:'Knowledge',alm_asset:'Asset'
+};
+const seed=['sn_hr_core_case','incident','sys_user','change_request','sc_req_item','sys_script_include','problem','sn_hr_core_profile'];
+function build(){
+ const tables=new Map(Object.entries(common));
+ const domains='Finance Procurement Legal Facilities Fleet Safety Audit Risk Vendor Travel Payroll Benefits Support Sales Asset Identity Compliance Training Security Operations'.split(' ');
+ const objects='Account Agreement Approval Budget Contract Department Invoice Order Policy Project Request Review Schedule Service Team Ticket Transaction'.split(' ');
+ const parts='Action Activity Alert Assignment Attachment Category Comment Contact Detail Event Group History Item Log Member Note Rule Status Task Template'.split(' ');
+ outer:for(const domain of domains)for(const object of objects)for(const part of parts){
+   const label=domain+' '+object+' '+part;
+   tables.set((domains.indexOf(domain)%2?'x_demo_':'sn_')+label.toLowerCase().replaceAll(' ','_'),label);
+   if(tables.size===6800)break outer;
+ }
+ return Array.from(tables,([name,label])=>({name,label}));
+}
+const index=items=>items.map(({name,label})=>{
+ const lower=label.toLowerCase();
+ return {name,label,lower,words:(lower+' '+name).split(/[^a-z0-9]+/)};
+});
+let mode=0,recent=seed.slice(),catalog,load,notice='',timer;
+function needs(text){
+ const q=text.trim().toLowerCase();
+ return q.startsWith('open ') || q!=='open' && q.length>=3 && !/^\w+\s+(?:[a-f0-9]{32}|[\w-]*\d[\w-]*)$/i.test(q.replace(/^open\s+/,''));
+}
+function resultsFor(text){
+ const raw=text.trim(),q=raw.toLowerCase(),explicit=q.startsWith('open '),term=explicit?q.slice(5).trim():q;
+ const base=commandsFor(record,raw);
+ if(q!=='open'&&!needs(raw))return {rows:base};
+ const rows=base.filter(r=>r.group==='This record'||r.group==='Go to'&&!r.open.key.startsWith('list:'));
+ if(q==='open'){
+   const current=rows.find(r=>r.open?.kind==='list');
+   if(current&&recent.includes(record.table)){
+     current.title='Open '+common[record.table];
+     current.tableName=record.table;
+   }
+ }
+ const seen=new Set(rows.map(r=>r.open&&pagePath(r.open,record.table)));
+ const tail=base.filter(r=>r.find||(!explicit&&q!=='open'&&r.group==='Table'&&r.open.kind!=='list'));
+ let matches=[],note='';
+ const typed=tail.find(r=>r.open?.kind==='number');
+ if(typed && (common[typed.open.table]||catalog?.some(t=>t.name===typed.open.table))){
+   rows.push(...tail.splice(tail.indexOf(typed),1));
+ }
+ if(q==='open'){
+   matches=recent.map(name=>({name,label:common[name]||catalog?.find(t=>t.name===name)?.label||name}));
+   if(!matches.length)note='No recent tables. Type a name after “open”.';
+ }else{
+   const tokens=term.split(/\s+/);
+   const old=new Set(base.filter(r=>r.open?.key?.startsWith('list:')).map(r=>r.open.key.slice(5)));
+   for(const t of catalog??index(Object.entries(common).filter(([name])=>name in kinds).map(([name,label])=>({name,label})))){
+     const rank=t.name===term?0:t.name.startsWith(term)?1:t.lower.startsWith(term)?2:
+       tokens.every(w=>t.name.startsWith(w)||t.words.some(v=>v.startsWith(w)))?3:old.has(t.name)?4:5;
+     if(rank===5)continue;
+     const pos=recent.indexOf(t.name);
+     matches.push({...t,rank,pos:pos<0?9:pos});
+   }
+   matches.sort((a,b)=>a.rank-b.rank||a.pos-b.pos||a.name.length-b.name.length||a.name.localeCompare(b.name));
+   if((!matches.length||notice)&&tableName.test(term)&&!matches.some(t=>t.name===term))
+     matches.unshift({name:term,label:term,manual:true});
+   note=notice||(!matches.length?'No matching tables':'');
+ }
+ matches=matches.filter(t=>!seen.has('/'+t.name+'_list.do'));
+ for(const t of matches.slice(0,8)){
+   rows.push({group:q==='open'?'Recent tables':'Tables',title:t.manual?'Open by exact name':'Open '+t.label,
+     tableName:t.name,open:{kind:'list',table:t.name}});
+ }
+ if(matches.length>8)rows.at(-1).more=(matches.length-8)+' more tables. Keep typing';
+ return {rows:rows.concat(tail),note};
+}
+async function dispatch(m){
+ if(m.do==='palette-query'){
+   if(needs(m.text)&&!load){
+     const scenario=mode;
+     load=new Promise(resolve=>setTimeout(()=>{
+       if(load===pending){
+         if(scenario===2)notice='Your account may not read the list of tables. Exact names still work.';
+         else if(scenario===3)notice='Could not load tables. Exact names still work. Choose Normal to retry.';
+         else catalog=index(build());
+       }
+       resolve();
+     },scenario===1?1500:0));
+     const pending=load;
+   }
+   if(needs(m.text))await load;
+   return {...resultsFor(m.text),form:'incident'};
+ }
+ if(m.do==='palette-open'){
+   const path=pagePath(m,record.table);
+   if(!path)return {problem:true};
+   const name=path.match(/^\/(\w+)_list\.do$/)?.[1];
+   if(name)recent=[name,...recent.filter(n=>n!==name)].slice(0,8);
+   const out=document.querySelector('output');
+   out.textContent=(m.background?'Background tab':'New tab')+'  '+path;
+   clearTimeout(timer);timer=setTimeout(()=>out.textContent='',4500);
+   return {};
+ }
+ return {notice:'Script search is offline.',status:'Fields are offline.'};
+}
+// The command palette, in the top document only. The worker decides which commands a page has and builds every URL.
+// Classic script: no imports, so shown() and el() repeat those of form-fields.ts.
+(() => {
+  if (window !== window.top) return;
+  const guardKey = '__nowsyncCommandPalette';
+  if ((window       )[guardKey]) return;
+  (window       )[guardKey] = true;
+
+  // A command has a title and one of copy, open, run and find. A script found has open, and a name and scope if they may be read.
+
+
+  const failed = 'NowSync did not answer. Reload the page and try again.';
+  const mac = /Mac/.test(navigator.platform);
+  let host                      ; // set while the palette is open
+  let input                 , list            , status            ;
+  let rows       = [], options               = [], active = 0;
+  let results = false; // the rows are scripts found, not commands
+  // Each question, action and closing starts a new turn. Whatever comes back in a later turn is out of date.
+  let turn = 0;
+  let running = 0; // the turn of the action that has not finished
+  let waiting                          ; // set until the rows are those of the typed text, with the keys meant for them
+  let seen                                   = {parts:[], loaded:true}; // the page that the rows were made for
+  let form                 ; // what the worker calls the form in it, if the rows are for a record
+  let previous                      ;
+  let taken = 0; // how often the page has just taken the focus
+  let frames                     = []; // the classic frames that were found
+  let held                 ; // a key that was pressed in the palette and is still down
+  let below                 ; // the frame that gets the rest of that key
+
+  function el(tag       , className = '', ...children                ) {
+    const node = document.createElement(tag);
+    node.className = className;
+    node.append(...children);
+    return node;
+  }
+  // Make control and bidi characters visible as <U+XXXX>.
+  function shown(text       )                  {
+    return text.replaceAll('\r\n', '\n').split(/([^\P{C}\n\t]|[\p{Zl}\p{Zp}])/u).map((part, i) =>
+      i % 2 ? el('i', 'ctrl', `<U+${part.codePointAt(0) .toString(16).toUpperCase().padStart(4, '0')}>`) : part
+    );
+  }
+  // Names come from the instance and can have any length. Do not cut half a character.
+  const brief = (text       ) => text.length > 200 ? text.slice(0, 200).replace(/[\ud800-\udbff]$/, '')+'…' : text;
+  const say = (text       ) => status.replaceChildren(...shown(text));
+
+  // look describes the page and its classic frame, where the worker looks for the form too: each document, its URL and its record.
+  // The shell can keep the frame in open shadow roots. That search is slow on a large page, so a known frame is not searched again.
+  function look() {
+    if (!frames.length || frames.some(frame => !frame.isConnected)) {
+      frames = [];
+      const roots                         = [document];
+      for (const root of roots) {
+        frames.push(...root.querySelectorAll                   ('iframe#gsft_main,iframe[name="gsft_main"]'));
+        for (const element of root.querySelectorAll('*')) if (element.shadowRoot) roots.push(element.shadowRoot);
+      }
+    }
+    const pages                   = [document, ...frames.map(frame => frame.contentDocument)];
+    return {parts:pages.flatMap(page => [page, page?.location?.href, (page?.getElementById('sys_uniqueValue')                                   )?.value]),
+      loaded:pages.every(page => !page || page.readyState === 'complete')};
+  }
+  const same = ({parts}            , but = -1) => parts.length === seen.parts.length && parts.every((part, i) => part === seen.parts[i] || i === but);
+  // Rows without a record fit any page. The URL of the top page, part 1, counts only if that page is the form: then it has an id, part 2.
+  const moved = (now = look()) => !same(now, seen.parts[2] === undefined ? 1 : -1);
+
+  function select(index       ) {
+    options[active]?.setAttribute('aria-selected', 'false');
+    active = index;
+    const option = options[active];
+    option?.setAttribute('aria-selected', 'true');
+    option?.scrollIntoView({block:'nearest'});
+    if (option) input.setAttribute('aria-activedescendant', option.id);
+    else input.removeAttribute('aria-activedescendant');
+  }
+
+  function draw(next      ) {
+    rows = next;
+    const groups               = [];
+    options = rows.map((row, i) => {
+      const option = el('div', '', ...(row.title !== undefined ? shown(row.title) : [
+        ...shown(brief(row.name ?? 'Name not shown to you')), ' ',
+        el('span', 'kind', `${row.kind} · `, ...shown(brief(row.scope ?? 'Scope not shown to you')))]));
+      if(row.tableName)option.append(el('code','kind',row.tableName));
+      option.id = 'option'+i;
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', 'false');
+      option.addEventListener('click', event => { if (event.isTrusted) void run(row, false); });
+      if (!i || row.group !== rows[i-1].group) {
+        const group = el('div');
+        group.setAttribute('role', 'group');
+        group.setAttribute('aria-label', row.group);
+        groups.push(group);
+      }
+      groups.at(-1) .append(option);
+      if(row.more)groups.at(-1) .append(el('div','more',row.more));
+      return option;
+    });
+    list.replaceChildren(...groups);
+    list.setAttribute('aria-label', results ? 'Scripts' : 'Commands');
+    select(0);
+  }
+
+  // ask closes the palette if the form has moved on, and gives no answer if the turn is over.
+  async function ask(message       )               {
+    const mine = turn;
+    // The extension may have been reloaded.
+    const reply     = await (async () => dispatch(message))().catch(() => undefined);
+    if (mine !== turn) return;
+    if (form !== undefined && moved()) return close(false);
+    return !reply || reply.dropped ? {problem:'internal_error'} : reply;
+  }
+
+  // A refresh asks again for the same text, because the page got a form or another URL. It keeps the row that the user has chosen,
+  // the result of an action, and the form that the rows on screen are for.
+  async function query(refresh = false, keys                 = []) {
+    turn++;
+    results = false;
+    waiting = keys;
+    if (!refresh) say('');
+    if(needs(input.value)&&!catalog&&!notice){draw([]);say('Loading tables…');}
+    const reply = await ask({do:'palette-query', text:input.value});
+    if (!reply) return;
+    // Typing changes the rows, never the form that queued keys belong to.
+    if (form !== undefined && reply.form !== undefined && reply.form !== form) return close(false);
+    const now = look();
+    if (form !== undefined && moved(now)) return close(false);
+    if (!same(now)) {
+      seen = now;
+      return query(refresh, keys);
+    }
+    waiting = undefined;
+    form ??= reply.form;
+    const chosen = refresh && (active || keys.length) ? rows[active]?.title : undefined;
+    const empty = !rows.length;
+    draw(reply.rows ?? []);
+    const note = !reply.rows ? failed : reply.note || (rows.length ? '' : 'No matching commands');
+    if (note || empty || !refresh) say(note);
+    if (chosen !== undefined) {
+      const at = rows.findIndex(row => row.title === chosen);
+      if (at < 0) return;
+      select(at);
+    }
+    keys.forEach(onKey);
+  }
+
+  async function run(row    , background        ) {
+    if (waiting || running === turn) return;
+    if (form !== undefined && moved()) return close(false);
+    const mine = running = ++turn;
+    if (row.copy !== undefined) {
+      const copied = await navigator.clipboard.writeText(row.copy).then(() => true, () => false);
+      if (mine !== turn) return;
+      say(copied ? 'Copied' : 'The browser could not copy this. Try again.');
+      if (copied) return setTimeout(() => { if (mine === turn) close(true); }, 700);
+    } else if (row.find !== undefined) {
+      say('Searching…');
+      const reply = await ask({do:'palette-find', text:row.find});
+      if (!reply) return;
+      if (reply.matches) {
+        results = true;
+        draw(reply.matches.map((match       ) => ({...match, group:'Scripts'})));
+      }
+      say(reply.notice ?? failed);
+    } else if (row.open) {
+      const reply = await ask({do:'palette-open', ...row.open, background});
+      if (!reply) return;
+      if (!reply.problem) return close(true);
+      say(failed);
+    } else if (row.run === 'fields') {
+      const reply = await ask({do:'palette-fields', form});
+      if (!reply) return;
+      if (!reply.status && !reply.problem) return close(false);
+      say(reply.status ?? failed);
+    } else {
+      say('Opening…');
+      const reply = await ask({do:'palette-editor', form});
+      if (!reply) return;
+      say(reply.status ?? failed);
+    }
+    running = 0;
+  }
+
+  function onKey(event              ) {
+    const {key} = event, last = rows.length - 1;
+    const next = {ArrowDown:active < last ? active + 1 : 0, ArrowUp:active > 0 ? active - 1 : last, Home:0, End:last}[key];
+    if (waiting && (next !== undefined || key === 'Enter')) waiting.push(event);
+    else if (next !== undefined) select(next);
+    else if (key === 'Escape' && !results) close(true);
+    else if (key === 'Escape' || key === 'Backspace' && results && !input.value) void query();
+    else if (key === 'Enter') {
+      // A key that is held down is still one press.
+      if (rows[active] && !event.repeat) void run(rows[active], mac ? event.metaKey : event.ctrlKey);
+    }
+    // Tab has nowhere to go: the box is the only control.
+    else if (key !== 'Tab') return;
+    event.preventDefault();
+  }
+
+  // The page can take the focus, for example a form that finishes loading. Then the box takes it back.
+  // The fields panel may have the focus. It takes it when it opens.
+  const lost = () => host?.isConnected && document.hasFocus() && document.activeElement !== host;
+  function hold() {
+    if (!lost()) return;
+    if (focused()?.hasAttribute('data-nowsync-panel')) close(false);
+    else input.focus();
+  }
+  // This happens before the next key. A page that does not give up wins after 50 times, or the two would never stop.
+  function keepFocus() {
+    if (++taken > 50) return;
+    queueMicrotask(hold);
+    if (taken === 1) setTimeout(() => {
+      taken = 0;
+      hold();
+      if (!lost()) return;
+      close(false);
+      void ask({do:'palette-lost'});
+    });
+  }
+
+  function release() {
+    for (const name of keys) below?.removeEventListener(name, onKeys, true);
+    held = below = undefined;
+  }
+
+  function close(restore        ) {
+    turn++;
+    const page = previous?.ownerDocument       ;
+    if (page) delete page.nowsyncFocus;
+    // The focus goes back into the frame, and so does the rest of a key that is still down.
+    if (held && page?.defaultView && page.defaultView !== window) {
+      below = page.defaultView          ;
+      for (const name of keys) below.addEventListener(name, onKeys, true);
+    }
+    host?.remove();
+    // The script stays as long as the page. So let go of the box, the rows and the documents.
+    host = input = list = status = undefined ;
+    rows = options = [];
+    waiting = undefined;
+    form = undefined;
+    seen = {parts:[], loaded:true};
+    frames = [];
+    if (restore && previous?.isConnected) previous.focus();
+    previous = undefined;
+  }
+
+  const css = "/* Design tokens of popup, fields panel, column names and palette. The build copies this file into the scripts that run\n   in the page. There :host>* is what stands in the closed shadow root, so no style of the page can change a value.\n   The light look is used always. A dark one needs only a second set of values here. */\n:root,:host>* {\n  --bg:#f3f5f6; --surface:#ffffff; --fill:#e5e9eb; --fill-hover:#d9dfe2; --raised:#ffffff; --line:#dde2e5; --edge:#7c8891;\n  --text:#14212b; --text-2:#51606b;\n  --accent:#08705a; --accent-hover:#065a48; --on-accent:#ffffff; --accent-soft:#dcf0ea; --select:#08705a;\n  --warn:#7a4300; --warn-soft:#fbeed6; --danger:#b3261e;\n  --shadow-1:0 1px 2px rgba(20,33,43,.16);\n  --shadow-2:0 0 0 1px rgba(20,33,43,.10),0 12px 32px rgba(20,33,43,.20);\n  --shadow-side:-4px 0 20px rgba(20,33,43,.18);\n  --r-s:6px; --r-m:8px; --r-l:10px; --r-xl:12px;\n  --fast:120ms;\n  --sans:system-ui,-apple-system,\"Segoe UI\",sans-serif;\n  --mono:ui-monospace,\"Cascadia Mono\",\"DejaVu Sans Mono\",monospace;\n  color-scheme:light;\n  -webkit-text-fill-color:currentColor; /* inherited from the page otherwise, and stronger than color */\n}\n@media (prefers-contrast:more) {\n  :root,:host>* {--text-2:#33414b; --line:#7c8891; --accent:#045543;}\n}\n@media (prefers-reduced-motion:reduce) {\n  * {transition:none!important; animation:none!important}\n}\n"+` /* the build puts tokens.css here */
+    :host{all:initial}
+    .back{position:fixed;inset:55px 0 0;z-index:2147483647;font:13px/18px var(--sans);color:var(--text)}
+    .back *{box-sizing:border-box}
+    .box{position:absolute;top:min(4vh,32px);left:50%;transform:translateX(-50%);width:min(520px,calc(100vw - 16px));max-height:min(80vh,calc(100vh - 100px));display:flex;flex-direction:column;background:var(--surface);border-radius:var(--r-xl);box-shadow:var(--shadow-2);overflow:hidden}
+    input{flex:none;width:100%;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:17px/24px var(--sans);padding:12px 16px;outline:none}
+    input::placeholder{color:var(--text-2);opacity:1}
+    [role=listbox]{overflow:auto;flex:1;min-height:0}
+    [role=group]{padding:4px}
+    [role=group]::before{content:attr(aria-label);display:block;padding:4px 12px;color:var(--text-2);font-size:11px;line-height:15px;font-weight:600}
+    [role=option]{padding:6px 12px;border-radius:var(--r-s);cursor:pointer;overflow-wrap:anywhere}
+    [role=option]:hover{background:var(--fill)}
+    [role=option][aria-selected=true]{background:var(--select);color:var(--on-accent)}
+    [role=option]:has(code){display:flex;justify-content:space-between;gap:12px}
+    code{font:12px/18px var(--mono);max-width:60%;text-align:right}
+    .more{padding:5px 12px;font-size:12px;color:var(--text-2)}
+    .kind{color:var(--text-2)}
+    .ctrl,[role=status]{color:var(--warn)}
+    [aria-selected=true] :is(.kind,.ctrl){color:inherit}
+    [role=status]{flex:none;max-height:30vh;overflow:auto;padding:6px 16px;font-size:12px;line-height:17px;overflow-wrap:anywhere}
+    [role=status]:empty{padding:0}
+    footer{flex:none;padding:8px 16px;color:var(--text-2);font-size:11px;line-height:15px;border-top:1px solid var(--line)}
+    @media (forced-colors:active){
+      .box{border:1px solid CanvasText}
+      [role=option][aria-selected=true]{outline:2px solid Highlight;outline-offset:-2px}
+    }
+  `;
+
+  // The shell keeps its frame in open shadow roots, and the browser forgets the focus inside a frame that loses it.
+  function focused() {
+    let at = document.activeElement                    , next = at;
+    while (next && next.tagName !== 'BODY') {
+      at = next;
+      next = (at.shadowRoot ?? (at                     ).contentDocument)?.activeElement                               ?? null;
+    }
+    return at ?? undefined;
+  }
+
+  function openPalette() {
+    release();
+    previous = focused();
+    // The fields panel gives the focus back later to where it is noted here.
+    if (previous?.ownerDocument) (previous.ownerDocument       ).nowsyncFocus = previous;
+
+    input = el('input')                    ;
+    list = el('div');
+    list.id = 'list';
+    status = el('div');
+    const attributes                                       = [
+      [input, {role:'combobox', 'aria-label':'Command', 'aria-autocomplete':'list', 'aria-expanded':'true', 'aria-controls':'list',
+        autocomplete:'off', spellcheck:'false', placeholder:'Type a command, a table or part of a script name'}],
+      [list, {role:'listbox'}],
+      [status, {role:'status', 'aria-live':'polite'}],
+    ];
+    const box = el('div', 'box', input, list, status,
+      el('footer', '', `↑ ↓ choose · Enter run · ${mac ? 'Cmd' : 'Ctrl'}+Enter background tab · Esc close or go back`));
+    attributes.push([box, {role:'dialog', 'aria-modal':'true', 'aria-label':'Command palette'}]);
+    for (const [node, values] of attributes) for (const [name, value] of Object.entries(values)) node.setAttribute(name, value);
+    input.addEventListener('input', event => { if (event.isTrusted) void query(); });
+    input.addEventListener('blur', keepFocus);
+
+    const back = el('div', 'back', box);
+    // Close on the whole click. After only the press, the rest of the click would reach the page below.
+    let pressed = false;
+    back.addEventListener('mousedown', event => {
+      pressed = event.isTrusted && event.target === back;
+      if (event.target !== input) event.preventDefault(); // the focus stays in the box
+    });
+    back.addEventListener('click', event => { if (event.isTrusted && pressed && event.target === back) close(true); });
+
+    host = el('div');
+    host.setAttribute('data-nowsync-palette', '1');
+    host.attachShadow({mode:'open'}).append(el('style', '', css), back);
+    (document.body ?? document.documentElement).append(host);
+    input.focus();
+    if (document.activeElement !== host) input.focus(); // a field can take it back once
+    if (document.activeElement !== host) return close(false); // a dialog of the page can keep it for good
+    seen = look();
+    void query();
+  }
+
+  // On the window, so that the page's own shortcuts do not see these keys.
+  const onKeys = (event              ) => {
+    if (!event.isTrusted) return;
+    if (host && !host.isConnected) close(false);
+    if (!host || event.target !== host && event.key !== 'Escape') {
+      // The rest of a key that closed the palette is not for the page. A new press is.
+      if (!held || event.key !== held) return;
+      if (event.type === 'keydown' && !event.repeat) return release();
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      if (event.type === 'keyup') release();
+      return;
+    }
+    event.stopImmediatePropagation();
+    if (event.type === 'keydown') held = event.key;
+    if (event.type === 'keyup' && event.key === held) held = undefined;
+    if (event.type === 'keydown' && !event.isComposing) onKey(event);
+  };
+  // The fields panel can lie above the palette.
+  const onPointer = (event             ) => { if (host && event.isTrusted && event.target !== host) close(true); };
+  // A dialog of the page that keeps the focus to itself must not hear that the box has it.
+  const onFocus = (event           ) => {
+    if (host && event.target === host) event.stopImmediatePropagation();
+    else if (event.target === window) keepFocus(); // the user comes back from another window
+  };
+  const onLeave = () => close(false);
+  const keys=['keydown','keypress','keyup'];
+  for(const name of keys)window.addEventListener(name,onKeys,true);
+  const buttons=[...document.querySelectorAll('button')];
+  function show(){
+    if(host) close(false);
+    document.querySelector('output').textContent='';
+    openPalette();
+  }
+  buttons.forEach((b,i)=>b.onclick=()=>{
+    if(b.id!=='show'){
+      mode=i;load=catalog=undefined;notice='';recent=i===4?[]:seed.slice();
+      buttons.slice(0,-1).forEach((button,j)=>button.setAttribute('aria-pressed',String(i===j)));
+    }
+    show();
+  });
+  window.addEventListener('keydown',e=>{
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();show();}
+  },true);
+  window.addEventListener('load',show);
+})();
+</script></html>
