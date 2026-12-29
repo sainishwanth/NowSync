@@ -698,7 +698,7 @@ func TestOldTextAfterAPushThatDidNotArrive(t *testing.T) {
 		edit(t, path, "before")
 		if sent {
 			// The update may still arrive. Until that is settled the text is pending.
-			if f := c.refresh(path); f.State != "unchanged" {
+			if f := c.refresh(path); f.State != "local_changes" {
 				t.Fatal(f.State)
 			}
 			if got := c.ask("workspace.resolve", pathParams(path)).(*p.WorkspaceResolveReply).Result; got.State != "modified" {

@@ -50,7 +50,7 @@ The other way round, an extension that does not know an operation answers `metho
 | `cli` | `script.find`, `field.open`, `field.refresh`, `field.diff`, `field.compare`, `scope.list`, `workspace.resolve`, `service.inspect`, `service.stop`, `job.export`, `job.discard`, `job.abandon` |
 
 `session.hello`, `job.inspect` and `events.resume` are available to every kind. Every kind but `browser` can also use `report.updates`, `review.list`, `push.status`, `edit.stage`,
-`edit.review`, `edit.commit`, `edit.cancel`, `job.list`, `job.reconcile`, `history.list`, `history.read` and `conflict.resolve`, and the capability `push.not-production`. Editors can receive `job.changed`. Editors may also ask for `editor.context` and `context.changed` (both optional). An operation that belongs to another kind is answered with
+`edit.review`, `edit.commit`, `edit.cancel`, `job.list`, `job.reconcile`, `history.list`, `history.read` and `conflict.resolve`, and the capabilities `push.not-production` and `push.record-moved`. Editors can receive `job.changed`. Editors may also ask for `editor.context` and `context.changed` (both optional). An operation that belongs to another kind is answered with
 `unsupported`. In particular a browser cannot read local files: `field.diff` and `workspace.resolve` are refused.
 
 ### push.not-production
@@ -74,6 +74,33 @@ this instance as production. You marked it as not production on <date>." The use
 - A browser is never offered this capability and does not decide about it, so an older extension works with a marked instance too.
   There is no version check for it. The extension keeps sending its own `production`.
 
+### push.record-moved
+
+This is not an operation either. A client asks for it to promise that every review with `recordMoved` says in one line that the record changed,
+with both revisions, and that this field on the instance matches the base exactly. All fields of a record share one revision, so a push of one field
+or a change of another one by somebody else moves it.
+
+- `recordMoved` is present when the instance still has exactly the base text of the edit and only the revision is newer. The text can also have been
+  changed and changed back in between; that makes no difference.
+  `fromRevision` is the revision that the edit was based on, `remoteRevision` the one just read. `updatedOn` (UTC) and `updatedBy` name the last
+  change of the record, if that read gave them; there may have been others before it.
+- It is no reason to stop. Without other `preconditions` the review can be approved. The job and the file are then based on `remoteRevision`,
+  also when the user cancels, so a later review does not repeat the line. A blocked review changes neither.
+- `edit.commit` accepts nothing of this kind: revision, text, user, scope and update set must be those of the review, or the job ends as
+  `conflict` or `held`. The browser compares the revision once more right before its PATCH.
+- Any doubt stays `stale_base`: another text, also one that equals the local text or differs only in line ends; an older revision, which can come from
+  a cache or a restored instance; a read that contradicts another text which the service has seen and nobody has decided about; and an
+  earlier push of this field whose text can still arrive. It does not matter which operation saw the other text (`field.refresh`, `field.diff`,
+  `edit.review`, `edit.commit`, `job.reconcile` or `conflict.resolve`), and a restart does not matter either. It ends with `conflict.resolve`, or with a
+  newer revision that has the base text again.
+- A push whose text can still arrive also stops a review at an unchanged revision, with `unresolved_push` while a push of the record is unknown and
+  `stale_base` after `job.abandon`, or after `job.reconcile` ended it as `conflict` without an answer to the update. Only `conflict.resolve` ends this, or
+  a read that finds the pushed text itself. After `job.discard` that text is gone, so then only `conflict.resolve` ends it, even when the same text
+  appears. A push that certainly arrived does not stop a later review when the instance has the base text again.
+- A session without this capability gets `stale_base` for a moved revision, as before. After `field.refresh` or `field.diff` it can push,
+  because that was the last read. An older service does not know the capability and never sends `recordMoved`.
+- A browser is never offered it, and an older extension works with it.
+
 ## Operations
 
 ### Client to service
@@ -84,8 +111,8 @@ this instance as production. You marked it as not production on <date>." The use
 | `script.origins` | Neovim, VS Code | Empty object → distinct connected `origins` from registrations. No browser requests. |
 | `script.find` | Neovim, VS Code, CLI | `origin`, `text` → origin, `matches`, `searched`, `unsearched`, `denied`, `missing`, `hidden`, `more`. Unknown tables are dropped and omitted known tables become `unsearched`. Each match has table, recordId, kind, optional name and scope, and `fields` with `field` and `writable` from the service. Writable means supported, not permission. |
 | `field.open` | any | Origin, table, record, field, `preferredEditor` → file and route. Reads the record, writes the file, opens the editor. |
-| `field.refresh` | editor, cli | Path → file state. Reads the record again and updates the file if nothing local would be lost. |
-| `field.diff` | editor, cli | Path → `base`, `local` and `remote` text. Reads the record; writes nothing. |
+| `field.refresh` | editor, cli | Path → file state. Reads the record again and updates the file if nothing local would be lost. With local changes and an unchanged server text, the file is based on the new revision; its text and `local_changes` stay. A read that would forget a newer change found before is refused with `stale_base`. |
+| `field.diff` | editor, cli | Path → `base`, `local` and `remote` text. Reads the record; writes no file. If the file is `modified` and the server still has its base text, the file is based on the new revision. If another operation on this field is running (`busy`), or the read is older than what the service knows (`stale_base`), it reads once more and then refuses. |
 | `field.compare` | cli | Path and exactly one of `historyId` and `origin` → `local` and `other` text with the origin and revision of both. `historyId` reads a saved version without a browser and returns its `history` entry. `origin` reads the same table, record and field there; it never looks for another record. Writes nothing, and does not count as the review for `conflict.resolve`. |
 | `scope.list` | cli | Origin and scope name → `fields` that can be opened, `skipped` tables that are not supported, and `problems`: supported tables whose records could not all be listed. Reads names only; writes nothing. It can take several reads, so allow minutes for a large scope. |
 | `report.updates` | editor, cli | Origin → `user`, `updateSet` and `records` of the current update set, read again now. `hidden` counts the entries that the instance does not show to this user; `unnamed` counts entries that name no single record by sys_id, such as dictionary entries. `set_unknown` when no current update set can be seen. `list_changed` when entries came or went during two readings, by the same rule as in a [review](#review). Reads only; a page that fails fails the whole report. Allow minutes for a large set. |
@@ -97,7 +124,7 @@ this instance as production. You marked it as not production on <date>." The use
 | `service.stop` | cli | → `stopping`. The service answers, then exits. |
 | `job.inspect`, `events.resume` | any | Job state and changes since a cursor. |
 | `job.export` | cli | Job → its text, in every state that still holds it. `no_text` after the text was discarded or cleaned up. |
-| `job.abandon` | cli | Unknown job → `abandoned`. Only on the user's explicit decision, because the text may be on the instance or still arrive there. `value` stays what was last known, never `not_saved`. The job keeps its text, and the record accepts a new push, which reads the instance first. |
+| `job.abandon` | cli | Unknown job → `abandoned`. Only on the user's explicit decision, because the text may be on the instance or still arrive there. `value` stays what was last known, never `not_saved`. The job keeps its text. The record accepts pushes again, but the same file only after `conflict.resolve`. |
 | `job.discard` | cli | Job → `discarded`. Held, conflict, rejected and abandoned jobs only. The text is removed from the job and overwritten in the database; older database backups may still hold it. |
 
 When a user has several browsers on one instance, reads use the one that registered last. If it answers `not_signed_in`,
@@ -139,8 +166,9 @@ A request that would exceed the 1 MiB to the browser is already held at the revi
 Both operations have a 20 second deadline.
 
 The revision in the reply to provider.update is kept. A later read with an older revision comes from a cache or replica: it
-leaves the job unknown. When no reply came, `job.reconcile` answers `unknown` for an unchanged record until two minutes after the
-dispatch, and `rejected` with the value `not_saved` only later. That job keeps the problem `delivery_unknown`, because the
+leaves the job unknown. When no reply came, `job.reconcile` answers `unknown` until two minutes after the dispatch, unless it finds the
+pushed text: another revision or another text can be somebody else's change. Later an unchanged record gives `rejected` with the value
+`not_saved`, and every other one `conflict`. A rejected job then keeps the problem `delivery_unknown`, because the
 instance may have refused the update. Until then the record accepts no other push.
 See fixtures/messages.json for complete request and reply examples. session.describe remains unsupported.
 
@@ -213,7 +241,7 @@ This is a display only. Push still checks the instance and settings itself.
 | `unchanged` | The file already held it |
 | `local_changes` | Nothing was written. The local version stays; the server version is kept for comparison. `cause`: `disk` (file edited), `unsaved` (an editor has unsaved edits), `no_answer` (an editor did not say) |
 
-`revision` is the base of the local file, `remoteRevision` the one just read. `remoteChanged` says whether the
+`revision` is the base of the local file, `remoteRevision` the one just read. Both are the same after `local_changes` if only another field of the record changed. `remoteChanged` says whether the
 server text had changed since the base that the file had before this operation.
 
 `route` of an open:
@@ -295,6 +323,7 @@ Reasons in `preconditions` and `problems` that need an explanation:
 |---|---|
 | `default_set` | The current update set is a default one, whatever its name. No setting allows this |
 | `default_set_unknown` | The browser did not say whether it is, as with an older extension or an unreadable set |
+| `stale_base` | The text on the instance is not the base of the edit, or the record changed after the review, or an earlier push of the field can still arrive. At a review, only a newer revision with the same text is none: see `push.record-moved` |
 | `set_scope_unknown` | The browser named the set but no scope, because it could not read the application of the set. The last check before the PATCH needs it. A service from before this reason holds the push with `scope_unknown`. A client from before it refuses the reply or shows the bare reason, and gets no `reviewId` |
 | `not_sent` | The update never left the browser. The next problem is the reason |
 

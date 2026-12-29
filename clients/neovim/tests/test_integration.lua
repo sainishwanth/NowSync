@@ -189,10 +189,18 @@ test('real binary with a fake browser', function(t)
   t.wait('the file of the entry', function() return vim.fn.getline(1) == 'mine' and vim.bo.buftype == '' end)
   vim.cmd('tabclose 2')
 
-  -- Someone else edits the record.
-  revision, content = '10', 'theirs\r\ntwo'
+  -- Someone else edits another field of the record.
+  revision = '10'
   vim.fn.setline(1, 'ours')
   vim.cmd('silent write')
+  run('push')
+  ui.tabs(t, 2)
+  t.match('The record changed: revision 9, now 10%. This field', ui.shown()[1])
+  t.match('Press Enter here to decide', ui.shown()[1])
+  vim.cmd.tabclose()
+
+  -- Someone else edits this field.
+  revision, content = '11', 'theirs\r\ntwo'
   run('push')
   ui.tabs(t, 2)
   t.match('blocked.*has changed', ui.shown()[1])

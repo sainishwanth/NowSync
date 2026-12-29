@@ -3,14 +3,31 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/sainishwanth/NowSync/internal/domain"
 )
 
-// Projection maps one field to one workspace file. A disk rename and a commit
-// cannot be one step, so the text on its way to the file is recorded as Next
-// first and becomes the Base once the file is known to hold it.
+// Delivery is what is known about the last push of a file since its base. The queue
+// stores these numbers.
+type Delivery uint8
+
+const (
+	// Idle: a file that equals its base has no edit.
+	Idle Delivery = iota
+	// Arrived: the instance got the text of the push. A file that equals its base is then
+	// an edit that goes back to the old text.
+	Arrived
+	// Doubtful: as Arrived, but the text of the push may also still be on its way. Only
+	// reading that text or a decision of the user ends this, no other text and no revision.
+	Doubtful
+)
+
+// Projection maps one field to one workspace file. Next is the last text that the
+// instance was seen to have. If it is not Base, it waits for its way into the file or for
+// a decision of the user. A disk rename and a commit cannot be one step, so Writing is
+// recorded before the file gets Next, and Next becomes the Base afterwards.
 type Projection struct {
 	ID              int64
 	Target          domain.Target
@@ -20,9 +37,33 @@ type Projection struct {
 	Base, Next      domain.Snapshot
 	Revision        string
 	NextRevision    string
-	// Replaced tells that a push since Base gave the instance another text, or may
-	// have. A file that equals Base is then an edit that goes back to the old text.
-	Replaced bool
+	Delivery        Delivery
+	Writing         bool
+}
+
+// Moved tells whether text and revision, just read from the instance, are the text of the
+// base at a newer revision. While the text of a push can still arrive it says no.
+func (p Projection) Moved(text domain.Snapshot, revision string) bool {
+	return p.Settled && p.Delivery != Doubtful && text == p.Base && domain.Older(p.Revision, revision) && p.Consistent(text, revision)
+}
+
+// Consistent tells whether a read can follow the last recorded one: it is newer, or the
+// same. Anything else is from a cache, or the text was changed without a new revision.
+func (p Projection) Consistent(text domain.Snapshot, revision string) bool {
+	return domain.Older(p.NextRevision, revision) || p.NextRevision == revision && p.Next == text
+}
+
+// Discards tells whether recording this read would forget another text that the instance
+// was seen to have and that nobody has decided about yet. A third text at the same
+// revision does not: the conflict stays, with the text that is there now.
+func (p Projection) Discards(text domain.Snapshot, revision string) bool {
+	return p.Settled && p.Next != p.Base && !p.Consistent(text, revision) && (text == p.Base || revision != p.NextRevision)
+}
+
+// Late tells whether the file stays an edit although it equals Next: the text of a push
+// can still arrive, or it has arrived and Next is only the old text from before it.
+func (p Projection) Late() bool {
+	return p.Delivery == Doubtful || p.Delivery == Arrived && p.Next == p.Base && !domain.Older(p.Revision, p.NextRevision)
 }
 
 var ErrTaken = errors.New("workspace path belongs to another field")
@@ -31,14 +72,14 @@ var ErrTaken = errors.New("workspace path belongs to another field")
 var ErrMoved = errors.New("the expected text of the file has changed")
 
 const selectProjection = `SELECT id,origin,table_name,sys_id,field,root,path,name,principal,base IS NOT NULL,coalesce(base,x''),revision,next,next_revision,
- replaced FROM projections `
+ delivery,writing FROM projections `
 
 func scanProjection(row *sql.Row) (Projection, error) {
 	var p Projection
 	var r domain.Record
 	var field string
 	var base, next []byte
-	err := row.Scan(&p.ID, &r.Origin, &r.Table, &r.SysID, &field, &p.Root, &p.Path, &p.Name, &p.Principal, &p.Settled, &base, &p.Revision, &next, &p.NextRevision, &p.Replaced)
+	err := row.Scan(&p.ID, &r.Origin, &r.Table, &r.SysID, &field, &p.Root, &p.Path, &p.Name, &p.Principal, &p.Settled, &base, &p.Revision, &next, &p.NextRevision, &p.Delivery, &p.Writing)
 	if err != nil {
 		return Projection{}, err
 	}
@@ -52,8 +93,12 @@ func (s *Store) Projection(root string, t domain.Target) (Projection, error) {
 	return scanProjection(s.db.QueryRow(selectProjection+"WHERE root=? AND origin=? AND table_name=? AND sys_id=? AND field=?", root, r.Origin, r.Table, r.SysID, t.Field()))
 }
 
-func (s *Store) ProjectionByID(id int64) (Projection, error) {
-	return scanProjection(s.db.QueryRow(selectProjection+"WHERE id=?", id))
+func (s *Store) ProjectionByID(id int64) (Projection, error) { return projectionByID(s.db, id) }
+
+func projectionByID(q interface {
+	QueryRow(string, ...any) *sql.Row
+}, id int64) (Projection, error) {
+	return scanProjection(q.QueryRow(selectProjection+"WHERE id=?", id))
 }
 
 // ProjectionAt ignores case: two files that differ only in case cannot coexist everywhere.
@@ -91,25 +136,97 @@ func (s *Store) Reserve(p Projection) (int64, error) {
 	return id, err
 }
 
+// expected records a text of the instance as Next. If it is the text of the push that was
+// sent last (guard), that push has arrived. A discarded job no longer has its text to show
+// that, and a rejected one was never saved. The text of any other job proves nothing.
+var expected = fmt.Sprintf(`UPDATE projections SET next_revision=?2,next=?3,writing=0,delivery=CASE WHEN delivery=%d AND EXISTS(
+ SELECT 1 FROM jobs WHERE id=guard AND state NOT IN (%d,%d) AND snapshot=?3) THEN %d ELSE delivery END`, Doubtful, domain.Rejected, domain.Discarded, Arrived)
+
 // Expect records the latest server text before the file is touched.
 func (s *Store) Expect(id int64, name, principal, revision string, text domain.Snapshot) error {
-	return s.one("UPDATE projections SET name=?,principal=?,next_revision=?,next=? WHERE id=?", name, principal, revision, text.Bytes(), id)
+	return one(s.db, expected+",name=?4,principal=?5 WHERE id=?1", id, revision, text.Bytes(), name, principal)
 }
 
-// Settle confirms the expected text. An unchanged read cannot rule out late
-// delivery, even after the user abandoned and discarded the job.
+// See records another text than the base that was read without the intention to write the
+// file, so that no later read hides it. An older read proves nothing. It returns what is
+// stored then.
+func (s *Store) See(id int64, text domain.Snapshot, revision string) (p Projection, err error) {
+	err = write(s.db, func(tx *sql.Tx) error {
+		if p, err = projectionByID(tx, id); err != nil {
+			return err
+		}
+		if !p.Settled || text == p.Base || p.Discards(text, revision) || domain.Older(revision, p.NextRevision) || text == p.Next && revision == p.NextRevision {
+			return nil
+		}
+		if err = one(tx, expected+" WHERE id=?1", id, revision, text.Bytes()); err != nil {
+			return err
+		}
+		p, err = projectionByID(tx, id)
+		return err
+	})
+	return p, err
+}
+
+// Arrive records that the instance answered the last push, or was seen to have its text.
+func (s *Store) Arrive(id int64) error {
+	_, err := s.db.Exec("UPDATE projections SET delivery=? WHERE id=? AND delivery=?", Arrived, id, Doubtful)
+	return err
+}
+
+// Begin records that the file is about to get Next. If the service ends before Settle, a
+// file with that text is not an edit of the user.
+func (s *Store) Begin(id int64) error {
+	return one(s.db, "UPDATE projections SET writing=1 WHERE id=?", id)
+}
+
+// Settle confirms the expected text after a read. It keeps Delivery for as long as Late.
 func (s *Store) Settle(id int64, revision string, text domain.Snapshot) error {
-	err := s.one(`UPDATE projections SET base=next,revision=next_revision,
- replaced=replaced AND next IS base AND next_revision=revision
- WHERE id=? AND next_revision=? AND next=?`, id, revision, text.Bytes())
+	return s.settle(id, revision, text, false)
+}
+
+// Decide confirms the expected text because the user chose it or a push was verified.
+func (s *Store) Decide(id int64, revision string, text domain.Snapshot) error {
+	return s.settle(id, revision, text, true)
+}
+
+func (s *Store) settle(id int64, revision string, text domain.Snapshot, decided bool) error {
+	return write(s.db, func(tx *sql.Tx) error {
+		p, err := projectionByID(tx, id)
+		if err != nil {
+			return err
+		}
+		if p.NextRevision != revision || p.Next != text {
+			return ErrMoved
+		}
+		delivery := Idle
+		if !decided && p.Late() {
+			delivery = p.Delivery
+		}
+		return one(tx, "UPDATE projections SET base=next,revision=next_revision,writing=0,delivery=? WHERE id=?", delivery, id)
+	})
+}
+
+// Forward takes over a newer revision of the record at which the field still has the text
+// of the base. The base itself, the file and its local changes stay as they are. A push
+// that arrived is over then, because the instance has the old text again. It refuses when p
+// is no longer what is stored, because then somebody has read again.
+func (s *Store) Forward(p Projection, revision string) error {
+	if !p.Moved(p.Base, revision) {
+		return ErrMoved
+	}
+	err := one(s.db, `UPDATE projections SET revision=?1,next=base,next_revision=?1,writing=0,delivery=?7
+ WHERE id=?2 AND base=?3 AND revision=?4 AND next=?5 AND next_revision=?6 AND delivery=?8`,
+		revision, p.ID, p.Base.Bytes(), p.Revision, p.Next.Bytes(), p.NextRevision, Idle, p.Delivery)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrMoved
 	}
 	return err
 }
 
-func (s *Store) one(query string, args ...any) error {
-	result, err := s.db.Exec(query, args...)
+func one(db interface {
+	Exec(string, ...any) (sql.Result, error)
+}, query string, args ...any) error {
+	result, err := db.Exec(query, args...)
 	if err != nil {
 		return err
 	}

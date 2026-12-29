@@ -132,6 +132,50 @@ func TestLocalChanges(t *testing.T) {
 	}
 }
 
+func TestMovedRevisionKeepsLocalChanges(t *testing.T) {
+	for _, cause := range []string{CauseDisk, CauseUnsaved, CauseNoAnswer} {
+		f := setup(t)
+		file, want, blocked := File(f.write(t, remote(idA, "Greeting", "7", "one"), clean).Projection), "one", func(string) string { return cause }
+		if cause == CauseDisk {
+			edit(t, file, "mine")
+			want, blocked = "mine", clean
+		}
+		got := f.write(t, remote(idA, "Greeting", "9", "one"), blocked)
+		if got.State != LocalChanges || got.Cause != cause || got.RemoteChanged || got.Projection.Revision != "9" || content(t, file) != want {
+			t.Fatal(got.State, got.Cause, got.Projection.Revision)
+		}
+		f.reopen(t)
+		p, err := f.Resolve(file)
+		if err != nil || p != got.Projection {
+			t.Fatal("not stored: ", p.Revision, err)
+		}
+		if got = f.write(t, remote(idA, "Greeting", "8", "one"), blocked); got.Projection.Revision != "9" {
+			t.Fatal("went back to an older revision")
+		}
+	}
+}
+
+// A held change stays known until a newer read or the user replaces it.
+func TestStaleReadKeepsAHeldChange(t *testing.T) {
+	f := setup(t)
+	file := File(f.write(t, remote(idA, "Greeting", "7", "one"), clean).Projection)
+	edit(t, file, "mine")
+	f.write(t, remote(idA, "Greeting", "9", "theirs"), clean)
+	want := want2(f, t, file)
+	for _, r := range []Remote{remote(idA, "Greeting", "8", "one"), remote(idA, "Greeting", "9", "one"), remote(idA, "Greeting", "8", "other")} {
+		if _, err := f.Write(f.root, r, clean); err != domain.StaleBase || want2(f, t, file) != want {
+			t.Fatal("lost the change to an older read: ", r.Revision, err)
+		}
+	}
+	if got := f.write(t, remote(idA, "Greeting", "10", "one"), clean); got.RemoteChanged || got.Projection.Revision != "10" {
+		t.Fatal("a newer read has the text of the base again: ", got.Projection.Revision)
+	}
+	// Without a held change, another text at the same count is a conflict to be shown.
+	if got := f.write(t, remote(idA, "Greeting", "10", "theirs"), clean); got.State != LocalChanges || !got.RemoteChanged {
+		t.Fatal(got.State)
+	}
+}
+
 func TestUnsavedEditor(t *testing.T) {
 	f := setup(t)
 	never := func(string) string { t.Error("asked about a file nobody can have open"); return "" }
@@ -223,6 +267,9 @@ func TestResolveConfirmsOnlyTheTextItRead(t *testing.T) {
 	if err := f.store.Expect(p.ID, p.Name, p.Principal, "8", domain.Freeze([]byte("two"))); err != nil {
 		t.Fatal(err)
 	}
+	if err := f.store.Begin(p.ID); err != nil {
+		t.Fatal(err)
+	}
 	f.boundary = func(at string) {
 		if at == "compared" {
 			if err := f.store.Expect(p.ID, p.Name, p.Principal, "9", next); err != nil {
@@ -233,6 +280,63 @@ func TestResolveConfirmsOnlyTheTextItRead(t *testing.T) {
 	got, err := f.Resolve(file)
 	if err != nil || got.Revision != "7" || got.Base != p.Base || got.NextRevision != "9" || got.Next != next {
 		t.Fatal("confirmed a text that the file never had: ", got.Revision, err)
+	}
+}
+
+// A refresh kept the file because of its edit. Then the user puts the text of the instance
+// into the file. Only a refresh takes that as the new base, because it asks the editors.
+func TestTakenOverTextNeedsARefresh(t *testing.T) {
+	for _, cause := range []string{"", CauseUnsaved, CauseNoAnswer} {
+		f := setup(t)
+		file := File(f.write(t, remote(idA, "Greeting", "7", "one"), clean).Projection)
+		edit(t, file, "mine")
+		f.write(t, remote(idA, "Greeting", "8", "two"), clean)
+		edit(t, file, "two")
+		f.reopen(t)
+		if p, err := f.Resolve(file); err != nil || p.Revision != "7" || p.NextRevision != "8" {
+			t.Fatal("a lookup settled the text: ", p.Revision, err)
+		}
+		got := f.write(t, remote(idA, "Greeting", "9", "three"), func(string) string { return cause })
+		if cause == "" && (got.State != Updated || got.Projection.Revision != "9" || content(t, file) != "three") {
+			t.Fatal("a false local change: ", got.State, got.Projection.Revision)
+		}
+		if cause != "" && (got.State != LocalChanges || got.Projection.Revision != "7" || content(t, file) != "two") {
+			t.Fatal("ignored the editor: ", got.State, got.Projection.Revision)
+		}
+	}
+}
+
+// A comparison saw a text that the file has by chance. That is not a write which was
+// interrupted, so a read that contradicts it does not settle it and then replace the file.
+func TestStaleReadDoesNotSettleASeenText(t *testing.T) {
+	for _, r := range []Remote{remote(idA, "Greeting", "7", "one"), remote(idA, "Greeting", "8", "one"), remote(idA, "Greeting", "7", "other"), remote(idA, "Greeting", "8", "other")} {
+		f := setup(t)
+		p := f.write(t, remote(idA, "Greeting", "7", "one"), clean).Projection
+		file, two := File(p), domain.Freeze([]byte("two"))
+		edit(t, file, "two")
+		if _, err := f.store.See(p.ID, two, "8"); err != nil {
+			t.Fatal(err)
+		}
+		f.reopen(t)
+		seen := want2(f, t, file)
+		got, err := f.Write(f.root, r, clean)
+		if r.Revision == "8" && r.Text != p.Base {
+			// Still a conflict, now with the text that was read last.
+			if err != nil || got.State != LocalChanges || got.Projection.Base != p.Base || got.Projection.Revision != "7" {
+				t.Fatal("took over the text: ", got.State, got.Projection.Revision, err)
+			}
+		} else if err != domain.StaleBase || want2(f, t, file) != seen {
+			t.Fatal("accepted a stale read: ", r.Revision, got.State, err)
+		}
+		if content(t, file) != "two" {
+			t.Fatal("replaced the file: ", content(t, file))
+		}
+		if _, err = f.store.See(p.ID, two, "8"); err != nil {
+			t.Fatal(err)
+		}
+		if got = f.write(t, remote(idA, "Greeting", "8", "two"), clean); got.State == LocalChanges || got.Projection.Revision != "8" || got.Projection.Base != two {
+			t.Fatal("the same read again settles it: ", got.State, got.Projection.Revision)
+		}
 	}
 }
 
@@ -271,10 +375,18 @@ func TestLateAbandonedPushCannotOverwriteRestoredBase(t *testing.T) {
 		}
 		edit(t, File(p), "before")
 		f.reopen(t)
-		if got := f.write(t, before, clean); got.State != Unchanged {
-			t.Fatal(got.State)
+		for _, rev := range []string{"7", "8"} {
+			before.Revision = rev
+			got := f.write(t, before, clean)
+			if got.State != LocalChanges || got.Projection.Delivery != store.Doubtful {
+				t.Error("forgot restored edit", rev, got.State)
+			}
+			f.reopen(t)
+			if stored, err := f.Resolve(File(p)); err != nil || stored.Delivery != store.Doubtful {
+				t.Fatal("lost guard on restart", rev, err)
+			}
 		}
-		f.reopen(t)
+		after.Revision = "9"
 		if got := f.write(t, after, clean); got.State != LocalChanges || got.Cause != CauseDisk || content(t, File(p)) != "before" {
 			t.Errorf("late delivery overwrote restored base (discard=%t): %s", discard, got.State)
 		}

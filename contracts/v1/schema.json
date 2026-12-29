@@ -1070,6 +1070,24 @@
       ],
       "additionalProperties": false
     },
+    "RecordMoved": {
+      "type": "object",
+      "properties": {
+        "fromRevision": {
+          "$ref": "#/$defs/Revision"
+        },
+        "updatedOn": {
+          "$ref": "#/$defs/Stamp"
+        },
+        "updatedBy": {
+          "$ref": "#/$defs/Label"
+        }
+      },
+      "required": [
+        "fromRevision"
+      ],
+      "additionalProperties": true
+    },
     "EditReviewResult": {
       "type": "object",
       "properties": {
@@ -1102,6 +1120,9 @@
         },
         "notProductionSince": {
           "$ref": "#/$defs/Date"
+        },
+        "recordMoved": {
+          "$ref": "#/$defs/RecordMoved"
         },
         "guard": {
           "$ref": "#/$defs/Guard"

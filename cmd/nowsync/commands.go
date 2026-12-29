@@ -82,7 +82,7 @@ func (a app) refresh(ctx context.Context, c *client.Client) int {
 		return a.print(got, fmt.Sprintf("%s: %s (revision %s)", got.State, got.Path, got.Revision))
 	}
 	why := keptBecause(got.Cause)
-	server := "The server version has not changed."
+	server := "The server text has not changed."
 	if got.RemoteChanged {
 		server = "The server has a newer version; compare with: nowsync diff"
 	}

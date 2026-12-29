@@ -141,10 +141,54 @@ test('only a date is a mark', () => {
   }
 });
 
-test('the client tells the service that it shows the mark', async t => {
+test('the client tells the service what its review shows', async t => {
   const w = await start(t);
   const [hello] = w.service.calls('session.hello');
-  assert.deepEqual(hello.wanted.filter(item => item.name === 'push.not-production'), [{ name: 'push.not-production', version: 1 }]);
+  for (const name of ['push.not-production', 'push.record-moved']) {
+    assert.deepEqual(hello.wanted.filter(item => item.name === name), [{ name, version: 1 }]);
+  }
+});
+
+const movedLine = 'The record changed: revision 7, now 8. This field on the instance matches your base exactly.';
+
+test('the review says when only the revision of the record has changed', async t => {
+  for (const [more, end] of [[{}, ''], [{ updatedBy: 'dev.example', updatedOn: '2026-01-02 03:04:05' }, ' Last change by dev.example on 2026-01-02 03:04:05 UTC.'],
+    [{ updatedBy: 'dev.example' }, ' Last change by dev.example.']]) {
+    let offered, title;
+    const w = await start(t, { 'edit.review': review({ remoteRevision: '8', recordMoved: { fromRevision: '7', ...more } }) },
+      [(items, options) => { offered = items.map(item => item.label); title = options.title; return confirm(items); }]);
+    await w.run('nowsync.push');
+    // Typing filters the rows, but not the title.
+    assert.equal(title, 'Review this push. Revision 7, now 8: this field matches your base');
+    assert.equal(offered.filter(label => label === movedLine + end).length, 1);
+    assert.ok(offered.indexOf(movedLine + end) < offered.findIndex(label => label.startsWith('Push to ')));
+    assert.deepEqual(edits(w), ['edit.stage', 'edit.review', 'edit.commit']);
+  }
+});
+
+test('the title of a marked instance also names the moved revision', async t => {
+  let title;
+  const w = await start(t, { 'push.status': markedStatus,
+    'edit.review': review({ production: true, notProductionSince: '2026-12-28', remoteRevision: '8', recordMoved: { fromRevision: '7' } }) },
+    [(items, options) => { title = options.title; return confirm(items); }]);
+  await w.run('nowsync.push');
+  assert.equal(title, 'Review this push. Treated as production, marked as not production on 2026-12-28. Revision 7, now 8: this field matches your base');
+});
+
+// Three edited fields of one widget: each push is one command and one yes.
+test('the other files of a record need no step after a push', async t => {
+  let revision = 7;
+  const w = await start(t, {
+    'edit.review': () => review({ remoteRevision: String(revision), ...(revision > 7 && { recordMoved: { fromRevision: '7' } }) }),
+    'edit.commit': () => job({ state: 'verified', value: 'matched', capture: 'proven', revision: String(++revision) }),
+  }, [confirm, confirm, confirm]);
+  for (const path of [greeting, other, greeting]) {
+    await w.open(path);
+    await w.run('nowsync.push');
+  }
+  assert.deepEqual(edits(w), Array(3).fill(['edit.stage', 'edit.review', 'edit.commit']).flat());
+  for (const method of ['field.refresh', 'field.diff', 'conflict.resolve']) assert.equal(w.service.calls(method).length, 0);
+  assert.equal(w.picks.length, 0);
 });
 
 test('an instance with push turned off names the command that turns it on', async t => {

@@ -149,8 +149,9 @@ says so.
 
 Save the file first: a modified buffer is refused. The review opens in a new
 tab. The upper window shows the instance, user, scope, update set and
-revision, the lower ones the text on the instance and the saved text. A
-blocked push shows the reasons and cannot be sent.
+revision, the lower ones the text on the instance and the saved text. If only
+another field of the record changed, it says so in one line and you can push.
+A blocked push shows the reasons and cannot be sent.
 
 Press <CR> in the upper window and choose yes to send the reviewed text once.
 Any other answer cancels the push. So does closing one of the windows or
@@ -167,9 +168,9 @@ The result is one of
     conflict            The text on the instance is another one.
     unknown             The update may or may not have arrived. Check it with
                         :NowSyncLocal queue before you push again. While the
-                        old text is still there, the job stays unknown for
-                        two minutes after the push, because the instance may
-                        still be saving.
+                        instance does not have the text, the job stays
+                        unknown for two minutes after the push, because the
+                        instance may still be saving.
 
 Nothing is sent twice by itself. If you leave Neovim or run :NowSyncLocal
 stop before a result is shown, look for it in the queue. Held and conflict

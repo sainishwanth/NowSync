@@ -256,28 +256,40 @@ func TestWidget(t *testing.T) {
 		t.Fatal(entries, err)
 	}
 
-	c := cliFor(t, h)
+	c := connect(t, h, "vscode", p.MovedRecord)
 	edit(t, files["script"].Path, "next()")
 	edit(t, files["css"].Path, blue)
+	edit(t, files["template"].Path, "<p>mine</p>")
 	if j := commit(c, review(c, stage(c, files["script"].Handle, "script").JobID)); j.State != "verified" {
 		t.Fatal(j.State, j.Problems)
 	}
 	if len(s.updates) != 1 || s.updates[0].Field != "script" || s.fields["css"] != fields["css"] || text(t, files["css"].Path) != blue {
 		t.Fatal("the push touched another field")
 	}
-	// That push moved the revision, so the other file has to be compared again first.
-	if r := review(c, stage(c, files["css"].Handle, "css").JobID); r.ReviewID != nil || !slices.Contains(r.Preconditions, "stale_base") {
-		t.Fatal(r.Preconditions)
+	// That push moved the revision, but not the text of the other file. So the next
+	// push needs no other step, and its review tells what happened.
+	r := review(c, stage(c, files["css"].Handle, "css").JobID)
+	if r.ReviewID == nil || r.RemoteRevision != "8" || r.RecordMoved == nil || r.RecordMoved.FromRevision != "7" {
+		t.Fatalf("%v %+v", r.Preconditions, r.RecordMoved)
 	}
-	q := pathParams(files["css"].Path)
-	c.ask("field.diff", q)
-	if _, ok := c.ask("conflict.resolve", strings.TrimSuffix(q, "}")+`,"keep":"local","remoteRevision":"8"}`).(*p.ConflictResolveReply); !ok {
-		t.Fatal("not resolved")
-	}
-	if j := commit(c, review(c, stage(c, files["css"].Handle, "again").JobID)); j.State != "verified" {
+	if j := commit(c, r); j.State != "verified" || j.BaseRevision != "8" || *j.Revision != "9" {
 		t.Fatal(j.State, j.Problems)
 	}
-	if len(s.updates) != 2 || s.updates[1].Field != "css" || s.updates[1].Text != blue || s.fields["script"] != "next()" {
+	if len(s.updates) != 2 || s.updates[1].Field != "css" || s.updates[1].Text != blue || s.updates[1].Revision != "8" || s.fields["script"] != "next()" {
 		t.Fatalf("%+v", s.updates)
+	}
+
+	// Another text in the same field is a real conflict, which only the user can decide.
+	s.set("template", "<p>theirs</p>")
+	if r = review(c, stage(c, files["template"].Handle, "template").JobID); r.ReviewID != nil || r.RecordMoved != nil || r.Job.State != "conflict" || !slices.Equal(r.Preconditions, []string{"stale_base"}) {
+		t.Fatal(r.Job.State, r.Preconditions)
+	}
+	q := pathParams(files["template"].Path)
+	c.ask("field.diff", q)
+	if _, ok := c.ask("conflict.resolve", strings.TrimSuffix(q, "}")+`,"keep":"local","remoteRevision":"10"}`).(*p.ConflictResolveReply); !ok {
+		t.Fatal("not resolved")
+	}
+	if j := commit(c, review(c, stage(c, files["template"].Handle, "again").JobID)); j.State != "verified" || len(s.updates) != 3 {
+		t.Fatal(j.State, j.Problems)
 	}
 }

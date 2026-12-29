@@ -43,7 +43,7 @@ Symptom: `daemon failed to open queue: check schema and private file modes`. Exi
 
 Cause: `queue.db` cannot be opened, or a newer program has upgraded it.
 
-Fix: Check ownership and private file modes. This build upgrades the queue to schema version 6. Programs that only understand earlier schemas cannot open it. `nowsync install --rollback` swaps programs, not databases. Switch back to the compatible program or reinstall it. Keep the live queue: `queue.db.backup-*` files contain sensitive text and lack changes made since the backup.
+Fix: Check ownership and private file modes. This build upgrades the queue to schema version 7. Programs that only understand earlier schemas cannot open it. `nowsync install --rollback` swaps programs, not databases. Switch back to the compatible program or reinstall it. Keep the live queue: `queue.db.backup-*` files contain sensitive text and lack changes made since the backup.
 
 Symptom: `daemon failed to start: check queue schema, file permissions and local endpoint`. Exit code 6. Doctor says the service does not answer and to run `nowsync daemon`.
 
@@ -343,9 +343,9 @@ Exit code 0 means the job is `verified`. Exit code 9 means the job that came bac
 | rejected | `not_sent` and `update_rejected` mean the update never went out. Fix the reported cause before pushing again. `not_saved` means the check found the record unchanged. |
 | abandoned | You stopped checking an uncertain push. It might still arrive. |
 | held | Nothing was sent. The problem on the job line names the reason. |
-| conflict | The instance has different text. The value line says whether anything was sent. |
+| conflict | The instance has different text, or the record changed after the review. The value line says whether anything was sent. |
 
-`nowsync job reconcile <id>` checks the instance without resending. Use it for an unknown job or an interrupted send or verification. Matching text can be confirmed immediately. If an unacknowledged push left the record unchanged, check again at least 120 seconds after dispatch: only then can an unchanged record give `rejected` with `not_saved`. An unreadable record or a revision older than the one the instance confirmed still leaves the result unknown, even after that wait.
+`nowsync job reconcile <id>` checks the instance without resending. Use it for an unknown job or an interrupted send or verification. Matching text can be confirmed immediately. If the answer to the push was lost and the instance does not have its text, the job stays unknown until 120 seconds after the send, also when somebody changed the record since. After that an unchanged record gives `rejected` with `not_saved`, and any other one `conflict`. An unreadable record or a revision older than the one the instance confirmed still leaves the result unknown, even after that wait.
 
 The job line names the problem, for example `production`, `wrong_scope`, `default_set`, `unsaved_edits` or `delivery_unknown`. Do what the sentence on screen says. `production` means that the production check blocked the push: NowSync treats the instance as production, or that decision or your mark is not the same as in the review. Only for a known development or test instance, such as a clone, run `nowsync push not-production <origin>` in a terminal. If you did that and an editor still says `production`, update the editor package. If the mark or the answer of a browser changed after the review, review again. The current update set must be in progress and must not be Default. The application scope must be the record's scope. Save the file before you push. Saving does not push. If the commit fails, the command also prints `Check job <id> before another push.` Look at that job before you send the record again.
 
@@ -360,6 +360,10 @@ Use an in-progress update set. NowSync blocks a set marked as default even if re
 `nowsync job cancel <id>` ends an unsent review. If the workspace file contains the exact proposed text, the job becomes discarded. Otherwise it stays held so you can export it. A history entry is not enough because it expires.
 
 If reconciliation cannot settle the result, `nowsync job abandon <id>` asks for confirmation (`--yes` skips the prompt). It releases the record for a new review and keeps the job text. **It does not cancel or undo the update.** The change may already be on the instance or arrive later. Check the record before pushing again; a new push reads it first.
+
+After you abandon a push, or a push without an answer ended as a conflict, a new push of the same file ends with `stale_base` until you decide, also when the instance shows no change. Check the record, then run `nowsync conflict <file> --keep local` or `--keep remote`. An editor may say that there is no conflict; use the terminal then.
+
+If `refresh`, `diff` and `conflict` all answer `stale_base`, NowSync has already seen another text of this field at the same or a later revision, and the browser now returns an older or contradictory one. Reload the ServiceNow page and try again. If the text was changed back on the instance without a new revision, for example by a script, this lasts until the next saved change of the record raises the revision. If the instance was restored or cloned over, its revision stays behind: copy your text elsewhere, set another workspace folder and open the field there.
 
 `queue_full` means the next edit would exceed the limit. The 64 MiB queue limit counts the proposed and previous texts of all jobs except verified, saved and discarded ones. Held, conflict, rejected and abandoned jobs count until discarded. Run `nowsync jobs`, then save and discard jobs you no longer need:
 

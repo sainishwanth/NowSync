@@ -639,7 +639,7 @@ func TestBackupNamesAndPrivacy(t *testing.T) {
 func TestUpgradeRetainsTwoBackups(t *testing.T) {
 	path := pathFor(t)
 	s := openTest(t, path)
-	if _, err := s.db.Exec("ALTER TABLE projections DROP COLUMN replaced; DROP TABLE history; DROP TABLE edits; PRAGMA user_version=3"); err != nil {
+	if _, err := s.db.Exec("ALTER TABLE projections DROP COLUMN delivery; ALTER TABLE projections DROP COLUMN writing; ALTER TABLE projections DROP COLUMN guard; DROP TABLE history; DROP TABLE edits; PRAGMA user_version=3"); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()

@@ -36,7 +36,7 @@ func available(kind p.Kind) []p.Capability {
 			p.Capability{Name: "editor.context", Version: 1}, p.Capability{Name: "context.changed", Version: 1})
 	}
 	if kind != "browser" {
-		for _, name := range []string{"job.reconcile", "edit.cancel", "job.list", "history.list", "history.read", "conflict.resolve", "edit.stage", "edit.review", "edit.commit", "push.status", p.NotProduction, "report.updates", "review.list"} {
+		for _, name := range []string{"job.reconcile", "edit.cancel", "job.list", "history.list", "history.read", "conflict.resolve", "edit.stage", "edit.review", "edit.commit", "push.status", p.NotProduction, p.MovedRecord, "report.updates", "review.list"} {
 			list = append(list, p.Capability{Name: name, Version: 1})
 		}
 	}

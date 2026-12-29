@@ -157,8 +157,8 @@ func TestAbandonedPushUnblocksTheRecord(t *testing.T) {
 			t.Fatal("an unknown job keeps its text from the user")
 		}
 		c.refused("job.discard", `{"jobId":"1"}`, "job_active")
-		if j := commit(c, review(c, stage(c, "1", "blocked").JobID)); !slices.Equal(j.Problems, []string{"unresolved_push"}) {
-			t.Fatal(j.State, j.Problems)
+		if r := review(c, stage(c, "1", "blocked").JobID); r.ReviewID != nil || r.Job.State != "held" || !slices.Equal(r.Preconditions, []string{"unresolved_push"}) {
+			t.Fatal(r.Job.State, r.Preconditions)
 		}
 		// It is not called rejected or not saved, because nobody knows.
 		if j := abandoned(c, "1"); j.State != "abandoned" || *j.Value != "unknown" || *j.Capture != "unknown" || !slices.Equal(j.Problems, []string{"delivery_unknown"}) {
@@ -180,8 +180,17 @@ func TestAbandonedPushUnblocksTheRecord(t *testing.T) {
 			if r.ReviewID != nil || r.Remote != "after" || !slices.Contains(r.Preconditions, "stale_base") {
 				t.Fatal("did not see the text of the abandoned push: ", r.Preconditions)
 			}
-		} else if j := commit(c, r); j.State != "verified" || s.updates[0].Text != "next" {
-			t.Fatal(j.State, j.Problems)
+		} else {
+			if r.ReviewID != nil || !slices.Equal(r.Preconditions, []string{"stale_base"}) {
+				t.Fatal("approved while the text can still arrive: ", r.Preconditions)
+			}
+			compared(c, path)
+			if _, ok := c.ask("conflict.resolve", keep(path, "local", "7")).(*p.ConflictResolveReply); !ok {
+				t.Fatal("no way to go on")
+			}
+			if j := commit(c, review(c, stage(c, "1", "resolved").JobID)); j.State != "verified" || s.updates[0].Text != "next" {
+				t.Fatal(j.State, j.Problems)
+			}
 		}
 		if s.sent() != sent {
 			t.Fatal("sent ", s.sent())

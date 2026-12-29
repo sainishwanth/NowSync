@@ -121,20 +121,21 @@ type EditReviewRequest struct {
 	Params  EditReviewParams `json:"params"`
 }
 type EditReviewResult struct {
-	Base               Text       `json:"base"`
-	ExpiresAt          *Time      `json:"expiresAt,omitempty"`
-	Guard              Guard      `json:"guard"`
-	Job                Job        `json:"job"`
-	Local              Text       `json:"local"`
-	NotProductionSince *Date      `json:"notProductionSince,omitempty"`
-	Preconditions      []Outcome  `json:"preconditions"`
-	Production         Boolean    `json:"production"`
-	Remote             Text       `json:"remote"`
-	RemoteRevision     Revision   `json:"remoteRevision"`
-	ReviewID           *Key       `json:"reviewId,omitempty"`
-	Scope              *Scope     `json:"scope,omitempty"`
-	UpdateSet          *UpdateSet `json:"updateSet,omitempty"`
-	User               User       `json:"user"`
+	Base               Text         `json:"base"`
+	ExpiresAt          *Time        `json:"expiresAt,omitempty"`
+	Guard              Guard        `json:"guard"`
+	Job                Job          `json:"job"`
+	Local              Text         `json:"local"`
+	NotProductionSince *Date        `json:"notProductionSince,omitempty"`
+	Preconditions      []Outcome    `json:"preconditions"`
+	Production         Boolean      `json:"production"`
+	RecordMoved        *RecordMoved `json:"recordMoved,omitempty"`
+	Remote             Text         `json:"remote"`
+	RemoteRevision     Revision     `json:"remoteRevision"`
+	ReviewID           *Key         `json:"reviewId,omitempty"`
+	Scope              *Scope       `json:"scope,omitempty"`
+	UpdateSet          *UpdateSet   `json:"updateSet,omitempty"`
+	User               User         `json:"user"`
 }
 type EditStageMethod = string
 type EditStageParams struct {
@@ -903,6 +904,11 @@ type QueryName = string
 type RPC = string
 type Reason = string
 type RecordID = string
+type RecordMoved struct {
+	FromRevision Revision `json:"fromRevision"`
+	UpdatedBy    *Label   `json:"updatedBy,omitempty"`
+	UpdatedOn    *Stamp   `json:"updatedOn,omitempty"`
+}
 type RecordName struct {
 	ID   RecordID `json:"id"`
 	Name *Label   `json:"name,omitempty"`

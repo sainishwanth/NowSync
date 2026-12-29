@@ -28,7 +28,7 @@ const words: Record<string, string> = {
   job_not_found: 'This job no longer exists.',
   queue_full: 'The queue is full. Export any edits you need, then run "nowsync job discard" on unwanted held, conflict, rejected or abandoned jobs.',
   wrong_state: 'The job is already in another state.',
-  no_conflict: 'The instance has not changed since this file was read.',
+  no_conflict: 'The instance still has the text that this file is based on.',
   unsaved_edits: 'An editor has unsaved text in this file. Save it first.',
   internal_error: 'The NowSync service failed. Run "nowsync doctor".',
   // Why a push was stopped, or what its evidence lacks.
@@ -48,7 +48,7 @@ const words: Record<string, string> = {
   no_text: 'This job no longer holds its text.',
   not_sent: 'The update did not leave this computer.',
   default_set: 'The current update set is the Default set.',
-  stale_base: 'The record changed on the instance.',
+  stale_base: 'The record changed on the instance, or an earlier push can still arrive.',
   no_change: 'The instance already has this text.',
   approval_expired: 'The review expired.',
   unresolved_push: 'An earlier push of this record has no known result. Check it in the job queue first.',
@@ -76,6 +76,18 @@ export function markedText(since: string): string {
 
 export function markedTitle(since: string): string {
   return `Treated as production, marked as not production on ${since}`;
+}
+
+// The instance names only the last change.
+export function movedText({ recordMoved: moved, remoteRevision }: Pick<Review, 'recordMoved' | 'remoteRevision'>): string | undefined {
+  if (!moved) return undefined;
+  const last = (moved.updatedBy ? ` by ${moved.updatedBy}` : '') + (moved.updatedOn ? ` on ${moved.updatedOn} UTC` : '');
+  return `The record changed: revision ${moved.fromRevision}, now ${remoteRevision}. This field on the instance matches your base exactly.`
+    + (last ? ` Last change${last}.` : '');
+}
+
+export function movedTitle({ recordMoved: moved, remoteRevision }: Pick<Review, 'recordMoved' | 'remoteRevision'>): string | undefined {
+  return moved && `Revision ${moved.fromRevision}, now ${remoteRevision}: this field matches your base`;
 }
 
 export function outcomeOf(error: unknown): string {

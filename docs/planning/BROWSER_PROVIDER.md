@@ -20,12 +20,13 @@ OAuth remains possible later as a second provider behind the same interface.
 
 The Table API documentation describes no conditional update, so NowSync cannot make a push atomic. The guard is therefore called `checked`, and never described as atomic:
 
-1. Read the record again immediately before the update. Stop if its revision, text, account, scope or update set differs from what was reviewed.
-2. Send one update for the reviewed field. Never retry it automatically.
-3. Read the record back. The stored text must match, and the revision must have advanced by exactly one. Anything else is reported as a possible overlap with another edit.
-4. Look for the update set entry of that record, changed by this push, in the reviewed update set. Without it the result is "saved, capture not proven", not verified.
+1. The review compares the stored text of the field with the base of the edit, byte for byte. Another text is a conflict. All fields of a record share one revision, so a newer revision with the same text only means that another field changed: the review says so and takes the new revision. An older revision, or an earlier push of the field without a known end, stays a conflict.
+2. Read the record again immediately before the update. Stop if its revision, text, account, scope or update set differs from what was reviewed.
+3. Send one update for the reviewed field. Never retry it automatically.
+4. Read the record back. The stored text must match, and the revision must have advanced by exactly one. Anything else is reported as a possible overlap with another edit.
+5. Look for the update set entry of that record, changed by this push, in the reviewed update set. Without it the result is "saved, capture not proven", not verified.
 
-A change made by someone else between steps 1 and 2 can still be overwritten. Step 3 detects it afterwards, and the previous text stays in the local history. Pushing is off for an instance until the user turns it on after seeing this limit. Instances that look like production stay read-only.
+A change made by someone else between steps 2 and 3 can still be overwritten. Step 4 detects it afterwards, and the previous text stays in the local history. Pushing is off for an instance until the user turns it on after seeing this limit. Instances that look like production stay read-only.
 
 ## Consequences
 

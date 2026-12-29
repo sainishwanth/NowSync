@@ -128,7 +128,7 @@ export class Demo {
   problems(file) {
     return [this.instance.production && 'the production check blocked this push. Only for a known development or test instance: nowsync push not-production <origin>. If it is already marked, update the clients and review again',
       this.instance.defaultSet && 'the current update set is Default. Choose another one in ServiceNow',
-      this.stale(file) && 'the text on the instance has changed. Run :NowSyncLocal conflict'].filter(Boolean);
+      this.stale(file) && 'the record on the instance has changed, maybe also this text. Run :NowSyncLocal conflict'].filter(Boolean);
   }
   stale(file) { return file.now !== file.revision; }
 
@@ -609,7 +609,7 @@ export class Demo {
   }
   conflict(file) {
     if (this.modified(file.path)) return this.warn('save the file first. Only saved text is compared');
-    if (!this.stale(file)) return this.info('the instance has not changed since the last read');
+    if (!this.stale(file)) return this.info('the instance still has the text that your file is based on. There is no conflict');
     this.views.push({kind: 'review', name: 'conflict', file, row: 0, sides: [['local', file.disk], ['remote', file.remote]], lines: [
       `The file is based on revision ${file.revision}. The instance has revision ${file.now}.`,
       'Press Enter here to decide. Closing this comparison changes nothing.'],
@@ -798,7 +798,7 @@ export class Demo {
     const {production, defaultSet} = this.instance, stale = this.stale(file), state = stale ? 'conflict' : 'held';
     const problems = [production && ['production', 'the production check blocked this push; only for a known development or test instance: nowsync push not-production <origin>. If it is already marked, update the clients and review again'],
       defaultSet && ['default_set', 'the current update set is the Default set of its scope; choose another one in ServiceNow and push again'],
-      stale && ['stale_base', 'the text on the instance has changed; compare with nowsync diff <file> and choose with nowsync conflict <file>']].filter(Boolean);
+      stale && ['stale_base', 'the record on the instance has changed, maybe also this text; compare with nowsync diff <file> and choose with nowsync conflict <file>']].filter(Boolean);
     if (!problems.length) return false;
     const job = {id: (this.jobs.at(-1)?.id ?? 0) + 1, file, result: state + ': the update was not sent'};
     this.jobs.push(job);

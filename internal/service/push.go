@@ -211,6 +211,27 @@ func showsMark(m *member) bool {
 	return slices.Contains(m.enabled, p.Capability{Name: p.NotProduction, Version: 1})
 }
 
+// showsMove tells whether a client says in its reviews that only the revision has changed.
+func showsMove(m *member) bool {
+	return slices.Contains(m.enabled, p.Capability{Name: p.MovedRecord, Version: 1})
+}
+
+// moved tells whether the record has only got a newer revision: the instance still has
+// exactly the text that the edit and its file are based on. All fields share the revision,
+// so another field was changed. Any doubt is a conflict: an older revision can come from a
+// cache or a restored instance, and the text of an earlier push can still arrive.
+func moved(u d.Update, f store.Projection, remote browser.Record) bool {
+	read := f.Base == remote.Value && f.Revision == remote.Revision && f.Delivery == store.Idle // by a refresh since the edit was staged
+	return remote.Value == u.Before && d.Older(u.Base, remote.Revision) && (read || f.Moved(remote.Value, remote.Revision))
+}
+
+func optional(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
 // check also returns the user's statement "not production" if the push relies on it.
 // It asks the others too: another browser may know better whether this is production.
 func (h *hub) check(ctx context.Context, m *member, b *browser.Provider, others []registration, j store.Job, commit bool) (r p.EditReviewResult, id d.Identity, marked config.Mark, e error) {
@@ -242,7 +263,8 @@ func (h *hub) check(ctx context.Context, m *member, b *browser.Provider, others 
 	if e != nil {
 		return r, id, marked, e
 	}
-	f, e := h.store.ProjectionByID(j.Projection)
+	// Another text stays known, however this check ends.
+	f, e := h.store.See(j.Projection, remote.Value, remote.Revision)
 	if e != nil {
 		return r, id, marked, e
 	}
@@ -279,11 +301,36 @@ func (h *hub) check(ctx context.Context, m *member, b *browser.Provider, others 
 		fail(isDefault, "default_set")
 		fail(!isDefault && s.IsDefault == nil, "default_set_unknown")
 	}
-	fail(remote.Revision != u.Base || remote.Value != u.Before || f.Base != u.Before || f.Revision != u.Base, "stale_base")
+	// Only a review can take a newer revision. What is sent must match its review exactly.
+	switch {
+	case !f.Consistent(remote.Value, remote.Revision):
+		fail(true, "stale_base")
+	case !commit && showsMove(m) && moved(u, f, remote):
+		r.RecordMoved = &p.RecordMoved{FromRevision: u.Base, UpdatedOn: optional(remote.UpdatedOn), UpdatedBy: optional(remote.UpdatedBy)}
+	case remote.Revision != u.Base || remote.Value != u.Before || f.Base != u.Before || f.Revision != u.Base:
+		fail(true, "stale_base")
+	case f.Delivery != store.Idle:
+		// Nothing has changed, but the text of an earlier push can still arrive and
+		// replace this one. First its job has to end, then the user has to decide.
+		busy, e := h.store.Unresolved(u.Target)
+		if e != nil {
+			return r, id, marked, e
+		}
+		fail(busy, "unresolved_push")
+		fail(!busy, "stale_base")
+	}
 	fail(u.Value == remote.Value, "no_change")
 	u.Identity = id
 	fail(!browser.Fits(u), "too_large")
-	return r, id, marked, nil
+	// The file first: a job without its file would be out of date, the reverse is not.
+	if len(r.Preconditions) == 0 && r.RecordMoved != nil && f.Revision != remote.Revision {
+		if e = h.store.Forward(f, remote.Revision); e == store.ErrMoved {
+			r.RecordMoved = nil
+			fail(true, "stale_base")
+			e = nil
+		}
+	}
+	return r, id, marked, e
 }
 
 // stopped looks at everything that the user can still change or that runs out, right
@@ -339,6 +386,9 @@ func (h *hub) review(ctx context.Context, m *member, key string) (any, error) {
 	a.Job.Problems = r.Preconditions
 	event := stopEvent(r.Preconditions)
 	if len(r.Preconditions) == 0 {
+		if r.RecordMoved != nil {
+			j.Update.Base = r.RemoteRevision
+		}
 		event = d.ChecksPassed
 		a.Approval = rand.Text()
 		a.Expires = h.now().Add(approval)
@@ -489,7 +539,22 @@ func (h *hub) verify(ctx context.Context, from []*browser.Provider, j *store.Job
 		return h.unknown(j, a)
 	}
 	evidence := o.Evidence(u)
-	if evidence.Value == d.NotChecked || evidence.Value == d.Unsaved && !settled {
+	if evidence.Value == d.NotChecked {
+		return h.unknown(j, a)
+	}
+	f, e := h.store.ProjectionByID(j.Projection)
+	if e == nil {
+		_, e = h.store.See(f.ID, o.Field.Value, o.Field.Revision)
+	}
+	if e == nil && (evidence.Value == d.Matched || a.Confirmed != "") {
+		e = h.store.Arrive(f.ID)
+	}
+	if e != nil {
+		return nil, e
+	}
+	// Until then the text can still come, whatever the record has now. Another revision or
+	// another text is only the work of somebody else.
+	if evidence.Value != d.Matched && !settled {
 		return h.unknown(j, a)
 	}
 	value := map[d.Proof]string{d.Matched: "matched", d.Different: "mismatch", d.Unsaved: "not_saved"}[evidence.Value]
@@ -518,15 +583,13 @@ func (h *hub) verify(ctx context.Context, from []*browser.Provider, j *store.Job
 		}
 	}
 	if event == d.ValueAndCaptureProven {
-		f, e := h.store.ProjectionByID(j.Projection)
-		if e != nil {
-			return nil, e
-		}
-		if local, state, e := h.files.Local(f); e == nil && state != workspace.Missing && local == u.Value && f.Revision == u.Base && f.Base == u.Before && f.Principal == u.Identity.Principal {
+		// Before this read another text may have been seen. That one stays a conflict.
+		seen := f.Next != f.Base && !f.Consistent(u.Value, o.Field.Revision)
+		if local, state, e := h.files.Local(f); e == nil && state != workspace.Missing && local == u.Value && f.Revision == u.Base && f.Base == u.Before && f.Principal == u.Identity.Principal && !seen {
 			if e = h.store.Expect(f.ID, f.Name, f.Principal, o.Field.Revision, u.Value); e != nil {
 				return nil, e
 			}
-			if e = h.store.Settle(f.ID, o.Field.Revision, u.Value); e != nil {
+			if e = h.store.Decide(f.ID, o.Field.Revision, u.Value); e != nil {
 				return nil, e
 			}
 		}

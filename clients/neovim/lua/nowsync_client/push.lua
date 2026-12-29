@@ -62,6 +62,13 @@ local function decide(review)
   end)
 end
 
+--- The instance names only the last change.
+local function moved_text(moved, now)
+  local last = (moved.updatedBy and ' by ' .. moved.updatedBy or '') .. (moved.updatedOn and ' on ' .. moved.updatedOn .. ' UTC' or '')
+  return ('The record changed: revision %s, now %s. This field on the instance matches your base exactly.'):format(moved.fromRevision, now)
+    .. (last ~= '' and ' Last change' .. last .. '.' or '')
+end
+
 local function show(review, result)
   local job, named = result.job, receipt.named
   review.waiting = job.state == 'awaiting_approval'
@@ -82,6 +89,9 @@ local function show(review, result)
     'Instance    revision ' .. result.remoteRevision,
     '',
   }
+  if result.recordMoved then
+    vim.list_extend(lines, { moved_text(result.recordMoved, result.remoteRevision), '' })
+  end
   if marked then
     vim.list_extend(lines, { 'NowSync treats this instance as production. You marked it as not production on ' .. marked .. '.', '' })
   end
