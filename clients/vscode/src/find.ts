@@ -8,7 +8,12 @@ type Match = {
   table: string; recordId: string; kind: string; name?: string; scope?: string;
   fields: { field: string; writable: boolean }[];
 };
-type Page = { matches: Match[]; denied: string[]; missing: string[]; more: string[] };
+type Page = { matches: Match[]; denied: string[]; missing: string[]; more: string[]; hidden: string[]; unsearched: string[] };
+const advice: Record<string, string> = {
+  account_ambiguous: 'Two browsers are signed in with different accounts. Disconnect the instance in one of them.',
+  identity_changed: 'The signed-in user changed. Try again.',
+  search_replaced: 'Another search was started.',
+};
 
 // Quick picks otherwise interpret $(...) as icons.
 const label = (text: string) => inLine(text).replaceAll('$(', '<U+0024>(');
@@ -53,9 +58,11 @@ export async function find(session: Session) {
     if (page.denied.length) notes.push('Access denied: ' + page.denied.join(', '));
     if (page.missing.length) notes.push('Missing: ' + page.missing.join(', '));
     if (page.more.length) notes.push('Results cut: ' + page.more.join(', '));
+    if (page.hidden.length) notes.push('Some matching scripts are hidden from your account: ' + page.hidden.join(', '));
+    if (page.unsearched.length) notes.push('Not searched: ' + page.unsearched.join(', '));
     if (notes.length) void vscode.window.showWarningMessage('NowSync: ' + notes.join('. '));
     if (!page.matches.length) {
-      if (!notes.length) void vscode.window.showInformationMessage('NowSync: No matching scripts.');
+      if (!notes.length) void vscode.window.showInformationMessage('NowSync: None that your account can see.');
       return;
     }
     const pick = await vscode.window.showQuickPick(page.matches.map(row => ({ row, label: label(row.name || row.recordId),
@@ -70,11 +77,25 @@ export async function find(session: Session) {
       if (!choice) return;
       selected = choice.fields;
     }
+    const failed: string[] = [];
     for (const { field } of selected) {
       if (!current()) return;
-      await openEntry(session, { origin, table, recordId, name: pick.label, fields: [field] }, current);
+      try {
+        await openEntry(session, { origin, table, recordId, name: pick.label, fields: [field] }, current);
+      } catch (error) {
+        if (selected.length === 1 || outcomeOf(error) !== 'field_unavailable') throw error;
+        failed.push(field);
+      }
     }
+    if (current() && failed.length) void vscode.window.showWarningMessage('NowSync: Could not open: ' + failed.join(', '));
   } catch (error) {
-    if (current()) fail(error);
+    if (generation !== run) return;
+    if (link !== session.connection()) {
+      void vscode.window.showErrorMessage('NowSync: Connection lost during Find script. Reconnect and try again.');
+      return;
+    }
+    const message = advice[outcomeOf(error)];
+    if (message) void vscode.window.showWarningMessage('NowSync: ' + message);
+    else fail(error);
   }
 }

@@ -29,6 +29,7 @@ local calls = {
   ['edit.review'] = 60000,
   ['edit.stage'] = 40000,
   ['editor.register'] = 10000,
+  ['editor.context'] = 10000,
   ['field.diff'] = 40000,
   ['field.open'] = 40000,
   ['field.refresh'] = 40000,
@@ -141,10 +142,16 @@ local function register(link, done)
 end
 
 local function greet(link)
-  local wanted, needed = {}, vim.tbl_keys(M.handlers)
-  for _, name in ipairs(vim.list_extend(vim.tbl_keys(calls), needed)) do
+  local wanted, needed = {}, {}
+  for name, handler in pairs(M.handlers) do
+    if not handler.optional then table.insert(needed, name) end
+  end
+  for _, name in ipairs(vim.list_extend(vim.tbl_keys(calls), vim.tbl_keys(M.handlers))) do
     wanted[#wanted + 1] = { name = name, version = 1 }
   end
+  -- Not a request: every push review here shows when the user marked an instance as not
+  -- production. Without it the service refuses such a push. An older service does not know it.
+  wanted[#wanted + 1] = { name = 'push.not-production', version = 1 }
   needed[#needed + 1] = 'editor.register'
   local params = { major = M.major, minor = M.minor, clientId = 'neovim-' .. vim.uv.os_getpid(), kind = 'neovim', wanted = wanted }
   link.peer:request('session.hello', params, handshake, function(err, hello)

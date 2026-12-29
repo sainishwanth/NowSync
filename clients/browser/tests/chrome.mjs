@@ -19,6 +19,7 @@ export class Chrome {
   granted=new Set();
   ports=[];
   badge='';
+  title='';
   serial=0;
   scripts=new Map(); // registered content scripts by id
   injected=[]; // {tabId, files, allFrames, world}
@@ -32,13 +33,18 @@ export class Chrome {
     this.storage={local:area(c=>onChanged.emit(c,'local')),session:area(c=>onChanged.emit(c,'session')),onChanged};
     this.alarms={list:new Map(),onAlarm:event(),create:async(name,info)=>void this.alarms.list.set(name,info),clear:async name=>this.alarms.list.delete(name)};
     this.commands={onCommand:event()};
-    this.action={setBadgeText:async({text})=>{this.badge=text},setTitle:async()=>{}};
+    this.action={setBadgeText:async({text})=>{this.badge=text},setTitle:async({title})=>{this.title=title}};
     this.permissions={onAdded:event(),onRemoved:event(),
       contains:async({origins})=>origins.every(o=>this.granted.has(o)),
       remove:async({origins})=>{origins.forEach(o=>this.granted.delete(o));this.permissions.onRemoved.emit({origins});return true}};
     this.tabs={onUpdated:event(),
       query:async q=>this.open.filter(t=>q.url?this.granted.has(q.url) && t.url.startsWith(q.url.slice(0,-1)):!q.active || t.active).map(({page,...t})=>t),
-      sendMessage:async(tabId,message,options)=>{ this.sent.push({tabId,message,...options}); return {}; },
+      // Each script answers only its own message, and only in a page where it runs.
+      sendMessage:async(tabId,message,options)=>{
+        this.sent.push({tabId,message,...options});
+        const tab=this.open.find(t=>t.id===tabId);
+        return ['toggle-palette','open-palette'].includes(message.do) && tab?.palette ? tab.keepsFocus ? {problem:'focus_taken'} : {palette:true} : message.do==='toggle-fields' && tab?.fields ? {fields:!tab.noPanel} : undefined;
+      },
       reload:async tabId=>{ this.reloaded.push(tabId); }};
     this.scripting={
       executeScript:i=>this.execute(i),
@@ -84,6 +90,9 @@ export class Chrome {
       this.injected.push({tabId:target.tabId,files:[...files],allFrames:Boolean(target.allFrames),world});
       if (tab.hung) return new Promise(()=>{});
       if (tab.injectionFailed) throw Error('Tab closed');
+      if (tab.loading && !injectImmediately) return new Promise(()=>{});
+      if (files.includes('command-palette.js')) tab.palette=true;
+      if (files.includes('form-fields.js')) tab.fields=true;
       return [{documentId:tab.document,result:undefined}];
     }
     const frames=[tab,...tab.children].filter(f=>target.allFrames || (target.documentIds
@@ -101,12 +110,13 @@ export class Chrome {
       return new Response(r.body,{status:r.status,headers:{'content-type':r.type}});
     };
     const page=f=>({location:new URL(f.url),g_form:world==='MAIN'?f.g_form:undefined,g_ck:world==='MAIN'?f.g_ck:undefined});
-    const labels=(frame.labels??[]).map(id=>({id,getAttribute:()=>null}));
+    const labels=(frame.labels??[]).map(id=>({id,getAttribute:()=>frame.types?.[id]??null}));
     const unique={value:frame.unique};
-    const document={getElementById:id=>id==='sys_uniqueValue'?unique:null,
+    const document={readyState:frame.loading?'loading':'complete',getElementById:id=>id==='sys_uniqueValue'?unique:null,
       querySelectorAll:selector=>{
         if (selector.startsWith('iframe')) return tab.children.filter(f=>f.main).map(f=>({contentWindow:page(f)}));
         if (selector.includes('label.')) return labels;
+        if (selector.includes('password')) return (frame.passwordInputs??[]).map(id=>({id}));
         if (selector.includes('sys_uniqueValue')) return frame.duplicateUnique?[unique,{...unique}]:frame.unique?[unique]:[];
         return [];
       }};

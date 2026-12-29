@@ -55,6 +55,8 @@ installed directory. See `:help nowsync-client` and `:checkhealth nowsync_client
 
 ## Use
 
+On a projected file, use `:NowSyncLocal browser` to open the record, `:NowSyncLocal link` to copy its link or `:NowSyncLocal sys_id` to copy its ID. The copy commands use the `+` clipboard. The system default browser opens. It may use another profile.
+
 A UI starts one `nowsync connect` child automatically. For optional settings
 use the lazy.nvim `opts` table or call this during startup.
 
@@ -73,6 +75,7 @@ program, connection and negotiated protocol version (client version offline).
 | Command | Effect |
 | --- | --- |
 | `:NowSyncLocal find [text]` | Find a script by name on a connected instance |
+| `:NowSyncLocal find-cancel` | Ignore a pending search result locally |
 | `:NowSyncLocal explorer` | Browse local files by instance, scope and table |
 | `:NowSyncLocal open <path>` | Open a workspace file, completing one directory at a time |
 | `:NowSyncLocal pull <origin> <scope>` | Read the scope into the workspace |
@@ -105,7 +108,9 @@ host, type part of a name and press Enter. Or run `:NowSyncLocal find Greeting`.
 Find uses the active NowSync file's instance, otherwise the only connected
 instance or one you choose. Pick a result by name, type and scope. Choose a
 field if asked, or **All fields** for a widget. Files open in this Neovim and
-keep local edits. A warning lists denied, missing or cut tables.
+keep local edits. All fields skips unreadable fields and names them. Check
+warnings for hidden matches and denied, missing, incomplete or unsearched
+tables. The progress message names the host.
 
 No picker plugin is needed. To bind a key:
 
@@ -114,7 +119,9 @@ vim.keymap.set('n', '<leader>nf', require('nowsync_client').find)
 ```
 
 Cancel the picker or start another search to ignore the previous result.
-While waiting, `:lua require('nowsync_client').cancel_find()` also works.
+While waiting, use `:NowSyncLocal find-cancel` or `:lua require('nowsync_client').cancel_find()`.
+This sends no cancel message to the browser. Another editor or CLI search on
+the same instance through that browser stops the old one before its next request.
 
 ### Browse and pull
 
@@ -144,7 +151,9 @@ a report, rescan with `R` and check open buffers. Neither action pushes.
 ### Push
 
 Allow it once per instance with `nowsync push enable <origin>`, which explains
-the limit of the check. Production instances stay read-only.
+the limit of the check. An instance that NowSync treats as production stays
+read-only, unless you marked it with `nowsync push not-production <origin>` in a
+terminal. The review then says so.
 
 1. Save the file and run `:NowSyncLocal push`.
 2. Read the review. It shows the instance, user, scope, update set, revision
@@ -187,6 +196,10 @@ Press Enter in the upper window to choose. Keep local leaves the file as it
 is and makes the text on the instance its new base, so that you can push it.
 Keep remote replaces the file and saves your text in the history. Closing the
 comparison changes nothing.
+
+The status line keeps the file state and adds the last browser report, for example `NowSync synced · acmedev · Global · Greeting work · 2m ago`. It warns about Default, a closed set or production. `?` means unknown. `Default?` means the browser did not say whether the set is Default. `production (last known)` stays when the browser or the service is no longer connected. If browsers differ, check the accounts and sets. If the browser is not connected, connect it for this instance. `context unavailable` means that the service is older or did not answer.
+
+`:NowSyncLocal context` shows the user, set state, push setting and any not-production mark. This does not read the instance. Push checks again. An older service still shows file status.
 
 No default shortcuts. Each command has a normal-mode
 `<Plug>(NowSyncLocal-<command>)` mapping. For example

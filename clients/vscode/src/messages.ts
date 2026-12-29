@@ -1,5 +1,7 @@
 // What the user reads. No editor types here, and never script text.
-import type { Job } from './contract';
+import type { Job, Review } from './contract';
+
+const scriptHint = ' One possible cause: the instance refused the script with HTTP 403, because even an admin may need the snc_required_script_writer_permission role.';
 
 const words: Record<string, string> = {
   // The service refused or could not finish a request.
@@ -17,7 +19,7 @@ const words: Record<string, string> = {
   too_large: 'The text is too large to transfer.',
   invalid_reply: 'The browser returned something else than was asked for. Update the extension and nowsync.',
   busy: 'Too many operations are running. Try again in a moment.',
-  unsupported_field: 'NowSync does not handle this table and field.',
+  unsupported_field: 'NowSync does not handle this table and field, or the record\'s class is hidden or does not match the table.',
   field_unavailable: 'The field cannot be read: it is missing, or your account may not see it.',
   not_in_workspace: 'This file does not belong to a ServiceNow record. Open the field with NowSync first.',
   file_unavailable: 'The file cannot be read or written, or it changed meanwhile.',
@@ -31,7 +33,7 @@ const words: Record<string, string> = {
   internal_error: 'The NowSync service failed. Run "nowsync doctor".',
   // Why a push was stopped, or what its evidence lacks.
   push_disabled: 'Push is turned off for this instance.',
-  production: 'This is a production instance, which is read-only.',
+  production: 'The production check blocked this push. Only for a known development or test instance: nowsync push not-production <origin>. If it is already marked, update the clients and review again.',
   field_read_only: 'NowSync only reads this field.',
   provider_read_only: 'The NowSync extension in the browser cannot push. Update it.',
   identity_changed: 'The signed-in user changed.',
@@ -50,9 +52,9 @@ const words: Record<string, string> = {
   no_change: 'The instance already has this text.',
   approval_expired: 'The review expired.',
   unresolved_push: 'An earlier push of this record has no known result. Check it in the job queue first.',
-  update_rejected: 'The instance refused the update.',
+  update_rejected: 'NowSync\'s last check stopped this push and nothing was sent. The record, user, scope or update set may no longer match the review. Push again to get a new one.',
   capture_unknown: 'The entry in the update set could not be confirmed.',
-  delivery_unknown: 'The reply to the update was lost.',
+  delivery_unknown: 'The instance did not confirm the update.' + scriptHint,
   overlap_possible: 'Somebody else may have changed the record at the same time.',
 };
 
@@ -62,6 +64,19 @@ export function explain(outcome: string): string {
 
 // For a report or a review, where the refusal is not about a field.
 export const noSets = 'Your account may not read update sets on this instance. This usually needs an administrator role.';
+
+// When the user marked an instance that NowSync treats as production. Anything but a date is no mark.
+export function markedSince({ production, notProductionSince: since }: Pick<Review, 'production' | 'notProductionSince'>): string | undefined {
+  return production && typeof since === 'string' && /^\d{4}-\d\d-\d\d$/.test(since) ? since : undefined;
+}
+
+export function markedText(since: string): string {
+  return `NowSync treats this instance as production. You marked it as not production on ${since}.`;
+}
+
+export function markedTitle(since: string): string {
+  return `Treated as production, marked as not production on ${since}`;
+}
 
 export function outcomeOf(error: unknown): string {
   return error && typeof error === 'object' && 'outcome' in error ? String(error.outcome) : 'failed';
@@ -96,7 +111,7 @@ export function receipt(job: Job): Message {
     case 'abandoned':
       return say('warning', `Abandoned: ${what}. Delivery is unknown. The update may still arrive.`);
     case 'rejected':
-      if (job.problems.includes('not_sent')) return say('error', `Not sent: ${what}.`);
+      if (job.problems.some(problem => problem === 'not_sent' || problem === 'update_rejected')) return say('error', `Not sent: ${what}.`);
       return say('error', `Rejected: ${what} did not take the text.`);
     case 'held':
       return say('warning', `Held: ${what}. Nothing was sent.`);

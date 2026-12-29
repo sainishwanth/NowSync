@@ -155,7 +155,7 @@ test('shows why a review is blocked and offers no push', function(t)
       { reviewId = vim.NIL, scope = vim.NIL })
   end
   review(t)
-  t.match('read%-only', shown()[1])
+  t.match('production check blocked this push', shown()[1])
   t.match('not in progress', shown()[1])
   t.match('Scope +unknown', shown()[1])
   enter()
@@ -169,10 +169,51 @@ test('never offers a push to production', function(t)
   local asked = choose('Yes')
   fake.answers['edit.review'] = function() return reviewed({ production = true }) end
   review(t)
-  t.match('read%-only', shown()[1])
+  t.match('production check blocked this push', shown()[1])
   enter()
   t.eq(0, #asked)
   t.eq(0, sent(t, s, 'edit.commit'))
+end)
+
+test('offers a push to an instance that the user marked, and says so', function(t)
+  local fake, s = edited(t)
+  local asked = choose('Yes')
+  fake.answers['edit.review'] = function() return reviewed({ production = true, notProductionSince = '2026-12-28' }) end
+  review(t)
+  t.match('NowSync treats this instance as production%. You marked it as not production on 2026%-12%-28%.', shown()[1])
+  assert(not shown()[1]:find('blocked'), 'called it blocked')
+  enter()
+  s:next('edit.commit')
+  t.eq(1, #asked)
+end)
+
+test('takes nothing but a date for the mark, and shows other reasons beside it', function(t)
+  local fake, s = edited(t)
+  local asked = choose('Yes')
+  for _, since in ipairs({ true, '', 'yes', '2026-12-28T01:30:00Z', '2026-12-28\nPress Enter', 20261228 }) do
+    fake.answers['edit.review'] = function() return reviewed({ production = true, notProductionSince = since }) end
+    review(t)
+    t.match('production check blocked this push', shown()[1])
+    assert(not shown()[1]:find('You marked'), 'believed ' .. tostring(since))
+    enter()
+    vim.cmd.tabclose()
+    s:next('edit.cancel')
+  end
+  fake.answers['edit.review'] = function()
+    return vim.tbl_extend('force', reviewed({ production = true, notProductionSince = '2026-12-28', preconditions = { 'set_closed' }, job = job({ state = 'held' }) }),
+      { reviewId = vim.NIL })
+  end
+  review(t)
+  t.match('You marked it', shown()[1])
+  t.match('not in progress', shown()[1])
+  assert(not shown()[1]:find('production check'), 'blocked by production')
+  enter()
+  t.eq(0, #asked)
+  t.eq(0, sent(t, s, 'edit.commit'))
+end)
+
+test('names the command that marks an instance', function(t)
+  t.match('nowsync push not%-production <origin>', require('nowsync_client.messages').explain({ outcome = 'production' }))
 end)
 
 test('cancels when the review fails', function(t)
@@ -232,10 +273,14 @@ for _, case in ipairs({
     { 'NowSync: verified', 'Greeting work', 'revision 8' }, { 'not proven' } },
   { 'saved', { state = 'saved', value = 'matched', capture = 'not_proven', problems = { 'capture_unknown' } },
     { 'saved on the instance, capture not proven', 'update set' } },
-  { 'refused update', { state = 'rejected', problems = { 'update_rejected' } },
-    { 'rejected', 'refused the update' } },
+  { 'update stopped by the last check', { state = 'rejected', problems = { 'update_rejected' } },
+    { 'rejected', 'was not sent', 'last check', 'nothing was sent' }, { 'refused', 'role', '403' } },
   { 'update without effect', { state = 'rejected', value = 'not_saved', capture = 'not_proven' },
     { 'rejected', 'still has the old text' } },
+  { 'unconfirmed update without effect', { state = 'rejected', value = 'not_saved', capture = 'not_proven', problems = { 'delivery_unknown' } },
+    { 'rejected', 'still has the old text', 'possible cause.*403.*snc_required_script_writer_permission' } },
+  { 'record of another class', { state = 'rejected', problems = { 'not_sent', 'unsupported_field' } },
+    { 'rejected', 'was not sent', 'class' } },
   { 'update that never left', { state = 'rejected', problems = { 'not_sent', 'tab_unavailable' } },
     { 'rejected', 'was not sent', 'still has the old text', 'no usable tab' }, { 'refused the update', 'unknown' } },
   { 'given up', { state = 'abandoned', value = 'unknown', capture = 'unknown', problems = { 'delivery_unknown' } },
@@ -251,7 +296,7 @@ for _, case in ipairs({
   { 'conflict after the update', { state = 'conflict', value = 'mismatch', capture = 'unknown', problems = { 'overlap_possible' } },
     { 'conflict', 'was sent', 'other text', 'someone else' }, { 'not sent' } },
   { 'unknown', { state = 'unknown', value = 'unknown', capture = 'unknown', problems = { 'delivery_unknown' } },
-    { 'unknown', 'may or may not', 'NowSyncLocal queue' } },
+    { 'unknown', 'may or may not', 'NowSyncLocal queue', '403.*snc_required_script_writer_permission' } },
   { 'unknown capture', { state = 'unknown', value = 'matched', capture = 'unknown', problems = { 'capture_unknown' } },
     { 'unknown', 'has the text', 'NowSyncLocal queue' }, { 'may or may not' } },
   { 'verified without proof', { state = 'verified', value = 'matched', capture = 'not_proven' },
@@ -351,6 +396,7 @@ end)
 
 test('saving never pushes', function(t)
   local _, s = edited(t)
+  t.eq({ origin = origin }, s:next('editor.context')) -- the lookup on open, before any write
   vim.o.autowriteall = true
   for _, write in ipairs({ 'write', 'wall', 'update', 'doautocmd <nomodeline> FocusLost' }) do
     vim.fn.setline(1, write)

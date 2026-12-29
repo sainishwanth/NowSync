@@ -47,14 +47,17 @@ A bare name is looked up in the absolute folders of `exec-path' only."
 
 ;;;; What the user is told.  Script text never gets here.
 
+(defconst nowsync--script-hint
+  ". One possible cause: the instance refused the script with HTTP 403, because even an admin may need the snc_required_script_writer_permission role")
+
 (defconst nowsync--outcomes
-  '(("account_ambiguous" . "two browsers are signed in with different accounts. Open the field from the one you want to use")
+  `(("account_ambiguous" . "two browsers are signed in with different accounts. Open the field from the one you want to use")
     ("approval_expired" . "the review is too old. Push again to get a new one")
     ("busy" . "too many operations are running. Wait a moment and try again")
     ("capture_unknown" . "the entry in the update set could not be confirmed. Check the update set on the instance")
     ("default_set" . "the current update set is Default. Choose another one in ServiceNow")
     ("default_set_unknown" . "the browser did not say whether the current update set is the Default one. Update the extension, and check that you may read the update set")
-    ("delivery_unknown" . "the instance did not confirm the update")
+    ("delivery_unknown" . ,(concat "the instance did not confirm the update" nowsync--script-hint))
     ("disconnected" . "the connection to the service ended. Try again")
     ("field_read_only" . "NowSync cannot push this field")
     ("file_unavailable" . "the file cannot be read or written, or is not UTF-8. Check that it exists and is not locked")
@@ -74,10 +77,11 @@ A bare name is looked up in the absolute folders of `exec-path' only."
     ("not_signed_in" . "the browser is not signed in to this instance. Sign in and try again")
     ("operation_reused" . "this push was already submitted. Run nowsync-queue")
     ("overlap_possible" . "someone else may have edited the record at the same time. Run nowsync-diff")
-    ("production" . "this is a production instance, which is read-only")
+    ("production" . "the production check blocked this push. Only for a known development or test instance: nowsync push not-production <origin>. If it is already marked, update the clients and review again")
     ("provider_disconnected" . "the browser disconnected during the request. Try again")
     ("provider_outdated" . "the browser extension does not know this operation. Update it")
     ("provider_read_only" . "the connected browser extension cannot push. Update it")
+    ("search_replaced" . "another search was started. Try again")
     ("provider_unavailable" . "no browser is connected to this instance (open it in your browser and connect it with the NowSync extension), or an update set switch or an earlier push is not finished; wait two minutes or open the NowSync popup to check")
     ("push_disabled" . "push is off for this instance. To allow it run nowsync push enable")
     ("queue_full" . "the local queue is full. List its jobs with nowsync-queue, save a text with nowsync job export and make room with nowsync job discard")
@@ -94,8 +98,8 @@ A bare name is looked up in the absolute folders of `exec-path' only."
     ("unresolved_push" . "an earlier push of this record has no known result. Run nowsync-queue to check it")
     ("unsaved_edits" . "an editor has unsaved edits of this file, or did not answer. Save them first")
     ("unsupported" . "the running service does not support this. Update nowsync and run nowsync stop")
-    ("unsupported_field" . "NowSync does not handle this table and field")
-    ("update_rejected" . "the instance refused the update. Check your roles there")
+    ("unsupported_field" . "NowSync does not handle this table and field, or the record's class is hidden or does not match the table")
+    ("update_rejected" . "NowSync's last check stopped this push and nothing was sent. The record, user, scope or update set may no longer match the review. Push again to get a new one")
     ("wrong_scope" . "the current scope is not the scope of this record. Change it in ServiceNow")
     ("wrong_state" . "this job has changed. Run nowsync-queue to see its state")))
 
@@ -322,7 +326,11 @@ The buffer ERRORS gets the diagnostics."
   (let* ((peer (nowsync--link-peer link))
          (needed (cons "editor.register" (mapcar #'car nowsync--handlers)))
          (wanted (vconcat (mapcar (lambda (name) `((name . ,name) (version . 1)))
-                                  (append (mapcar #'car nowsync--calls) (mapcar #'car nowsync--handlers))))))
+                                  (append (mapcar #'car nowsync--calls) (mapcar #'car nowsync--handlers)
+                                          ;; Not a request: the review shows when the user marked an instance as not
+                                          ;; production.  Without it the service refuses such a push.  An older
+                                          ;; service does not know it.
+                                          '("push.not-production"))))))
     (nowsync--ask
      peer "session.hello" `((major . 1) (minor . 1) (clientId . ,(format "emacs-%d" (emacs-pid))) (kind . "emacs") (wanted . ,wanted)) 20
      (lambda (err hello)
@@ -769,7 +777,7 @@ RET calls ENTER, and KEYS is an alist of other keys.  Return the buffer."
          ((and (equal .state "verified") (equal .value "matched") (equal .capture "proven"))
           (format "verified: the instance has the text%s, and %s has captured it" (if .revision (concat " as revision " .revision) "") set))
          ((equal .state "saved") (concat "saved on the instance, capture not proven: it may be missing in " set))
-         ((and (equal .state "rejected") (member "not_sent" .problems)) "rejected: the update was not sent")
+         ((and (equal .state "rejected") (or (member "not_sent" .problems) (member "update_rejected" .problems))) "rejected: the update was not sent")
          ((equal .state "abandoned") "abandoned: you gave up this push, and its text may be on the instance")
          ((equal .state "rejected")
           (concat "rejected: " (if (equal .value "not_saved") "the instance still has the old text" "the text was not saved")))
@@ -842,7 +850,11 @@ RET calls ENTER, and KEYS is an alist of other keys.  Return the buffer."
 (defun nowsync--show-review (review result)
   "Show RESULT, the answer to edit.review, for REVIEW."
   (let-alist result
-    (let* ((reasons (append .preconditions (when (and (not (eq .production :false)) (not (member "production" .preconditions))) '("production"))))
+    (let* ((production (not (eq .production :false)))
+           ;; Anything but a date is no statement of the user.
+           (marked (and production (stringp .notProductionSince)
+                        (string-match-p "\\`[0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}\\'" .notProductionSince) .notProductionSince))
+           (reasons (append .preconditions (when (and production (not marked) (not (member "production" .preconditions))) '("production"))))
            (waiting (equal .job.state "awaiting_approval"))
            (allowed (and waiting .reviewId (not reasons))))
       (setf (nowsync--review-waiting review) waiting
@@ -858,6 +870,8 @@ RET calls ENTER, and KEYS is an alist of other keys.  Return the buffer."
                        "Scope       " (nowsync--named .scope) "\n"
                        "Update set  " (nowsync--named .updateSet) (if .updateSet (concat ", " .updateSet.state) "") "\n"
                        "Instance    revision " .remoteRevision "\n\n")
+               (when marked
+                 (insert "NowSync treats this instance as production. You marked it as not production on " marked ".\n\n"))
                (if allowed (insert "Press RET to decide. q closes this review and cancels it.\n")
                  (insert (propertize "This push is blocked. Nothing was sent.\n" 'face 'nowsync-warning))
                  (dolist (reason reasons) (insert "- " (nowsync--explain `((outcome . ,reason))) "\n")))

@@ -47,6 +47,7 @@ test('real binary with a fake browser', function(t)
       run = function(p, reply)
         assert(p.text == 'Greet' and p.origin == identity.origin)
         reply({ origin = p.origin, userId = identity.user.id, denied = {}, missing = {}, more = {},
+          searched = { 'sys_script_include' }, hidden = {}, unsearched = {},
           matches = { { table = 'sys_script_include', kind = 'Script Include', name = 'Greeting', scope = 'global', recordId = string.rep('1', 32) } } })
       end,
     },
@@ -140,6 +141,9 @@ test('real binary with a fake browser', function(t)
     field = 'script', preferredEditor = 'neovim',
   })
   t.eq('delivered', file.route)
+  t.wait('cached context', function()
+    return require('nowsync_client').statusline():find('acmedev.*global.*Greeting work.*ago')
+  end)
   assert(t.read(file.path) == content and vim.fn.getline(1) == '字')
   revision, content = '8', 'next\r\ntwo'
   vim.cmd('NowSyncLocal refresh')

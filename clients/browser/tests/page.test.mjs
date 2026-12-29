@@ -26,6 +26,12 @@ test('GET signals a following page without forwarding the Link header',async()=>
   assert.equal(r.hasNext,true);
   assert.doesNotMatch(JSON.stringify(r),/\/next/);
 });
+test('GET exposes only safe unsigned decimal totals',async()=>{
+  for(const [value,want] of [['42',42],['0',0],['-1'],['1e2'],['1.2'],[''],['9007199254740992']]) {
+    show('/',{reply:()=>Response.json({result:[]},{headers:{'X-Total-Count':value}})});
+    assert.equal((await get(origin,'/api/now/table/sys_script',1000,1000)).total,want);
+  }
+});
 test('the token may be in a frame, also beside a frame that cannot be read',async()=>{
   const closed=Object.defineProperty({},'g_ck',{get(){throw Error('cross-origin')}});
   const calls=show('/now/workspace',{frames:[closed,{g_ck:'framed'}]});

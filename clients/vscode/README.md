@@ -16,6 +16,8 @@ A name without a folder, such as the default `nowsync`, is looked up in the abso
 
 ## Commands
 
+NowSync looks up the active file even if you opened it from disk. Use **NowSync: Open in browser**, **NowSync: Copy link** or **NowSync: Copy sys_id**. The system default browser opens. It may use another profile.
+
 All commands work on the active file and need a connection, except Reconnect.
 
 | Command | What it does |
@@ -33,13 +35,15 @@ All commands work on the active file and need a connection, except Reconnect.
 
 Compared texts, saved versions, the list and the review are read-only. They are kept in memory while their tab is open, and closing them never asks to save.
 
-The status bar shows the connection, the instance, when the file differs from what was opened, and a production warning.
+The status bar shows the active file's instance, scope and update set: `acmedev · Global · Greeting work · 2m ago`. It marks local differences and warns in colour for Default, a closed set or production. Hover for the user, set state, push setting and any not-production mark. Click to compare, push, open the record or copy its link or ID.
+
+The age is for the last browser report, not a live check. `?` means unknown. `Default?` means the browser did not say whether the set is Default. `production (last known)` stays when the browser or the service is no longer connected. If browsers differ, check the accounts and sets. If the browser is not connected, connect it for this instance. `context unavailable` means that the service is older or did not answer. Push checks again.
 
 ## Find a script
 
 Run **NowSync: Find script…** or click the search icon above Files. The prompt shows the host. It uses the current NowSync file, otherwise the only connected instance or one you pick. If none is connected, open the instance in the browser and click **Connect** in NowSync.
 
-Enter part of a name and press Enter. Pick a name by type and scope. Choose a field if asked, or **All fields** for a widget. Files open here, keeping local edits. **Open only** means NowSync cannot push that field. Check the warning for tables you cannot read, missing tables or results cut short. Cancel to dismiss a search.
+Enter part of a name and press Enter. Pick a name by type and scope. Choose a field if asked, or **All fields** for a widget. Files open here, keeping local edits. **Open only** means NowSync cannot push that field. Check the warnings for unreadable, missing or unsearched tables, hidden matches and incomplete results. **All fields** skips unreadable fields and names them. Cancel ignores the reply locally; it sends no cancel message to the browser. A new editor search on that instance through the same browser stops the previous search before its next request.
 
 There is no default shortcut. In **Keyboard Shortcuts**, search for `nowsync.find` and click **+** to bind it.
 
@@ -51,7 +55,7 @@ The name of an entry that NowSync supports is a link. Ctrl+click it (Cmd+click o
 
 ## Push
 
-Push is off for an instance until you turn it on with `nowsync push enable <origin>`, which explains its limit: an edit made on the instance at the same moment can still be overwritten. Production is read-only.
+Push is off for an instance until you turn it on with `nowsync push enable <origin>`, which explains its limit: an edit made on the instance at the same moment can still be overwritten. An instance that NowSync treats as production is read-only, unless you marked it with `nowsync push not-production <origin>` in a terminal. The title and the list of the review then say so.
 
 1. Save the file. Unsaved text is refused.
 2. Run **NowSync: Push saved file…**. The changes open as a diff, with a list of the instance, record, user, scope, update set and revision. The list also names what a diff can hide: different line endings (`LF`, `CRLF` or `mixed CRLF and LF`), an added or removed final newline (`[noeol]` means there is none), and a whitespace-only change.
@@ -63,7 +67,8 @@ The review ends when the connection changes, and expires after five minutes. The
 |---|---|
 | Verified | The instance has the text, and the update set has its entry |
 | Saved, capture not proven | The instance has the text. Look for its entry in the update set yourself |
-| Rejected | The instance did not take the text |
+| Rejected | The instance does not have the text. The message says what is known about the cause |
+| Not sent | A check stopped the push, or it never left the browser. The message says why |
 | Held | Nothing was sent. The message says why |
 | Conflict | The record changed on the instance. The message says whether your text was sent |
 | Unknown | The reply was lost. Do not push again: check the job in the queue |

@@ -1,6 +1,8 @@
 -- Everything the user is told. Script text never gets here.
 local M = {}
 
+local script_hint = '. One possible cause: the instance refused the script with HTTP 403, because even an admin may need the snc_required_script_writer_permission role'
+
 local outcomes = {
   account_ambiguous = 'two browsers are signed in with different accounts. Open the field from the one you want to use',
   approval_expired = 'the review is too old. Push again to get a new one',
@@ -8,7 +10,7 @@ local outcomes = {
   capture_unknown = 'the entry in the update set could not be confirmed. Check the update set on the instance',
   default_set = 'the current update set is Default. Choose another one in ServiceNow',
   default_set_unknown = 'the browser did not say whether the current update set is the Default one. Update the extension, and check that you may read the update set',
-  delivery_unknown = 'the instance did not confirm the update',
+  delivery_unknown = 'the instance did not confirm the update' .. script_hint,
   field_read_only = 'NowSync cannot push this field',
   history_not_found = 'this saved version no longer exists. List them again',
   list_changed = 'entries were added or removed while the update set was read, so nothing is shown. Wait until nobody changes it and try again',
@@ -18,7 +20,7 @@ local outcomes = {
   not_sent = 'it never left the browser, so the instance still has the old text',
   operation_reused = 'this push was already submitted. Run :NowSyncLocal queue',
   overlap_possible = 'someone else may have edited the record at the same time. Run :NowSyncLocal diff',
-  production = 'this is a production instance, which is read-only',
+  production = 'the production check blocked this push. Only for a known development or test instance: nowsync push not-production <origin>. If it is already marked, update the clients and review again',
   provider_outdated = 'the browser extension does not know this operation. Update it',
   provider_read_only = 'the connected browser extension cannot push. Update it',
   push_disabled = 'push is off for this instance. To allow it run nowsync push enable',
@@ -31,8 +33,8 @@ local outcomes = {
   stale_base = 'the text on the instance has changed. Run :NowSyncLocal conflict',
   unresolved_push = 'an earlier push of this record has no known result. Run :NowSyncLocal queue to check it',
   unsaved_edits = 'an editor has unsaved edits of this file, or did not answer. Save them first',
-  unsupported_field = 'NowSync does not handle this table and field',
-  update_rejected = 'the instance refused the update. Check your roles there',
+  unsupported_field = "NowSync does not handle this table and field, or the record's class is hidden or does not match the table",
+  update_rejected = "NowSync's last check stopped this push and nothing was sent. The record, user, scope or update set may no longer match the review. Push again to get a new one",
   wrong_scope = 'the current scope is not the scope of this record. Change it in ServiceNow',
   wrong_state = 'this job has changed. Run :NowSyncLocal queue to see its state',
   disconnected = 'the connection to the service ended. Try again',

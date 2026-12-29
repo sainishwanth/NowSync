@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/sainishwanth/NowSync/internal/domain"
 	p "github.com/sainishwanth/NowSync/internal/protocol"
@@ -25,10 +26,13 @@ type Provider struct {
 	connection string
 	mu         sync.Mutex
 	instance   p.Instance
+	observed   time.Time
 }
 
+// New stores the wall clock only, here and below: the monotonic one stops while
+// the computer sleeps, and an old report would then look new.
 func New(peer Caller, connection string, i p.Instance) *Provider {
-	return &Provider{peer: peer, connection: connection, instance: i}
+	return &Provider{peer: peer, connection: connection, instance: i, observed: time.Now().Round(0)}
 }
 
 // Instance is what the browser last said about its session.
@@ -36,6 +40,13 @@ func (b *Provider) Instance() p.Instance {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.instance
+}
+
+// Observation returns one consistent snapshot without asking the browser.
+func (b *Provider) Observation() (p.Instance, time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.instance, b.observed
 }
 
 // Connection is the name that this session has in the service.
@@ -50,6 +61,7 @@ func (b *Provider) Choose(i p.Instance) bool {
 		return false
 	}
 	b.instance = i
+	b.observed = time.Now().Round(0)
 	return true
 }
 
@@ -79,6 +91,7 @@ func (b *Provider) Describe(ctx context.Context) (domain.Identity, error) {
 	}
 	b.mu.Lock()
 	b.instance = now
+	b.observed = time.Now().Round(0)
 	b.mu.Unlock()
 	return b.identity(now), nil
 }
@@ -268,6 +281,10 @@ func (b *Provider) call(ctx context.Context, method string, params any) (any, er
 	switch outcome := domain.Outcome(refusal.Data.Outcome); outcome {
 	case domain.NotSignedIn, domain.TabUnavailable, domain.IdentityChanged, domain.Timeout, domain.TooLarge:
 		return nil, outcome
+	case "search_replaced":
+		if method == "provider.find" {
+			return nil, outcome
+		}
 	case "method_not_found":
 		return nil, domain.ProviderOutdated
 	}
@@ -309,17 +326,28 @@ func undelivered(err error) error {
 		return domain.NotSent{Reason: outcome}
 	case domain.TooLarge: // the native host, or a read before the PATCH
 		return domain.NotSent{Reason: outcome}
-	case "method_not_found", "invalid_params", "invalid_request":
+	// The service pushes this field, so an extension that only reads it is an older one.
+	case "method_not_found", "invalid_params", "invalid_request", "field_read_only":
 		return domain.NotSent{Reason: domain.ProviderOutdated}
 	}
 	return domain.DeliveryUnknown
 }
 
 func (b *Provider) GuardedUpdate(ctx context.Context, u domain.Update) (string, error) {
+	return b.update(ctx, u, false)
+}
+
+// UpdateMarked is GuardedUpdate for an instance that may count as production. The
+// caller has just checked that the user marked it as not production.
+func (b *Provider) UpdateMarked(ctx context.Context, u domain.Update) (string, error) {
+	return b.update(ctx, u, true)
+}
+
+func (b *Provider) update(ctx context.Context, u domain.Update, marked bool) (string, error) {
 	i := b.Instance()
 	r := u.Target.QueueKey()
 	desc, ok := domain.Describe(r.Table, u.Target.Field())
-	if !ok || !desc.Writable || !u.Valid() || u.Entries == "" || i.Production || i.Origin != r.Origin || b.identity(i) != u.Identity {
+	if !ok || !desc.Writable || !u.Valid() || u.Entries == "" || i.Production && !marked || i.Origin != r.Origin || b.identity(i) != u.Identity {
 		return "", domain.UnsupportedGuard
 	}
 	reply, err := b.peer.Call(ctx, updateMethod, params(u))

@@ -9,6 +9,19 @@ type Descriptor struct {
 	Extension    string // of the workspace file, without a dot
 }
 
+// Tables returns each supported script table once in descriptor order.
+func Tables() []string {
+	seen := map[string]bool{}
+	var tables []string
+	for _, d := range descriptors {
+		if !seen[d.Table] {
+			seen[d.Table] = true
+			tables = append(tables, d.Table)
+		}
+	}
+	return tables
+}
+
 var descriptors = []Descriptor{
 	{Table: "sys_script_include", Field: "script", Extension: "js", Writable: true},
 	{Table: "sys_script", Field: "script", Extension: "js", Writable: true},
@@ -17,19 +30,19 @@ var descriptors = []Descriptor{
 	{Table: "sp_widget", Field: "template", Extension: "html", Writable: true},
 	{Table: "sp_widget", Field: "css", Extension: "css", Writable: true},
 	{Table: "sys_ui_script", Field: "script", Extension: "js", Writable: true},
+	{Table: "sys_script_fix", Field: "script", Extension: "js", Writable: true}, // a push saves the text and never runs it
+	{Table: "sp_widget", Field: "client_script", Extension: "js", Writable: true},
+	{Table: "sp_widget", Field: "link", Extension: "js", Writable: true},
+	{Table: "sys_ui_action", Field: "script", Extension: "js", Writable: true},
+	{Table: "catalog_script_client", Field: "script", Extension: "js", Writable: true},
 
 	// These can be opened but not pushed. Set Writable after a push of the table and
 	// its update set entry were confirmed on an instance.
-	{Table: "sp_widget", Field: "client_script", Extension: "js"},
-	{Table: "sp_widget", Field: "link", Extension: "js"},
-	{Table: "sys_ui_action", Field: "script", Extension: "js"},
 	{Table: "sys_ui_page", Field: "html", Extension: "html"},
 	{Table: "sys_ui_page", Field: "client_script", Extension: "js"},
 	{Table: "sys_ui_page", Field: "processing_script", Extension: "js"},
 	{Table: "sys_ui_macro", Field: "xml", Extension: "xml"},
-	{Table: "catalog_script_client", Field: "script", Extension: "js"},
 	{Table: "sysauto_script", Field: "script", Extension: "js"},
-	{Table: "sys_script_fix", Field: "script", Extension: "js"},
 	{Table: "sysevent_script_action", Field: "script", Extension: "js"},
 	{Table: "sys_ws_operation", Field: "operation_script", Extension: "js"},
 	{Table: "sp_angular_provider", Field: "script", Extension: "js"},

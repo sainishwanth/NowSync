@@ -87,6 +87,7 @@
         "wrong_scope",
         "unsupported_guard",
         "identity_changed",
+        "search_replaced",
         "approval_expired",
         "capture_unknown",
         "delivery_unknown",
@@ -163,6 +164,7 @@
       ]
     },
     "Time": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "Date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
     "Guard": {"type": "string", "enum": ["checked"]},
     "ValueEvidence": {"type": "string", "enum": ["matched", "mismatch", "not_saved", "unknown"]},
     "CaptureEvidence": {"type": "string", "enum": ["proven", "not_proven", "unknown"]},
@@ -1098,6 +1100,9 @@
         "production": {
           "$ref": "#/$defs/Boolean"
         },
+        "notProductionSince": {
+          "$ref": "#/$defs/Date"
+        },
         "guard": {
           "$ref": "#/$defs/Guard"
         },
@@ -1863,8 +1868,8 @@
       "properties": {"origin": {"$ref": "#/$defs/Origin"}, "text": {"$ref": "#/$defs/FindText"}},
       "required": ["origin", "text"], "additionalProperties": false},
     "ProviderFindResult": {"type": "object",
-      "properties": {"origin": {"$ref": "#/$defs/Origin"}, "userId": {"$ref": "#/$defs/RecordID"}, "matches": {"type": "array", "items": {"$ref": "#/$defs/ProviderFindMatch"}}, "denied": {"type": "array", "items": {"$ref": "#/$defs/Table"}}, "missing": {"type": "array", "items": {"$ref": "#/$defs/Table"}}, "more": {"type": "array", "items": {"$ref": "#/$defs/Table"}}},
-      "required": ["origin", "userId", "matches", "denied", "missing", "more"], "additionalProperties": true},
+      "properties": {"origin": {"$ref": "#/$defs/Origin"}, "userId": {"$ref": "#/$defs/RecordID"}, "matches": {"type": "array", "items": {"$ref": "#/$defs/ProviderFindMatch"}}, "denied": {"type": "array", "items": {"$ref": "#/$defs/Table"}}, "missing": {"type": "array", "items": {"$ref": "#/$defs/Table"}}, "more": {"type": "array", "items": {"$ref": "#/$defs/Table"}}, "hidden": {"type": "array", "items": {"$ref": "#/$defs/Table"}}, "searched": {"type": "array", "items": {"$ref": "#/$defs/Table"}}, "unsearched": {"type": "array", "items": {"$ref": "#/$defs/Table"}}},
+      "required": ["origin", "userId", "matches", "denied", "missing", "more", "hidden", "searched", "unsearched"], "additionalProperties": true},
     "ProviderFindRequest": {"type": "object",
       "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "method": {"$ref": "#/$defs/ProviderFindMethod"}, "params": {"$ref": "#/$defs/ProviderFindParams"}},
       "required": ["jsonrpc", "method", "params"], "additionalProperties": false},
@@ -1879,8 +1884,8 @@
       "properties": {"origin": {"$ref": "#/$defs/Origin"}, "text": {"$ref": "#/$defs/FindText"}},
       "required": ["origin", "text"], "additionalProperties": false},
     "ScriptFindResult": {"type": "object",
-      "properties": {"origin": {"$ref": "#/$defs/Origin"}, "matches": {"type": "array", "items": {"$ref": "#/$defs/ScriptFindMatch"}}, "denied": {"type": "array", "items": {"$ref": "#/$defs/Table"}}, "missing": {"type": "array", "items": {"$ref": "#/$defs/Table"}}, "more": {"type": "array", "items": {"$ref": "#/$defs/Table"}}},
-      "required": ["origin", "matches", "denied", "missing", "more"], "additionalProperties": true},
+      "properties": {"origin": {"$ref": "#/$defs/Origin"}, "matches": {"type": "array", "items": {"$ref": "#/$defs/ScriptFindMatch"}}, "denied": {"type": "array", "items": {"$ref": "#/$defs/Table"}}, "missing": {"type": "array", "items": {"$ref": "#/$defs/Table"}}, "more": {"type": "array", "items": {"$ref": "#/$defs/Table"}}, "hidden": {"type": "array", "items": {"$ref": "#/$defs/Table"}}, "searched": {"type": "array", "items": {"$ref": "#/$defs/Table"}}, "unsearched": {"type": "array", "items": {"$ref": "#/$defs/Table"}}},
+      "required": ["origin", "matches", "denied", "missing", "more", "hidden", "searched", "unsearched"], "additionalProperties": true},
     "ScriptFindRequest": {"type": "object",
       "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "method": {"$ref": "#/$defs/ScriptFindMethod"}, "params": {"$ref": "#/$defs/ScriptFindParams"}},
       "required": ["jsonrpc", "method", "params"], "additionalProperties": false},
@@ -2352,6 +2357,64 @@
       "additionalProperties": true,
       "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
     },
+    "EditorContextMethod": {"type": "string", "enum": ["editor.context"]},
+    "EditorContextParams": {
+      "type": "object",
+      "properties": {"origin": {"$ref": "#/$defs/Origin"}},
+      "required": ["origin"],
+      "additionalProperties": false
+    },
+    "EditorContextResult": {
+      "type": "object",
+      "properties": {
+        "origin": {"$ref": "#/$defs/Origin"},
+        "connected": {"$ref": "#/$defs/Boolean"},
+        "ambiguous": {"$ref": "#/$defs/Boolean"},
+        "production": {"$ref": "#/$defs/Boolean"},
+        "pushEnabled": {"$ref": "#/$defs/Boolean"},
+        "notProductionSince": {"$ref": "#/$defs/Date"},
+        "ageSeconds": {"$ref": "#/$defs/Count"},
+        "user": {"$ref": "#/$defs/User"},
+        "scope": {"$ref": "#/$defs/Scope"},
+        "updateSet": {"$ref": "#/$defs/UpdateSet"}
+      },
+      "required": ["origin", "connected", "ambiguous", "production", "pushEnabled"],
+      "additionalProperties": true
+    },
+    "EditorContextRequest": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "method": {"$ref": "#/$defs/EditorContextMethod"}, "params": {"$ref": "#/$defs/EditorContextParams"}},
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+    "EditorContextReply": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "result": {"$ref": "#/$defs/EditorContextResult"}},
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": true,
+      "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
+    },
+    "ContextChangedMethod": {"type": "string", "enum": ["context.changed"]},
+    "ContextChangedParams": {
+      "type": "object",
+      "properties": {"origin": {"$ref": "#/$defs/Origin"}},
+      "required": ["origin"],
+      "additionalProperties": false
+    },
+    "ContextChangedResult": {"type": "object", "properties": {}, "required": [], "additionalProperties": true},
+    "ContextChangedRequest": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "method": {"$ref": "#/$defs/ContextChangedMethod"}, "params": {"$ref": "#/$defs/ContextChangedParams"}},
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+    "ContextChangedReply": {
+      "type": "object",
+      "properties": {"jsonrpc": {"$ref": "#/$defs/RPC"}, "id": {"$ref": "#/$defs/ID"}, "result": {"$ref": "#/$defs/ContextChangedResult"}},
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": true,
+      "propertyNames": {"not": {"enum": ["method", "params", "error"]}}
+    },
     "PushStatusMethod": {"type": "string", "enum": ["push.status"]},
     "PushStatusParams": {
       "type": "object",
@@ -2365,6 +2428,7 @@
         "origin": {"$ref": "#/$defs/Origin"},
         "enabled": {"$ref": "#/$defs/Boolean"},
         "defaultSet": {"$ref": "#/$defs/Boolean"},
+        "notProductionSince": {"$ref": "#/$defs/Date"},
         "guard": {"$ref": "#/$defs/Guard"}
       },
       "required": ["origin", "enabled", "defaultSet", "guard"],
@@ -2592,6 +2656,10 @@
     {"$ref": "#/$defs/JobListReply"},
     {"$ref": "#/$defs/JobChangedRequest"},
     {"$ref": "#/$defs/JobChangedReply"},
+    {"$ref": "#/$defs/EditorContextRequest"},
+    {"$ref": "#/$defs/EditorContextReply"},
+    {"$ref": "#/$defs/ContextChangedRequest"},
+    {"$ref": "#/$defs/ContextChangedReply"},
     {"$ref": "#/$defs/PushStatusRequest"},
     {"$ref": "#/$defs/PushStatusReply"},
     {"$ref": "#/$defs/ConflictResolveRequest"},

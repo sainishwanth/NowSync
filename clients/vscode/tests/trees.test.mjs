@@ -64,7 +64,7 @@ test('the queue shows the newest job first with its details', async t => {
   assert.match(items[0].description, /unknown/);
   assert.match(items[1].description, /capture not proven/);
   const text = (await labels(tree, nodes[0])).join('\n');
-  for (const part of [origin, 'Dev Example', 'Global', 'Greeting work', 'Value: unknown', 'Capture: unknown', 'reply to the update was lost']) assert.ok(text.includes(part), part);
+  for (const part of [origin, 'Dev Example', 'Global', 'Greeting work', 'Value: unknown', 'Capture: unknown', 'instance did not confirm the update', 'snc_required_script_writer_permission']) assert.ok(text.includes(part), part);
 });
 
 test('a verified job without its evidence is not shown as verified', async t => {

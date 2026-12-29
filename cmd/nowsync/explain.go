@@ -6,6 +6,8 @@ import (
 	p "github.com/sainishwanth/NowSync/internal/protocol"
 )
 
+const scriptHint = ". One possible cause: the instance refused the script with HTTP 403, because even an admin may need the snc_required_script_writer_permission role"
+
 // advice says for each refusal what happened and what to do next.
 var advice = map[p.Outcome][2]string{
 	"provider_unavailable":  {"no browser is connected to this instance (open it in your browser and connect it with the NowSync extension), or an update set switch or an earlier push is not finished", "wait two minutes or open the NowSync popup to check"},
@@ -19,7 +21,7 @@ var advice = map[p.Outcome][2]string{
 	"too_large":             {"the text is too large to transfer", "edit this field in ServiceNow"},
 	"invalid_reply":         {"the browser returned something else than was asked for", "update the extension and nowsync to the same version"},
 	"busy":                  {"too many operations are running", "wait a moment and try again"},
-	"unsupported_field":     {"NowSync does not handle this table and field", "use a table and field from the list in the README"},
+	"unsupported_field":     {"NowSync does not handle this table and field, or the record's class is hidden or does not match the table", "check the record's class, and use a table and field from the list in the README"},
 	"not_in_workspace":      {"this file does not belong to a ServiceNow record", "open the field with NowSync first"},
 	"file_unavailable":      {"the file or its folder cannot be read or written, or is not UTF-8", "check that it exists and is not locked by another program"},
 	"invalid_config":        {"the settings file is not valid", "run nowsync config list"},
@@ -28,7 +30,7 @@ var advice = map[p.Outcome][2]string{
 	"wrong_state":           {"the state of this job does not allow it", "see the state of every job with nowsync jobs"},
 	"queue_full":            {"the local queue is full", "list its jobs with nowsync jobs, save a text with nowsync job export <id> <FILE> and make room with nowsync job discard <id>"},
 	"push_disabled":         {"push is off for this instance", "allow it with nowsync push enable <origin>"},
-	"production":            {"this is a production instance, which is read-only", "push to a development instance"},
+	"production":            {"the production check blocked this push", "only for a known development or test instance: nowsync push not-production <origin>. If it is already marked, update the clients and review again"},
 	"field_read_only":       {"NowSync cannot push this field", "edit it in ServiceNow"},
 	"provider_read_only":    {"the connected browser extension cannot push", "update the extension"},
 	"scope_unknown":         {"the scope of the session or the record is unknown", "check it in ServiceNow"},
@@ -42,10 +44,10 @@ var advice = map[p.Outcome][2]string{
 	"no_change":             {"the instance already has this text", "there is nothing to push"},
 	"approval_expired":      {"the review is too old", "push again to get a new one"},
 	"capture_unknown":       {"the entry in the update set could not be confirmed", "check the update set in ServiceNow"},
-	"delivery_unknown":      {"the instance did not confirm the update", "check it with nowsync job reconcile <id>"},
+	"delivery_unknown":      {"the instance did not confirm the update", "if the job is unknown, check it with nowsync job reconcile <id>" + scriptHint},
 	"unresolved_push":       {"an earlier push of this record has no known result", "find it with nowsync jobs and check it with nowsync job reconcile <id>"},
 	"overlap_possible":      {"someone else may have edited the record at the same time", "compare with nowsync diff <file>"},
-	"update_rejected":       {"the update was refused", "check the record, your roles and your current update set in ServiceNow"},
+	"update_rejected":       {"NowSync's last check stopped this push and nothing was sent", "the record, user, scope or update set may no longer match the review; push again to get a new one"},
 	"not_sent":              {"the update never left the browser, so the instance still has its old text", "correct the cause below and push again"},
 	"unsaved_edits":         {"an editor has unsaved edits of this file, or did not answer", "save them first"},
 	"no_conflict":           {"the instance has not changed since the last read", "push the file with nowsync push <file>"},

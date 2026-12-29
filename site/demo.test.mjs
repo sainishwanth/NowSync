@@ -163,7 +163,7 @@ test('refresh reads a change unless the file has edits', () => {
   assert.match(d.message, /Run :NowSyncLocal diff/); assert.doesNotMatch(text(d), /colleague/);
 });
 test('production and the Default update set block a push, also after the review', () => {
-  for (const [key, reason] of [['production', /production instance, which is read-only/], ['defaultSet', /current update set is Default/]]) {
+  for (const [key, reason] of [['production', /production check blocked this push\. Only for a known development or test instance/], ['defaultSet', /current update set is Default/]]) {
     let d = new Demo(100, 30); type(d, 'x:w\n'); d.instance[key] = true; type(d, ':NowSyncLocal push\n');
     assert.match(text(d), reason); type(d, '\n'); assert.equal(d.choice, null);
     d = new Demo(100, 30); type(d, 'x:w\n:NowSyncLocal push\n'); d.instance[key] = true; type(d, '\n2\n');
@@ -191,6 +191,8 @@ test('the command in the shell is blocked as well', () => {
   const d = new Demo(100, 40); type(d, 'x:wq\n'); d.colleague();
   type(d, 'nowsync push ' + path + '\n');
   assert.match(text(d), /Job 1 conflict .* stale_base/); assert.equal(d.question, null); assert.equal(d.files[path].now, 8);
+  const p = new Demo(100, 40); type(p, 'x:wq\n'); p.instance.production = true; type(p, 'nowsync push ' + path + '\n');
+  assert.match(text(p), /Treat as production: true/); assert.match(text(p), /production: the production check blocked this push/);
 });
 
 const other = 'acmedev/x_acme_app/sys_script/Set greeting.script.js';

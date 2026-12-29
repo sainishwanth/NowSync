@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,7 +52,13 @@ func (a app) install() int {
 	r := installReport{Program: f.Program()}
 	switch a.action {
 	case "rollback":
-		r.Change, e = f.Rollback(stop)
+		// The installer calls this before it stops or replaces anything.
+		r.Change, e = f.Rollback(func() error {
+			if e := a.readsMarks(f); e != nil {
+				return e
+			}
+			return stop()
+		})
 	case "repair":
 		r.Change, e = f.Repair(self, version, stop)
 	default:
@@ -78,6 +85,28 @@ func (a app) install() int {
 		return 1
 	}
 	return code
+}
+
+// readsMarks refuses to go back to a program that would refuse the settings, and with them
+// every command and push. Listing the settings changes nothing, and only that program itself
+// knows for sure what it can read.
+func (a app) readsMarks(f *install.Folder) error {
+	c, e := config.Load(a.places.Config)
+	if e != nil || len(c.NotProduction) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, f.Previous(), "config", "list")
+	cmd.WaitDelay = time.Second
+	if cmd.Run() == nil {
+		return nil
+	}
+	text := "Rollback to " + f.PreviousVersion() + " stopped. That version cannot read settings with an instance marked as not production. Nothing was changed.\nRemove each mark, then try again:"
+	for _, origin := range slices.Sorted(maps.Keys(c.NotProduction)) {
+		text += "\n  nowsync push not-production " + origin + " --remove"
+	}
+	return errors.New(text)
 }
 
 // stopService also waits for a service that is still starting.

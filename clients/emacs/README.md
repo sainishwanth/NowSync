@@ -66,7 +66,7 @@ Connect the instance in the browser, then choose **Open in editor** on a saved r
 
 `nowsync-start` and `nowsync-stop` control the connection. The mode line shows whether a file is synced, modified or unsaved.
 
-**Saving never pushes.** Allow pushing once per instance with `nowsync push enable <origin>`. In the review press `RET` and answer yes. Any other answer, `q` and closing the buffer cancel it. If a result is unknown, run `nowsync-queue` before you push again.
+**Saving never pushes.** Allow pushing once per instance with `nowsync push enable <origin>`. An instance that NowSync treats as production is read-only, unless you marked it with `nowsync push not-production <origin>` in a terminal; the review then says so. In the review press `RET` and answer yes. Any other answer, `q` and closing the buffer cancel it. If a result is unknown, run `nowsync-queue` before you push again.
 
 In the explorer `RET` opens a script, `d` compares it, `r` reads it again from the instance and `g` reads the folders again.
 

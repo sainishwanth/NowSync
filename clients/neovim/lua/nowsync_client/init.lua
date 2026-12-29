@@ -41,12 +41,20 @@ function M.enable()
   require('nowsync_client.buffers').setup(group)
   local buffers = require('nowsync_client.buffers')
   local messages = require('nowsync_client.messages')
-  connection.changed = function() vim.cmd.redrawstatus() end
+  local context = require('nowsync_client.context')
+  connection.changed = context.reset
   local actions = {
     find = M.find,
+    ['find-cancel'] = M.cancel_find,
     refresh = buffers.refresh,
     diff = function() buffers.request('field.diff', buffers.diff) end,
     info = buffers.info,
+    context = function()
+      buffers.request('workspace.resolve', function(_, record) context.read(record.origin, true) end)
+    end,
+    browser = function() buffers.record_action('browser') end,
+    link = function() buffers.record_action('link') end,
+    sys_id = function() buffers.record_action('id') end,
     conflict = require('nowsync_client.versions').conflict,
     history = require('nowsync_client.versions').history,
     report = require('nowsync_client.report').show,

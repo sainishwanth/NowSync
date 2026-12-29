@@ -35,6 +35,12 @@ COMMANDS                                                        *:NowSyncLocal*
 :NowSyncLocal pull [origin scope]
                         Read a scope or reopen the last report. See
                         |nowsync-client-pull|.
+:NowSyncLocal context   Show the last browser report, user, set state,
+                        production flag, not-production mark and push setting.
+:NowSyncLocal browser   Open the record in the system default browser.
+                        It may use another profile.
+:NowSyncLocal link      Copy the record link to the + clipboard.
+:NowSyncLocal sys_id    Copy the record ID to the + clipboard.
 :NowSyncLocal info      Look up origin, record name, ID, table, field,
                         revision and disk state without a browser read.
 :NowSyncLocal refresh   Read again via the connected browser. An updated
@@ -56,6 +62,8 @@ COMMANDS                                                        *:NowSyncLocal*
                         from the instance and never sends the text again.
 :NowSyncLocal find [text]
                         Search by name. See |nowsync-client-find|.
+:NowSyncLocal find-cancel
+                        Ignore a pending search result in this editor.
 :NowSyncLocal report    List the records in the current update set of the
                         instance that this file is from. This only reads.
 :NowSyncLocal review    List every entry of that update set, after what to
@@ -82,7 +90,8 @@ omit the text to get a prompt. Check the host: Find uses the active NowSync
 file's instance, otherwise the only connected instance or one you choose.
 Press Enter to search names, not source. Use 2 to 80 letters, digits, spaces,
 dots, underscores or hyphens. Up to 50 results per table are shown. Check
-warnings for refused, missing or cut tables. Try a longer name if cut.
+warnings for hidden matches and refused, missing, incomplete or unsearched
+tables. Try a longer name if cut. All fields skips and names unreadable fields.
 
 Pick by name, type and scope with |vim.ui.select()|. No extra plugin is needed.
 Choose a field if asked. A widget offers All fields too. Open only means the
@@ -93,8 +102,10 @@ For a mapping, use the Lua function with optional text: >lua
     vim.keymap.set('n', '<leader>nf', client.find)
     -- Or call client.find('Greeting')
 <
-Cancel the prompt or picker to stop. Starting another search or calling
-require('nowsync_client').cancel_find() ignores outstanding replies. Reads
+Cancel the prompt or picker, use :NowSyncLocal find-cancel or call
+require('nowsync_client').cancel_find() to ignore outstanding replies. No
+cancel message goes to the browser. Another editor search on that instance
+through the same browser stops the first before its next request. Reads
 already sent may finish. If Find is unavailable, update the browser extension
 and nowsync, then run nowsync stop in a terminal and :NowSyncLocal start.
 
@@ -132,7 +143,9 @@ with R in the explorer. Files already written remain on disk.
 PUSH                                                     *nowsync-client-push*
 
 Pushing is off until you run `nowsync push enable <origin>` for the instance.
-Production instances are read-only.
+An instance that NowSync treats as production is read-only, unless you marked
+it with `nowsync push not-production <origin>` in a terminal. The review then
+says so.
 
 Save the file first: a modified buffer is refused. The review opens in a new
 tab. The upper window shows the instance, user, scope, update set and
@@ -198,12 +211,23 @@ require('nowsync_client').statusline() returns an empty string for unrelated
 buffers. For projected files it reports unsaved edits or the last known
 disk state. Synced means equal to the stored base at the last check.
 Modified means different from that base. Saved locally means comparison
-is pending or unavailable. Offline indicates a disconnected client. >
+is pending or unavailable. Offline indicates a disconnected client.
+
+The instance, scope, set and age come from the last browser report. A ?
+means unknown. Look for Default, closed or production before pushing.
+"Default?" means the browser did not say whether the set is Default.
+"production (last known)" stays when the browser or the service is no
+longer connected. If browsers differ, check accounts and sets. If no
+browser is connected, connect one for this instance. "context unavailable"
+means that the service is older or did not answer.
+The display never asks the instance. Push checks again. Example: >
     vim.opt.statusline:append(" %{v:lua.require'nowsync_client'.statusline()}")
 <
 Only these normal-mode targets are defined. Bind any of them yourself.
 
     <Plug>(NowSyncLocal-start)          <Plug>(NowSyncLocal-stop)
+    <Plug>(NowSyncLocal-context)        <Plug>(NowSyncLocal-browser)
+    <Plug>(NowSyncLocal-link)           <Plug>(NowSyncLocal-sys_id)
     <Plug>(NowSyncLocal-status)         <Plug>(NowSyncLocal-info)
     <Plug>(NowSyncLocal-refresh)        <Plug>(NowSyncLocal-diff)
     <Plug>(NowSyncLocal-push)           <Plug>(NowSyncLocal-conflict)

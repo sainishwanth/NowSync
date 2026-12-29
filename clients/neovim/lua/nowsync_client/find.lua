@@ -34,9 +34,11 @@ local function results(page, host, picked)
   note('Access denied: ', page.denied)
   note('Missing: ', page.missing)
   note('Results cut: ', page.more)
+  note('Some matching scripts are hidden from your account: ', page.hidden or {})
+  note('Not searched: ', page.unsearched or {})
   if #notes > 0 then messages.warn(table.concat(notes, '. ')) end
   if #page.matches == 0 then
-    if #notes == 0 then messages.info('No matching scripts on ' .. host) end
+    if #notes == 0 then messages.info('None that your account can see.') end
     return
   end
   vim.ui.select(page.matches, { prompt = 'Find script on ' .. host, format_item = label }, picked)
@@ -48,13 +50,20 @@ function M.show(text)
   active = run
   local path = vim.bo.buftype == '' and vim.api.nvim_buf_get_name(0) or ''
   local function current() return active == run and (not run.link or run.link == connection.status) end
-  local function request(method, params, done)
+  local function request(method, params, done, unreadable)
     if not current() then return end
     connection.request(method, params, function(err, result)
       if not current() then return end
       if err and method == 'workspace.resolve' and err.outcome == 'not_in_workspace' then return done(nil) end
-      if err and method == 'script.find' and err.outcome == 'invalid_params' then
-        return messages.warn('Use 2–80 letters, digits, spaces, dots, underscores or hyphens')
+      if err and unreadable and err.outcome == 'field_unavailable' then return unreadable() end
+      if err and method == 'script.find' then
+        local advice = {
+          invalid_params = 'Use 2–80 letters, digits, spaces, dots, underscores or hyphens',
+          account_ambiguous = 'two browsers are signed in with different accounts. Disconnect the instance in one of them',
+          identity_changed = 'the signed-in user changed; try again',
+          search_replaced = 'another search was started',
+        }
+        if advice[err.outcome] then return messages.warn(advice[err.outcome]) end
       end
       if err then return messages.warn(messages.explain(err)) end
       done(result)
@@ -67,21 +76,31 @@ function M.show(text)
     local function pick(row)
       if not row or not current() then return end
       choose(row, function(fields)
+        local failed = {}
         local function open(i)
-          if not fields[i] then return end
+          if not current() then return end
+          if not fields[i] then
+            if #failed > 0 then messages.warn('could not open: ' .. table.concat(failed, ', ')) end
+            return
+          end
+          local function skip()
+            failed[#failed + 1] = fields[i].field
+            open(i + 1)
+          end
           request('field.open', { origin = origin, table = row.table, recordId = row.recordId,
             field = fields[i].field, preferredEditor = 'none' }, function(file)
             if file.state == 'created' or file.state == 'updated' then buffers.written({ file.path }) end
-            if not buffers.open(file.path) then return messages.warn('this file cannot be read') end
+            if not buffers.open(file.path) then return skip() end
             if file.state == 'local_changes' then messages.info('kept local changes; use :NowSyncLocal diff to compare') end
             open(i + 1)
-          end)
+          end, #fields > 1 and skip or nil)
         end
         open(1)
       end)
     end
     local function submit(value)
-      if not value or vim.trim(value) == '' then return end
+      if not current() or not value or vim.trim(value) == '' then return end
+      messages.info('searching on ' .. host)
       request('script.find', { origin = origin, text = vim.trim(value) }, function(page) results(page, host, pick) end)
     end
     if text then return submit(text) end

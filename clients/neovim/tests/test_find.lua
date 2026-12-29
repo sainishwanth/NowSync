@@ -100,6 +100,58 @@ test('cancel while waiting drops the reply', function(t)
   assert(not table.concat(t.notes):find('sp_widget'))
 end)
 
+test('searching names the host and find-cancel drops the reply', function(t)
+  local _, s = setup()
+  vim.cmd('NowSyncLocal find Greeting')
+  s:next('script.find')
+  t.note('searching on acmedev')
+  vim.cmd('NowSyncLocal find-cancel')
+  s:send({ id = s.last['script.find'], result = { matches = {}, denied = {}, missing = { 'sp_widget' }, more = {} } })
+  s:call('editor.state', { path = '/other' })
+  assert(not table.concat(t.notes):find('sp_widget'))
+end)
+
+test('a complete empty answer only describes visible scripts', function(t)
+  local fake = setup()
+  fake.answers['script.find'] = function() return { matches = {}, denied = {}, missing = {}, more = {} } end
+  vim.cmd('NowSyncLocal find Greeting')
+  t.note('None that your account can see')
+end)
+
+test('hidden matches and unsearched tables are named', function(t)
+  local fake = setup()
+  fake.answers['script.find'] = function() return { matches = {}, denied = {}, missing = {}, more = {}, hidden = { 'sp_widget' }, unsearched = { 'sys_script' } } end
+  vim.cmd('NowSyncLocal find Greeting')
+  t.note('hidden from your account: sp_widget.*Not searched: sys_script')
+end)
+
+for _, case in ipairs({ { 'account_ambiguous', 'Disconnect the instance' }, { 'identity_changed', 'signed%-in user changed' }, { 'search_replaced', 'another search was started' } }) do
+  local outcome, pattern = unpack(case)
+  test('search advice for ' .. outcome, function(t)
+    local fake = setup()
+    fake.answers['script.find'] = function() return nil, outcome end
+    vim.cmd('NowSyncLocal find Greeting')
+    t.note(pattern)
+  end)
+end
+
+test('all fields continues after an unavailable field and names it', function(t)
+  local fake, s = setup()
+  local path, record = fake.project('Greeting', 'saved\n')
+  fake.answers['script.find'] = function()
+    return { matches = { { table = 'sp_widget', recordId = record.recordId, fields = { { field = 'css' }, { field = 'script' } } } }, denied = {}, missing = {}, more = {} }
+  end
+  fake.answers['field.open'] = function(p)
+    if p.field == 'css' then return nil, 'field_unavailable' end
+    return { path = path, state = 'created' }
+  end
+  vim.ui.select = function(items, _, done) done(items[#items]) end
+  vim.cmd('NowSyncLocal find Greeting')
+  t.eq('css', s:next('field.open').field)
+  t.eq('script', s:next('field.open').field)
+  t.note('could not open: css')
+end)
+
 test('old extension gives update advice', function(t)
   local fake = setup()
   fake.answers['script.find'] = function() return nil, 'provider_outdated' end

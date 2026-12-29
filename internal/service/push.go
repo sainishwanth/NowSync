@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"github.com/sainishwanth/NowSync/internal/config"
 	d "github.com/sainishwanth/NowSync/internal/domain"
 	p "github.com/sainishwanth/NowSync/internal/protocol"
 	"github.com/sainishwanth/NowSync/internal/providers/browser"
@@ -15,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -34,6 +36,16 @@ type editData struct {
 	Settled    time.Time // from then on an unchanged record means that the update did not arrive
 	Confirmed  string    // the revision with which the instance answered the update
 	Production bool
+	Marked     config.Mark // the user's statement "not production" that the review relied on and showed
+}
+
+// approval is how long the answer to a review may take.
+const approval = 5 * time.Minute
+
+// current is false after the time for the answer, and also before the review was made:
+// then the clock was set back and says nothing about how old the review is.
+func (a editData) current(now time.Time) bool {
+	return now.Before(a.Expires) && !now.Before(a.Expires.Add(-approval))
 }
 
 func details(j store.Job) editData {
@@ -136,7 +148,12 @@ func (h *hub) stage(ctx context.Context, m *member, q p.EditStageParams) (any, e
 func (h *hub) pushStatus(origin string) (p.PushStatusResult, error) {
 	c, _, err := h.settings()
 	// No setting allows a push into the default update set.
-	return p.PushStatusResult{Origin: origin, Enabled: c.Push[origin].Enabled, Guard: "checked"}, err
+	r := p.PushStatusResult{Origin: origin, Enabled: c.Push[origin].Enabled, Guard: "checked"}
+	if at, ok := c.NotProduction[origin]; ok {
+		date := at.Date()
+		r.NotProductionSince = &date
+	}
+	return r, err
 }
 func (h *hub) locked(ctx context.Context, id string) (store.Job, func(), error) {
 	if h.store == nil {
@@ -188,42 +205,62 @@ func (h *hub) writable(b *browser.Provider) bool {
 	}
 	return false
 }
-func (h *hub) check(ctx context.Context, b *browser.Provider, j store.Job, commit bool) (p.EditReviewResult, d.Identity, error) {
+
+// showsMark tells whether a client shows the statement "not production" in its reviews.
+func showsMark(m *member) bool {
+	return slices.Contains(m.enabled, p.Capability{Name: p.NotProduction, Version: 1})
+}
+
+// check also returns the user's statement "not production" if the push relies on it.
+// It asks the others too: another browser may know better whether this is production.
+func (h *hub) check(ctx context.Context, m *member, b *browser.Provider, others []registration, j store.Job, commit bool) (r p.EditReviewResult, id d.Identity, marked config.Mark, e error) {
 	u := j.Update
 	old := details(j)
-	r := p.EditReviewResult{Guard: "checked", Base: string(u.Before.Bytes()), Local: string(u.Value.Bytes()), Preconditions: []string{}}
+	r = p.EditReviewResult{Guard: "checked", Base: string(u.Before.Bytes()), Local: string(u.Value.Bytes()), Preconditions: []string{}}
 	read, cancel := context.WithTimeout(ctx, h.wait.identity)
 	defer cancel()
-	id, e := b.Describe(read)
+	var answers []p.InstanceInfo
+	var asked sync.WaitGroup
+	asked.Go(func() { answers = h.ask(ctx, others) })
+	id, e = b.Describe(read)
+	asked.Wait()
 	if e != nil {
-		return r, id, e
+		return r, id, marked, e
 	}
 	i := b.Instance()
 	remote, e := h.fetch(ctx, b, u.Target)
 	if e != nil {
-		return r, id, e
+		return r, id, marked, e
 	}
 	r.Remote = string(remote.Value.Bytes())
 	r.RemoteRevision = remote.Revision
 	r.Scope = i.Scope
 	r.User = i.User
-	r.Production = i.Production
+	r.Production, _ = p.Production(append(answers, p.InstanceInfo{Instance: i}), i.Origin)
 	r.UpdateSet = i.UpdateSet
-	status, e := h.pushStatus(i.Origin)
+	settings, _, e := h.settings()
 	if e != nil {
-		return r, id, e
+		return r, id, marked, e
 	}
 	f, e := h.store.ProjectionByID(j.Projection)
 	if e != nil {
-		return r, id, e
+		return r, id, marked, e
 	}
 	fail := func(bad bool, reason string) {
 		if bad {
 			r.Preconditions = append(r.Preconditions, reason)
 		}
 	}
-	fail(!status.Enabled, "push_disabled")
-	fail(i.Production || old.Production, "production")
+	fail(!settings.Push[i.Origin].Enabled, "push_disabled")
+	// NowSync treats the instance as production. Only the statement of the user for exactly
+	// this instance outweighs that, in a client that shows it.
+	if at := settings.NotProduction[i.Origin]; at != "" && r.Production && showsMark(m) {
+		marked = at
+		date := at.Date()
+		r.NotProductionSince = &date
+	}
+	// What is sent must rely on the same statement as its review, or like that one on none.
+	fail((r.Production || old.Production) && marked == "" || commit && marked != old.Marked, "production")
 	desc, ok := d.Describe(u.Target.QueueKey().Table, u.Target.Field())
 	fail(!ok || !desc.Writable, "field_read_only")
 	fail(!h.writable(b), "provider_read_only")
@@ -246,7 +283,30 @@ func (h *hub) check(ctx context.Context, b *browser.Provider, j store.Job, commi
 	fail(u.Value == remote.Value, "no_change")
 	u.Identity = id
 	fail(!browser.Fits(u), "too_large")
-	return r, id, nil
+	return r, id, marked, nil
+}
+
+// stopped looks at everything that the user can still change or that runs out, right
+// before the update goes to the browser. It names what stops the push, or nothing.
+// A browser that registered after the others were asked counts with what it registered.
+func (h *hub) stopped(m *member, a editData, b *browser.Provider, asked []registration) d.Outcome {
+	if !a.current(h.now()) {
+		return "approval_expired"
+	}
+	settings, _, e := h.settings()
+	switch {
+	case e != nil:
+		return problem(e)
+	case !settings.Push[a.Job.Origin].Enabled:
+		return "push_disabled"
+	case a.Marked != "" && (settings.NotProduction[a.Job.Origin] != a.Marked || !showsMark(m)):
+		return "production"
+	case a.Marked == "" && slices.ContainsFunc(h.others(b), func(r registration) bool {
+		return r.provider.Instance().Production && !slices.Contains(asked, r)
+	}):
+		return "production"
+	}
+	return ""
 }
 func stopEvent(problems []string) d.Event {
 	if slices.Contains(problems, "stale_base") {
@@ -272,7 +332,7 @@ func (h *hub) review(ctx context.Context, m *member, key string) (any, error) {
 	if e = h.move(&j, a, d.Check); e != nil {
 		return nil, e
 	}
-	r, id, e := h.check(ctx, b, j, false)
+	r, id, marked, e := h.check(ctx, m, b, h.others(b), j, false)
 	if e != nil {
 		return nil, errors.Join(e, h.move(&j, a, d.Hold))
 	}
@@ -281,7 +341,7 @@ func (h *hub) review(ctx context.Context, m *member, key string) (any, error) {
 	if len(r.Preconditions) == 0 {
 		event = d.ChecksPassed
 		a.Approval = rand.Text()
-		a.Expires = h.now().Add(5 * time.Minute)
+		a.Expires = h.now().Add(approval)
 		expires := a.Expires.UTC().Format(time.RFC3339)
 		r.ReviewID = &a.Approval
 		r.ExpiresAt = &expires
@@ -289,6 +349,7 @@ func (h *hub) review(ctx context.Context, m *member, key string) (any, error) {
 		a.Job.User = &r.User
 		a.Job.Scope = r.Scope
 		a.Job.UpdateSet = r.UpdateSet
+		a.Marked = marked
 	}
 	if e = h.move(&j, a, event); e != nil {
 		return nil, e
@@ -318,7 +379,7 @@ func (h *hub) commit(ctx context.Context, m *member, q p.EditCommitParams) (any,
 		return nil, d.ApprovalExpired
 	}
 	a.Approval = ""
-	if !h.now().Before(a.Expires) {
+	if !a.current(h.now()) {
 		return h.finish(&j, a, d.Hold, "approval_expired")
 	}
 	b, e := h.provider(m, a.Job.Origin, j.Update.Identity.Principal)
@@ -337,15 +398,19 @@ func (h *hub) commit(ctx context.Context, m *member, q p.EditCommitParams) (any,
 	if e != nil {
 		return h.finish(&j, a, d.Hold, "capture_unknown")
 	}
-	r, _, e := h.check(ctx, b, j, true)
+	asked := h.others(b)
+	r, _, marked, e := h.check(ctx, m, b, asked, j, true)
 	if e != nil {
 		return h.finish(&j, a, d.Hold, string(problem(e)))
 	}
 	if len(r.Preconditions) > 0 {
 		return h.finish(&j, a, stopEvent(r.Preconditions), r.Preconditions...)
 	}
-	if !h.now().Before(a.Expires) || ctx.Err() != nil {
+	if ctx.Err() != nil {
 		return h.finish(&j, a, d.Hold, "approval_expired")
+	}
+	if why := h.stopped(m, a, b, asked); why != "" {
+		return h.finish(&j, a, d.Hold, string(why))
 	}
 	j.Update.Entries = entries
 	a.Settled = h.now().Add(settling)
@@ -356,11 +421,19 @@ func (h *hub) commit(ctx context.Context, m *member, q p.EditCommitParams) (any,
 	send, stop := context.WithTimeout(ctx, h.wait.read)
 	defer stop()
 	var confirmed string
+	update := b.GuardedUpdate
+	if marked != "" {
+		update = b.UpdateMarked
+	}
 	sent, e := h.store.DispatchEdit(j, raw, func(u d.Update) error {
 		if dispatched, err := h.store.Job(j.ID); err == nil {
 			h.changed(dispatched)
 		}
-		revision, err := b.GuardedUpdate(send, u)
+		// This is the last moment. After the handoff nothing calls the update back.
+		if why := h.stopped(m, a, b, asked); why != "" {
+			return d.NotSent{Reason: why}
+		}
+		revision, err := update(send, u)
 		confirmed = revision
 		return err
 	})
@@ -426,6 +499,10 @@ func (h *hub) verify(ctx context.Context, from []*browser.Provider, j *store.Job
 	a.Job.Revision = &o.Field.Revision
 	event := o.Event(u)
 	var problems []string
+	// Without an answer the instance may have refused the update, so that advice stays.
+	if evidence.Value == d.Unsaved && a.Confirmed == "" {
+		problems = append(problems, "delivery_unknown")
+	}
 	if err != nil {
 		event = d.Uncertain
 	}

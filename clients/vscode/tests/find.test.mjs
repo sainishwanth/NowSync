@@ -1,10 +1,46 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { greeting, launch, origin, recordId } from './fake.mjs';
+import { greeting, launch, origin, recordId, refuse } from './fake.mjs';
+
+for (const [error, message] of [['account_ambiguous', /disconnect the instance/i], ['identity_changed', /signed-in user changed/i], ['search_replaced', /another search was started/i]]) {
+  test('find explains ' + error + ' without referring to an open file', async t => {
+    const w = await launch(t, { answers: { ...answers, 'script.find': () => refuse(error) } });
+    w.api.window.showInputBox = async () => 'Greeting';
+    await w.run('nowsync.find');
+    assert.match(w.said().join(' '), message);
+  });
+}
+
+test('find reports a lost connection while searching', async t => {
+  const w = await launch(t, { answers: { ...answers, 'script.find': (_, process) => { process.exit(); return new Promise(() => {}); } } });
+  w.api.window.showInputBox = async () => 'Greeting';
+  await w.run('nowsync.find');
+  assert.match(w.said().join(' '), /connection|disconnected/i);
+});
+
+test('all fields names unreadable fields and opens the next one', async t => {
+  const w = await launch(t, { answers: { ...answers, 'field.open': ({field}) => field === 'script' ? refuse('field_unavailable') : answers['field.open'] } });
+  w.api.window.showInputBox = async () => 'Greeting';
+  w.picks.push(items => items[0], items => items.at(-1));
+  await w.run('nowsync.find');
+  assert.deepEqual(w.service.calls('field.open').map(p => p.field), ['script', 'link']);
+  assert.match(w.said().join(' '), /could not open: script/i);
+});
+
+test('find distinguishes hidden and unfinished tables from a complete empty answer', async t => {
+  const empty = { origin, searched: ['sp_widget'], matches: [], denied: [], missing: [], more: [], unsearched: [], hidden: [] };
+  const w = await launch(t, { answers: { ...answers, 'script.find': () => empty } });
+  w.api.window.showInputBox = async () => 'Greeting';
+  await w.run('nowsync.find');
+  assert.match(w.said().join(' '), /None that your account can see/);
+  empty.hidden.push('sp_widget'); empty.unsearched.push('sys_script');
+  await w.run('nowsync.find');
+  assert.match(w.said().join(' '), /hidden from your account: sp_widget.*Not searched: sys_script/);
+});
 
 const row = { table: 'sp_widget', kind: 'Widget', recordId, name: 'Greeting\n$(zap)', scope: 'global\u202e',
   fields: [{ field: 'script', writable: true }, { field: 'link', writable: false }] };
-const page = { origin, matches: [row], denied: ['sys_script'], missing: [], more: ['sp_widget'] };
+const page = { origin, searched: ['sp_widget'], hidden: [], unsearched: [], matches: [row], denied: ['sys_script'], missing: [], more: ['sp_widget'] };
 const answers = {
   'script.origins': { origins: [origin] }, 'script.find': page,
   'field.open': { handle: '1', path: greeting, revision: '9', remoteRevision: '9', state: 'local_changes', remoteChanged: false, route: 'none', choices: [], production: false },

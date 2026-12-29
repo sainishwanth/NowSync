@@ -12,6 +12,10 @@ nowsync config set editor.neovim <terminal> -e nvim {file}
 nowsync doctor
 ```
 
+## Find a script
+
+After Connect, run `nowsync find https://acmedev.service-now.com Greeting [--json]`. Check for denied, missing or unsearched tables and hidden or incomplete results. A newer search through the same browser on that instance can replace this one. Search reads names, not source. Use `nowsync open` separately to read a field.
+
 ## Install, update, repair, remove
 
 Everything here is for the current user and needs no administrator rights.
@@ -94,6 +98,24 @@ An editor that is already connected is always used first. Otherwise nowsync star
 - `config set` looks the program up once and stores its absolute path. Windows batch files are refused, because
   Windows would interpret their arguments; use `Code.exe` instead of `code.cmd`.
 - The command comes from this file only. A browser can name an editor, never a command.
+
+`push` and `notProduction` in the same file belong to `nowsync push`. Do not edit them by hand: NowSync
+trusts this file, so a mark that is written there counts. Commands that change the settings take turns with the lock file
+`config.json.lock` beside it, which stays there and is empty.
+
+## Mark an instance as not production
+
+`nowsync push not-production <origin>` is for a known development or test instance that NowSync treats as production, such as a
+clone. It asks the connected browsers about the instance, shows what will be possible, and goes on only when you type the
+full host name. It needs a terminal, has no `--yes`, and takes one exact `https://name.service-now.com`. It does not enable
+push. `--remove` takes the mark back without a question.
+
+- The mark is on this computer only. Reviews of a push and `nowsync doctor` show it with its date.
+- Exit code 9 means that nothing was changed: no terminal, another answer, no browser that is signed in to the instance, or
+  settings that changed while the question was open.
+  Exit code 5 means that an older service is running. Run `nowsync stop` and try again.
+- A program of 0.2.1 or older refuses settings with a mark. `install --rollback` to such a program stops before it changes
+  anything and lists the `--remove` commands to run first.
 
 ## Files
 

@@ -18,13 +18,18 @@ func (a app) find(ctx context.Context, c *client.Client) int {
 		return a.fail(fmt.Errorf("the running service is too old for find; run nowsync stop and try again"), 5)
 	}
 	if err != nil {
-		return a.failed(err)
+		return a.failed(&notReported{err, map[p.Outcome]string{
+			"account_ambiguous": reportAdvice["account_ambiguous"],
+			"identity_changed":  reportAdvice["identity_changed"],
+			"search_replaced":   "another search was started; try again",
+		}})
 	}
 	var b strings.Builder
 	for _, note := range []struct {
 		label  string
 		tables []string
-	}{{"Denied", r.Denied}, {"Missing", r.Missing}, {"Cut", r.More}} {
+	}{{"Denied", r.Denied}, {"Missing", r.Missing}, {"Cut", r.More},
+		{"Some matching scripts are hidden from your account", r.Hidden}, {"Not searched", r.Unsearched}} {
 		if len(note.tables) > 0 {
 			fmt.Fprintf(&b, "%s: %s\n", note.label, strings.Join(note.tables, ", "))
 		}
@@ -40,7 +45,7 @@ func (a app) find(ctx context.Context, c *client.Client) int {
 		b.WriteByte('\n')
 	}
 	if b.Len() == 0 {
-		b.WriteString("No matching scripts.")
+		b.WriteString("None that your account can see.")
 	}
 	return a.print(r, strings.TrimSuffix(b.String(), "\n"))
 }

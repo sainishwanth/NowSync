@@ -50,8 +50,29 @@ The other way round, an extension that does not know an operation answers `metho
 | `cli` | `script.find`, `field.open`, `field.refresh`, `field.diff`, `field.compare`, `scope.list`, `workspace.resolve`, `service.inspect`, `service.stop`, `job.export`, `job.discard`, `job.abandon` |
 
 `session.hello`, `job.inspect` and `events.resume` are available to every kind. Every kind but `browser` can also use `report.updates`, `review.list`, `push.status`, `edit.stage`,
-`edit.review`, `edit.commit`, `edit.cancel`, `job.list`, `job.reconcile`, `history.list`, `history.read` and `conflict.resolve`. Editors can receive `job.changed`. An operation that belongs to another kind is answered with
+`edit.review`, `edit.commit`, `edit.cancel`, `job.list`, `job.reconcile`, `history.list`, `history.read` and `conflict.resolve`, and the capability `push.not-production`. Editors can receive `job.changed`. Editors may also ask for `editor.context` and `context.changed` (both optional). An operation that belongs to another kind is answered with
 `unsupported`. In particular a browser cannot read local files: `field.diff` and `workspace.resolve` are refused.
+
+### push.not-production
+
+This is not an operation. A client asks for it in `wanted` to promise that every review of a push (`edit.review`, not `review.list`) shows `notProductionSince`: "NowSync treats
+this instance as production. You marked it as not production on <date>." The user makes this statement in a terminal, for one origin. No message can make it.
+
+- `production` of an instance is what that browser concluded: the property says so, or it could not be read. In `edit.review` it is true when
+  any connected browser says so now, for any account. A browser that fails to answer does not count with what it said earlier.
+  One that answers for another account than it registered counts as production until it has registered the new account.
+- In `edit.review`, `notProductionSince` is present only when the statement outweighs `production`.
+  A client refuses a review with `production: true` and no date.
+- A session without this capability gets the problem `production` at review and at commit, as before. So older clients cannot push there.
+- At commit the statement, compared as the exact stored text, and the need for it must be the same as in the review. Otherwise the job is `held`
+  with `production`. That is also so when the instance no longer counts as production.
+- Right before `provider.update` the service reads the clock and the settings again: the review is still valid, push is enabled, the
+  statement is the same. For a push without a statement, no browser that registered after the others were asked says `production`.
+  If not, the job is `held`, or `rejected` with `not_sent` and the reason if it was already `dispatching`.
+  Once the request is handed to the connection of the browser, nothing calls it back.
+- `push.status` gives the date to every client that asks. It does not mean that push is enabled.
+- A browser is never offered this capability and does not decide about it, so an older extension works with a marked instance too.
+  There is no version check for it. The extension keeps sending its own `production`.
 
 ## Operations
 
@@ -61,7 +82,7 @@ The other way round, an extension that does not know an operation answers `metho
 |---|---|---|
 | `provider.register` | browser | Origin, user, session scope, update set, production flag → `connection`. Send it once per connected instance, and again whenever user, scope or update set changes: the newest registration replaces the previous one for that origin. If only scope or update set changed, the connection stays the same, but an approved push needs a new review. Leave `scope` or `updateSet` out when unknown; never guess. `updateSet.isDefault` is `is_default` of that set. Leave it out when it cannot be read: the push is then held with `default_set_unknown`. `scope` is the application of that set. When there is a set but its application cannot be read, leave `scope` out, also if a preference names one: the push is then held with `set_scope_unknown`. |
 | `script.origins` | Neovim, VS Code | Empty object → distinct connected `origins` from registrations. No browser requests. |
-| `script.find` | Neovim, VS Code, CLI | `origin`, `text` → origin, `matches`, `denied`, `missing`, `more`. Each match has table, recordId, kind, optional name and scope, and `fields` with `field` and `writable` from the service. Writable means supported, not permission. |
+| `script.find` | Neovim, VS Code, CLI | `origin`, `text` → origin, `matches`, `searched`, `unsearched`, `denied`, `missing`, `hidden`, `more`. Unknown tables are dropped and omitted known tables become `unsearched`. Each match has table, recordId, kind, optional name and scope, and `fields` with `field` and `writable` from the service. Writable means supported, not permission. |
 | `field.open` | any | Origin, table, record, field, `preferredEditor` → file and route. Reads the record, writes the file, opens the editor. |
 | `field.refresh` | editor, cli | Path → file state. Reads the record again and updates the file if nothing local would be lost. |
 | `field.diff` | editor, cli | Path → `base`, `local` and `remote` text. Reads the record; writes nothing. |
@@ -70,6 +91,7 @@ The other way round, an extension that does not know an operation answers `metho
 | `report.updates` | editor, cli | Origin → `user`, `updateSet` and `records` of the current update set, read again now. `hidden` counts the entries that the instance does not show to this user; `unnamed` counts entries that name no single record by sys_id, such as dictionary entries. `set_unknown` when no current update set can be seen. `list_changed` when entries came or went during two readings, by the same rule as in a [review](#review). Reads only; a page that fails fails the whole report. Allow minutes for a large set. |
 | `review.list` | editor, cli | Origin and optional `updateSetId` (default: the current set, read again now) → `user`, `updateSet`, `entries`, `hidden`, `attention` and `overlaps`. See [Review](#review). `set_unknown` when there is no current set, or the instance does not show the one with this ID. `field_unavailable` with `access: "denied"` when the user may not read update sets, also when that is why no current set is known. `too_large` above 10,000 entries, or when the entries do not fit into one message. `list_changed` when entries came or went during two readings. Reads only, and never the payload; a page of the list that fails fails the whole review. Allow minutes for a large set. |
 | `workspace.resolve` | editor, cli | Path → origin, table, record, field and whether the file differs from its base. After a push whose text did not become the base, a file with the old text is `modified` too, because the instance may have the pushed one. No network. |
+| `editor.context` | editor | Origin → last known browser context and local settings. No network. See below. |
 | `editor.register` | editor | Surface, actions, optional folder open in this editor → `sessionId`, `workspaceRoot`. Lasts as long as the connection. |
 | `service.inspect` | cli | → version, browsers with their instances, editors. |
 | `service.stop` | cli | → `stopping`. The service answers, then exits. |
@@ -91,9 +113,10 @@ When a user has several browsers on one instance, reads use the one that registe
 | `provider.scope` | browser | 20 s | Origin, scope name → `access`, and when present the scope and the number of records per table, unsupported tables included |
 | `provider.list` | browser | 20 s | Origin, table, scope ID, offset, limit (at most 1000) → `access` and one page of record IDs and names, ordered by ID |
 | `provider.updates` | browser | 20 s | Origin, update set ID, offset, limit (at most 1000) → `access`, the `count` of all entries in the set, and one page of entries, ordered by ID |
-| `provider.find` | browser | 20 s | Origin and 2–80 characters of a name → origin, `userId`, matches without fields and three lists of tables. `denied` means refused, `missing` means not installed and `more` means cut short. Never infer a complete negative from a partial list. |
+| `provider.find` | browser | 20 s | Origin and 2–80 characters of a name → origin, `userId`, matches without fields and table lists. Every supported table is `searched`, `denied`, `missing` or `unsearched` (not finished). Only searched tables can have matches, `more` (cut page or unexpected name) or `hidden` (an uncut page returned fewer rows than its checked total). A missing total does not establish whether any rows were hidden. A newer request on the same origin stops the previous one with `search_replaced`; dismissing results sends no browser cancellation. |
 | `provider.reviewPage` | browser | 20 s | Origin, update set ID, offset, limit (at most 1000) → `access`, `count`, one page of entries ordered by ID, and with offset 0 the set. With `names` (1 to 50) → the entries with exactly these names in other update sets in progress, each with its `updateSet`, and `otherCase` |
 | `editor.open` | editor | 5 s | File and record → `opened` |
+| `context.changed` | editor | No wait | Origin → `{}`. Read `editor.context` again for this origin. |
 | `editor.state` | editor | 3 s | Path → `open`, `unsaved` |
 
 ### Defined for the next release, not used yet
@@ -105,18 +128,20 @@ For provider.update check the supplied account, scope, set and record revision, 
 to the supplied scope and is not a default one (`is_default`, or the name "Default"), then PATCH the single allowlisted field
 once. Read the signed-in user first and again with the last of these checks, and refuse if it changed. Store whatever has to be
 stored before these checks, so that nothing waits between them and the PATCH, and count the time for that towards the deadline. Never retry.
-Return the updated record metadata. Use update_rejected only for a definite refusal.
+Return the updated record metadata. Use update_rejected only when these last checks stop the update before the PATCH.
+A record whose class is hidden or is not the requested table gets unsupported_field.
 
 Once the PATCH was handed to the instance, answer every failure with `instance_unavailable`. The service relies on it:
 `not_signed_in`, `tab_unavailable`, `provider_unavailable`, `unsupported_field`, `too_large`, `method_not_found`,
-`invalid_params` and `invalid_request` prove that nothing was sent. The job is then `rejected` with the problems `not_sent` and the
+`field_read_only`, `invalid_params` and `invalid_request` prove that nothing was sent. The job is then `rejected` with the problems `not_sent` and the
 reason, and the record is free. Any other outcome, a timeout and a missing reply mean delivery_unknown.
 A request that would exceed the 1 MiB to the browser is already held at the review with `too_large`.
 Both operations have a 20 second deadline.
 
 The revision in the reply to provider.update is kept. A later read with an older revision comes from a cache or replica: it
 leaves the job unknown. When no reply came, `job.reconcile` answers `unknown` for an unchanged record until two minutes after the
-dispatch, and `rejected` with the value `not_saved` only later. Until then the record accepts no other push.
+dispatch, and `rejected` with the value `not_saved` only later. That job keeps the problem `delivery_unknown`, because the
+instance may have refused the update. Until then the record accepts no other push.
 See fixtures/messages.json for complete request and reply examples. session.describe remains unsupported.
 
 ## Rules for the browser
@@ -152,6 +177,22 @@ See fixtures/messages.json for complete request and reply examples. session.desc
   `identity_changed`, `timeout` or `too_large`. Any other outcome is treated as `instance_unavailable`. Never put response text, tokens or cookies into an error.
 
 ## Rules for editors
+
+### Last known context
+
+`editor.context` takes only `origin`. It never asks the browser or the instance for a fresh answer.
+`connected` means a browser is registered for that origin, not that its session still works.
+When connected, `ageSeconds` counts from the oldest contributing registration or successful identity reply.
+Keep counting in the editor. Show the age, or say the browser is not connected.
+
+- If the browsers agree, show `user` and, when known, `scope` and `updateSet` (including `state` and optional `isDefault`). Missing does not mean false.
+- When accounts or answers differ, `ambiguous` is true. No user, scope or set is chosen. Those fields and the age are absent when disconnected.
+- `production` is true if any registered browser says so. No browser means unknown, not clearance: keep showing an earlier production warning as last known. `pushEnabled` and optional `notProductionSince` come from local settings. A mark does not change the reported production flag.
+- The first query for an origin also subscribes that connection if it negotiated `context.changed`. The service checks its cache and local settings once a second. Changes may be combined. The event has an ID but the service does not wait for the reply. Query again on reconnect. Old clients get no event. With an older service, keep file status and omit context.
+
+This is a display only. Push still checks the instance and settings itself.
+
+### Opening files
 
 - `actions` must contain `open` and `state`; unknown actions are ignored. `surface` must equal the kind from `hello`.
 - `workspace` is the absolute folder open in this window. With several windows of one editor, the service prefers the one whose folder contains the file.
@@ -233,7 +274,7 @@ Every error has `error.data.outcome`. `message` repeats it and is not meant for 
 | -32000 | `too_large` | The text does not fit into one message |
 | -32000 | `invalid_reply` | The browser returned something else than was asked: report a bug |
 | -32000 | `busy` | Wait for running operations |
-| -32000 | `unsupported_field` | NowSync does not handle this table and field |
+| -32000 | `unsupported_field` | NowSync does not handle this table and field, or the record's class is hidden or does not match the table |
 | -32000 | `field_unavailable` | `access` says why: `missing`, `hidden` or `denied` |
 | -32000 | `not_in_workspace` | The file does not belong to a record |
 | -32000 | `file_unavailable` | The file or folder cannot be read or written, or is in use |

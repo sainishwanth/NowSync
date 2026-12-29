@@ -37,7 +37,7 @@ Run **Unsigned release** manually in Actions for an artifact-only rehearsal. Aft
 
 ## Roll back
 
-Close the editors and disconnect the browser extension. Preserve local drafts and queued work. Run the installed `nowsync install --rollback` to swap the executable with the last intact copy. If unavailable, verify the previous archive and run its extracted installer. Restore the matching unpacked browser extension and VSIX separately. Run `nowsync version` and `nowsync doctor` before reconnecting. Rollback leaves the database, settings, history and scripts in place. If the older program cannot read the database, reinstall the newer build and keep the data. A binary rollback cannot undo a remote update.
+Close the editors and disconnect the browser extension. Preserve local drafts and queued work. Before going back to 0.2.1 or older, run `nowsync push not-production <origin> --remove` for every mark that `nowsync doctor` lists, because older programs refuse those settings. Run the installed `nowsync install --rollback` to swap the executable with the last intact copy. If unavailable, verify the previous archive and run its extracted installer. Restore the matching unpacked browser extension and VSIX separately. Run `nowsync version` and `nowsync doctor` before reconnecting. Rollback leaves the database, settings, history and scripts in place. If the older program cannot read the database, reinstall the newer build and keep the data. A binary rollback cannot undo a remote update.
 
 ## Distribution work still required
 

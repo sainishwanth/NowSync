@@ -3,7 +3,9 @@ import { Peer } from './rpc';
 const calls = ['editor.register', 'editor.open', 'editor.state', 'field.open', 'field.refresh', 'field.diff', 'workspace.resolve',
   'push.status', 'edit.stage', 'edit.review', 'edit.commit', 'edit.cancel',
   'conflict.resolve', 'history.list', 'history.read', 'report.updates', 'review.list', 'script.origins', 'script.find',
-  'job.list', 'job.reconcile', 'job.changed'];
+  'job.list', 'job.reconcile', 'job.changed', 'editor.context', 'context.changed',
+  // Without this capability the service refuses pushes to marked instances.
+  'push.not-production'];
 
 export type OpenRequest = {
   path: string; origin: string; table: string; recordId: string; field: string; name: string;
@@ -14,6 +16,7 @@ export type Handlers = {
   open: (request: OpenRequest) => Promise<{ opened: boolean }>;
   state: (path: string) => { open: boolean; unsaved: boolean };
   jobChanged: () => void;
+  contextChanged: (origin: string) => void;
 };
 
 export async function greet(peer: Peer, workspace: string | undefined) {
@@ -36,6 +39,7 @@ export function editorHandlers(handlers: Handlers): Record<string, (params: unkn
   return {
     'editor.open': params => handlers.open(params as OpenRequest),
     'editor.state': params => handlers.state((params as { path: string }).path),
+    'context.changed': params => { handlers.contextChanged((params as { origin: string }).origin); return {}; },
     'job.changed': () => { handlers.jobChanged(); return {}; },
   };
 }

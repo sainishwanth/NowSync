@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { greeting, job, launch, openRequest, origin, other, recordId, refuse, scope, until, updateSet, user } from './fake.mjs';
+import * as messages from '../dist/messages.js';
 
 const resolved = (more = {}) => ({ handle: '1', path: greeting, origin, table: 'sys_script_include', recordId, field: 'script', name: 'Greeting', revision: '7', state: 'modified', ...more });
 const review = (more = {}) => ({
@@ -29,9 +30,10 @@ async function start(t, answers = {}, picks = [confirm]) {
 }
 
 test('a confirmed push stages the saved file, shows the review and commits that review once', async t => {
-  let offered;
-  const w = await start(t, {}, [items => { offered = items.map(item => item.label); return confirm(items); }]);
+  let offered, title;
+  const w = await start(t, {}, [(items, options) => { offered = items.map(item => item.label); title = options.title; return confirm(items); }]);
   await w.run('nowsync.push');
+  assert.equal(title, 'Review this push');
   assert.deepEqual(edits(w), ['edit.stage', 'edit.review', 'edit.commit']);
   const [stage] = w.service.calls('edit.stage');
   assert.deepEqual({ ...stage, operationId: '' }, { path: greeting, intent: 'explicit', operationId: '' });
@@ -83,12 +85,12 @@ test('text typed while the push is prepared is refused too', async t => {
   assert.deepEqual(edits(w), []);
 });
 
-test('a production file is refused before anything is staged', async t => {
+// The property could not be read when the file was opened, and can be read now.
+test('what the browser said when the file was opened does not stop a push', async t => {
   const w = await start(t);
   await w.service.ask('editor.open', openRequest(greeting, { production: true }));
   await w.run('nowsync.push');
-  assert.deepEqual(edits(w), []);
-  assert.match(w.said('warning')[0], /production.*read-only/);
+  assert.deepEqual(edits(w), ['edit.stage', 'edit.review', 'edit.commit']);
 });
 
 test('a review that says production is never offered for confirmation', async t => {
@@ -96,6 +98,53 @@ test('a review that says production is never offered for confirmation', async t 
   await w.run('nowsync.push');
   assert.deepEqual(edits(w), ['edit.stage', 'edit.review', 'edit.cancel']);
   assert.match(w.said('warning').at(-1), /production/);
+});
+
+const sentence = 'NowSync treats this instance as production. You marked it as not production on 2026-12-28.';
+const markedStatus = { origin, enabled: true, defaultSet: false, notProductionSince: '2026-12-28', guard: 'checked' };
+
+test('an instance that the user marked can be pushed, and the review says so', async t => {
+  let offered, title;
+  const w = await start(t, { 'push.status': markedStatus, 'edit.review': review({ production: true, notProductionSince: '2026-12-28' }) },
+    [(items, options) => { offered = items.map(item => item.label); title = options.title; return confirm(items); }]);
+  await w.service.ask('editor.open', openRequest(greeting, { production: true }));
+  await w.run('nowsync.push');
+  // Typing filters the rows, but not the title.
+  assert.equal(title, 'Review this push. Treated as production, marked as not production on 2026-12-28');
+  assert.ok(offered.indexOf(sentence) >= 0 && offered.indexOf(sentence) < offered.findIndex(label => label.startsWith('Push to ')));
+  assert.deepEqual(edits(w), ['edit.stage', 'edit.review', 'edit.commit']);
+});
+
+test('a mark that is gone when the review comes stops the push', async t => {
+  const w = await start(t, { 'push.status': markedStatus, 'edit.review': review({ production: true }) }, []);
+  await w.service.ask('editor.open', openRequest(greeting, { production: true }));
+  await w.run('nowsync.push');
+  assert.deepEqual(edits(w), ['edit.stage', 'edit.review', 'edit.cancel']);
+  assert.match(w.said('warning').at(-1), /production check blocked this push.*nowsync push not-production.*update the clients and review again/);
+});
+
+test('a mark does not outweigh another reason', async t => {
+  const held = review({ production: true, notProductionSince: '2026-12-28', job: job({ state: 'held', problems: ['set_closed'] }), preconditions: ['set_closed'] });
+  delete held.reviewId;
+  const w = await start(t, { 'push.status': markedStatus, 'edit.review': held }, []);
+  await w.run('nowsync.push');
+  assert.deepEqual(edits(w), ['edit.stage', 'edit.review']);
+  assert.match(w.said('warning')[0], /Nothing was sent.*not in progress/);
+  assert.ok(w.said('warning')[0].includes(sentence));
+});
+
+test('only a date is a mark', () => {
+  const { markedSince } = messages;
+  assert.equal(markedSince({ production: true, notProductionSince: '2026-12-28' }), '2026-12-28');
+  for (const since of [undefined, null, true, '', 'yes', 20261228, '2026-12-28T01:30:00Z', '2026-12-28\n']) {
+    assert.equal(markedSince({ production: true, notProductionSince: since }), undefined, String(since));
+  }
+});
+
+test('the client tells the service that it shows the mark', async t => {
+  const w = await start(t);
+  const [hello] = w.service.calls('session.hello');
+  assert.deepEqual(hello.wanted.filter(item => item.name === 'push.not-production'), [{ name: 'push.not-production', version: 1 }]);
 });
 
 test('an instance with push turned off names the command that turns it on', async t => {
@@ -175,7 +224,7 @@ test('a comparison cannot be pushed', async t => {
 });
 
 test('saving one or many files never talks to the instance', async t => {
-  const w = await start(t);
+  const w = await start(t, { 'workspace.resolve': ({ path }) => path === other ? refuse('not_in_workspace') : resolved() });
   await w.service.ask('editor.open', openRequest());
   const before = w.service.sent.length;
   w.type(greeting, 'one');
@@ -186,7 +235,8 @@ test('saving one or many files never talks to the instance', async t => {
   w.save(other);
   w.save(greeting);
   await new Promise(setImmediate);
-  assert.equal(w.service.sent.length, before);
+  // Switching to the second file does a local lookup. Neither save asks the browser.
+  assert.deepEqual(w.service.sent.slice(before).map(m => m.method), ['workspace.resolve']);
 });
 
 test('a verified push clears the difference in the status bar', async t => {

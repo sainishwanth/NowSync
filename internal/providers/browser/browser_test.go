@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sainishwanth/NowSync/internal/domain"
 	p "github.com/sainishwanth/NowSync/internal/protocol"
@@ -58,6 +59,38 @@ func target(t *testing.T) domain.Target {
 		t.Fatal(err)
 	}
 	return target
+}
+
+// The monotonic clock stops while the computer sleeps. A time that has it would
+// make a report from before the night look new in the morning.
+func TestObservationTimeCountsSleep(t *testing.T) {
+	b, _ := setup(t, signed)
+	for _, step := range []struct {
+		name   string
+		report func()
+	}{
+		{"registration", func() {}},
+		{"new choice", func() {
+			if !b.Choose(b.Instance()) {
+				t.Fatal("choice refused")
+			}
+		}},
+		{"identity reply", func() {
+			if _, err := b.Describe(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		step.report()
+		_, at := b.Observation()
+		if time.Since(at) > time.Minute {
+			t.Error(step.name, "did not reset the age")
+		}
+		if at != at.Round(0) {
+			t.Error(step.name, "uses the monotonic clock")
+		}
+		b.observed = time.Time{}
+	}
 }
 
 func TestFetch(t *testing.T) {
@@ -203,6 +236,8 @@ func TestUpdateThatNeverLeft(t *testing.T) {
 		{refusal("too_large"), domain.NotSent{Reason: domain.TooLarge}},
 		{refusal("not_signed_in"), domain.NotSent{Reason: domain.NotSignedIn}},
 		{refusal("update_rejected"), domain.InvalidUpdate},
+		// An older extension does not push a field that this program already pushes.
+		{refusal("field_read_only"), domain.NotSent{Reason: domain.ProviderOutdated}},
 		{refusal("busy"), domain.DeliveryUnknown},
 		{refusal("timeout"), domain.DeliveryUnknown},
 		{refusal("instance_unavailable"), domain.DeliveryUnknown},
@@ -218,6 +253,28 @@ func TestUpdateThatNeverLeft(t *testing.T) {
 		if _, err := b.GuardedUpdate(t.Context(), u); err != tc.want {
 			t.Error(tc.err, "became", err)
 		}
+	}
+}
+
+// An instance that counts as production is only updated by the caller that has
+// checked the statement of the user.
+func TestProductionUpdate(t *testing.T) {
+	b, f := setup(t, good)
+	i := b.Instance()
+	i.Production = true
+	b = New(f, "c1", i)
+	u := domain.Update{Target: target(t), Identity: b.identity(i), Base: "7", Operation: "op", Entries: "{}", Value: domain.Freeze([]byte("after"))}
+	if _, err := b.GuardedUpdate(t.Context(), u); err != domain.UnsupportedGuard || len(f.sent) != 0 {
+		t.Fatal(err, f.sent)
+	}
+	f.err = domain.Busy
+	if _, err := b.UpdateMarked(t.Context(), u); err != (domain.NotSent{Reason: domain.Busy}) || len(f.sent) != 1 {
+		t.Fatal(err, f.sent)
+	}
+	// Every other guard stays.
+	u.Entries = ""
+	if _, err := b.UpdateMarked(t.Context(), u); err != domain.UnsupportedGuard || len(f.sent) != 1 {
+		t.Fatal(err, f.sent)
 	}
 }
 
