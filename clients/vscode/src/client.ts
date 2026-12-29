@@ -2,7 +2,7 @@ import { Peer } from './rpc';
 
 const calls = ['editor.register', 'editor.open', 'editor.state', 'field.open', 'field.refresh', 'field.diff', 'workspace.resolve',
   'push.status', 'edit.stage', 'edit.review', 'edit.commit', 'edit.cancel',
-  'conflict.resolve', 'history.list', 'history.read', 'report.updates', 'review.list',
+  'conflict.resolve', 'history.list', 'history.read', 'report.updates', 'review.list', 'script.origins', 'script.find',
   'job.list', 'job.reconcile', 'job.changed'];
 
 export type OpenRequest = {

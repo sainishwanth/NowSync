@@ -22,7 +22,7 @@ const minor = 1
 // offers lists what each kind of client may use. It also keeps a browser away
 // from local files and from stopping the service.
 var offers = map[p.Kind][]string{
-	"browser": {"provider.register", "provider.read", "provider.identity", "provider.update", "provider.capture", "provider.scope", "provider.list", "provider.updates", "provider.reviewPage", "field.open"},
+	"browser": {"provider.register", "provider.read", "provider.identity", "provider.update", "provider.capture", "provider.scope", "provider.list", "provider.updates", "provider.reviewPage", "provider.find", "field.open"},
 	"neovim":  {"editor.register", "editor.open", "editor.state", "field.open", "field.refresh", "field.diff", "workspace.resolve"},
 	"vscode":  {"editor.register", "editor.open", "editor.state", "field.open", "field.refresh", "field.diff", "workspace.resolve"},
 	"emacs":   {"editor.register", "editor.open", "editor.state", "field.open", "field.refresh", "field.diff", "workspace.resolve"},
@@ -37,6 +37,12 @@ func available(kind p.Kind) []p.Capability {
 	if kind != "browser" {
 		for _, name := range []string{"job.reconcile", "edit.cancel", "job.list", "history.list", "history.read", "conflict.resolve", "edit.stage", "edit.review", "edit.commit", "push.status", "report.updates", "review.list"} {
 			list = append(list, p.Capability{Name: name, Version: 1})
+		}
+	}
+	if kind == "vscode" || kind == "neovim" || kind == "cli" {
+		list = append(list, p.Capability{Name: "script.find", Version: 1})
+		if kind != "cli" {
+			list = append(list, p.Capability{Name: "script.origins", Version: 1})
 		}
 	}
 	for _, name := range offers[kind] {
@@ -251,6 +257,10 @@ func (m *member) dispatch(ctx context.Context, id p.ID, method string, req any) 
 		return false
 	case *p.ServiceInspectRequest:
 		return m.slow(id, func(ctx context.Context) (any, error) { return h.inspect(ctx), nil })
+	case *p.ScriptOriginsRequest:
+		return quick(h.scriptOrigins(), nil)
+	case *p.ScriptFindRequest:
+		return m.slow(id, func(ctx context.Context) (any, error) { return h.find(ctx, m, q.Params) })
 	case *p.FieldOpenRequest:
 		return m.slow(id, func(ctx context.Context) (any, error) { return h.open(ctx, m, q.Params) })
 	case *p.FieldRefreshRequest:

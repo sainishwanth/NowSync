@@ -40,6 +40,8 @@ local calls = {
   ['report.updates'] = 300000,
   -- The list, and up to a minute for the look into other update sets.
   ['review.list'] = 360000,
+  ['script.origins'] = 10000,
+  ['script.find'] = 40000,
   ['workspace.resolve'] = 10000,
 }
 -- Starting the service can take 10 seconds.

@@ -35,6 +35,14 @@ Compared texts, saved versions, the list and the review are read-only. They are 
 
 The status bar shows the connection, the instance, when the file differs from what was opened, and a production warning.
 
+## Find a script
+
+Run **NowSync: Find script…** or click the search icon above Files. The prompt shows the host. It uses the current NowSync file, otherwise the only connected instance or one you pick. If none is connected, open the instance in the browser and click **Connect** in NowSync.
+
+Enter part of a name and press Enter. Pick a name by type and scope. Choose a field if asked, or **All fields** for a widget. Files open here, keeping local edits. **Open only** means NowSync cannot push that field. Check the warning for tables you cannot read, missing tables or results cut short. Cancel to dismiss a search.
+
+There is no default shortcut. In **Keyboard Shortcuts**, search for `nowsync.find` and click **+** to bind it.
+
 ## Review
 
 **NowSync: Review update set** only reads. It names entries that delete something, a Default or closed set, entries of another application, hidden entries and entries without a single record. These checks read the list, not the scripts, so they never show that a set is safe. A possible overlap is an entry with the same name in another update set in progress. It need not be a conflict. Reading update sets usually needs an administrator role on the instance.

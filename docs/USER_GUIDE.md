@@ -333,6 +333,14 @@ An editor that is already connected is used first. Otherwise NowSync starts the 
 
 `nowsync config list` prints every setting and the path of the settings file. `nowsync config set <key>` with no value returns that setting to its default. The keys are `default-editor`, `editor.neovim`, `editor.vscode`, `editor.emacs` and `workspace`.
 
+## Find by name after Connect
+
+In VS Code, run **NowSync: Find script…** or click the search icon above Files. In Neovim, run `:NowSyncLocal find` or `:NowSyncLocal find Greeting`. Check the host in the prompt. It comes from the active NowSync file. Otherwise you get the only connected instance or a choice. Enter part of the name and press Enter. Choose a result by name, type and scope. Pick a field if asked. A widget also offers **All fields**. The files open in this window. Local edits stay in place.
+
+From a terminal, use `nowsync find https://acmedev.service-now.com Greeting` or add `--json`. For example, if the result names `sys_script_include`, ID `11111111111111111111111111111111` and field `script`, run `nowsync open https://acmedev.service-now.com 11111111111111111111111111111111 --table sys_script_include --field script`.
+
+Use 2–80 letters, digits, spaces, dots, underscores or hyphens. Search reads names, not code. It shows up to 50 records per table. Check the list of denied, missing or cut tables before drawing conclusions. Try a longer name if results were cut. An open-only field cannot be pushed. Other fields still need the usual push checks.
+
 ## Edit
 
 Change the file in your editor and save it. Saving does not push.

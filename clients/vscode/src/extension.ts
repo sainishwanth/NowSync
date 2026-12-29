@@ -9,6 +9,7 @@ import { plain } from './messages';
 import { findProgram } from './program';
 import { push, reconcile } from './push';
 import { history, report } from './reading';
+import { find } from './find';
 import { openEntry, review } from './review';
 import { Peer } from './rpc';
 import { activeFile, fail, say, wait, type Session } from './session';
@@ -67,6 +68,7 @@ export function activate(context: vscode.ExtensionContext) {
   command('conflict', () => resolveActive(session));
   command('history', () => history(session));
   command('report', () => report(session));
+  command('find', () => find(session));
   command('review', () => review(session));
   // Not in the command list: only the links of a review run it.
   context.subscriptions.push(vscode.commands.registerCommand('nowsync.openEntry', async (target: EntryTarget) => { try { await openEntry(session, target); } catch (e) { fail(e); } }));

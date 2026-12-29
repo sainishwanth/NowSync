@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Find scripts by name with **NowSync: Find script…** in VS Code, `:NowSyncLocal find [text]` in Neovim or `nowsync find <origin> <text> [--json]`. Searches check one table at a time, as the popup now does too. The results flag tables that were denied, missing or cut short. Both editors open the chosen field in the same editor and keep local edits. Find needs an updated browser extension and service. An older version leaves other commands working. Emacs has no Find command yet. Tested with fictional records only.
+
 - Right before a push the browser extension asks once more who is signed in, together with the current update set, and sends nothing if the user changed since its first check. Before, a new sign-in or an impersonation in another tab within these few requests could save the text as the new user. The 18 seconds for a push now also include the time to store its marker. So a computer that sleeps in that step can no longer send the update later than the marker counts.
 
 - A push is held at the review, with the reason `set_scope_unknown`, when NowSync cannot read which application the current update set belongs to. Before, you could approve it, and it was then always refused with a text that blamed the instance. The popup then takes no scope from your preferences for such a set either. Every client explains the reason. An older `nowsync` command refuses the reply and also cannot list the jobs while one of them has this reason.

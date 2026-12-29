@@ -455,20 +455,26 @@ function finder(tabId:number, origin:string) {
   el('finder').hidden = false;
   if (!opened && document.activeElement === document.body) text.focus();
   opened = true;
+  let generation = 0;
   el('find').onsubmit = async event=>{
     event.preventDefault();
-    const mine = turn;
+    const mine = turn, run = ++generation, query = text.value;
+    const stale = () => mine !== turn || run !== generation;
     search.disabled = true;
     el('matches').replaceChildren();
     el('found').textContent = 'Searching…';
     let message = '';
     try {
-      const {matches,denied,missing,more} = await inPage(tabId,origin,fetch=>find(fetch,text.value));
-      if (mine !== turn) return;
+      const {matches,denied,missing,more} = await inPage(tabId,origin,fetch=>find(async path=>{
+        if (stale()) throw new Error('cancelled');
+        return fetch(path);
+      },query));
+      if (stale()) return;
       const names = (tables:string[])=>tables.map(t=>kinds[t]).join(', ')+'.';
       message = denied.length === Object.keys(kinds).length ? 'Access denied. No script table could be read.' : [
-        matches.length ? matches.length+(matches.length === 1 ? ' script.' : ' scripts.') : 'None that your account can see.',
-        more.length && 'Only the first 50 are shown and more exist: '+names(more),
+        matches.length ? matches.length+(matches.length === 1 ? ' script.' : ' scripts.')
+          : denied.length || missing.length || more.length ? 'Search incomplete.' : 'None that your account can see.',
+        more.length && 'Results cut short, more exist: '+names(more),
         missing.length && 'Not on this instance: '+names(missing),
         denied.length && 'Could not be read: '+names(denied)].filter(Boolean).join(' ');
       el('matches').replaceChildren(...matches.map(({table,id,name,scope})=>{
@@ -484,7 +490,7 @@ function finder(tabId:number, origin:string) {
       // Reads from workspace pages are not proven to work.
       if (outcome === 'not_signed_in' || outcome === 'instance_unavailable') message += ' If you are signed in, try again from a classic form.';
     }
-    if (mine !== turn) return;
+    if (stale()) return;
     el('found').textContent = message;
     search.disabled = false;
   };

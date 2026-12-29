@@ -402,6 +402,7 @@ export type FieldValue = {
   text?: Text;
 };
 export type FileState = "created" | "updated" | "unchanged" | "local_changes";
+export type FindText = string;
 export type Guard = "checked";
 export type HistoryEntry = {
   id: Key;
@@ -663,6 +664,40 @@ export type ProviderCaptureResult = {
   origin: Origin;
   recordId: RecordID;
   table: Table;
+};
+export type ProviderFindMatch = {
+  kind: Label;
+  name?: Text;
+  recordId: RecordID;
+  scope?: Text;
+  table: Table;
+};
+export type ProviderFindMethod = "provider.find";
+export type ProviderFindParams = {
+  origin: Origin;
+  text: FindText;
+};
+export type ProviderFindReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: ProviderFindResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type ProviderFindRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: ProviderFindMethod;
+  params: ProviderFindParams;
+};
+export type ProviderFindResult = {
+  denied: Table[];
+  matches: ProviderFindMatch[];
+  missing: Table[];
+  more: Table[];
+  origin: Origin;
+  userId: RecordID;
 };
 export type ProviderIdentityMethod = "provider.identity";
 export type ProviderIdentityParams = {
@@ -1075,6 +1110,64 @@ export type ScopeProblem = {
   outcome: Outcome;
   table: Table;
 };
+export type ScriptField = {
+  field: Field;
+  writable: Boolean;
+};
+export type ScriptFindMatch = {
+  fields: ScriptField[];
+  kind: Label;
+  name?: Text;
+  recordId: RecordID;
+  scope?: Text;
+  table: Table;
+};
+export type ScriptFindMethod = "script.find";
+export type ScriptFindParams = {
+  origin: Origin;
+  text: FindText;
+};
+export type ScriptFindReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: ScriptFindResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type ScriptFindRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: ScriptFindMethod;
+  params: ScriptFindParams;
+};
+export type ScriptFindResult = {
+  denied: Table[];
+  matches: ScriptFindMatch[];
+  missing: Table[];
+  more: Table[];
+  origin: Origin;
+};
+export type ScriptOriginsMethod = "script.origins";
+export type ScriptOriginsParams = {
+};
+export type ScriptOriginsReply = {
+  id: ID;
+  jsonrpc: RPC;
+  result: ScriptOriginsResult;
+  method?: never;
+  params?: never;
+  error?: never;
+};
+export type ScriptOriginsRequest = {
+  id?: ID;
+  jsonrpc: RPC;
+  method: ScriptOriginsMethod;
+  params: ScriptOriginsParams;
+};
+export type ScriptOriginsResult = {
+  origins: Origin[];
+};
 export type ServiceInspectMethod = "service.inspect";
 export type ServiceInspectParams = {
 };
@@ -1234,4 +1327,4 @@ export type WorkspaceResolveResult = {
   state: LocalState;
   table: Table;
 };
-export type Message = Failure | SessionHelloRequest | SessionHelloReply | SessionDescribeRequest | SessionDescribeReply | EditorRegisterRequest | EditorRegisterReply | FieldOpenRequest | FieldOpenReply | EditStageRequest | EditStageReply | EditReviewRequest | EditReviewReply | EditCommitRequest | EditCommitReply | JobInspectRequest | JobInspectReply | JobReconcileRequest | JobReconcileReply | EventsResumeRequest | EventsResumeReply | ProviderRegisterRequest | ProviderRegisterReply | ProviderIdentityRequest | ProviderIdentityReply | ProviderReadRequest | ProviderReadReply | ProviderUpdateRequest | ProviderUpdateReply | ProviderCaptureRequest | ProviderCaptureReply | ProviderScopeRequest | ProviderScopeReply | ProviderListRequest | ProviderListReply | ScopeListRequest | ScopeListReply | ProviderUpdatesRequest | ProviderUpdatesReply | ReportUpdatesRequest | ReportUpdatesReply | ProviderReviewPageRequest | ProviderReviewPageReply | ReviewListRequest | ReviewListReply | EditorOpenRequest | EditorOpenReply | EditorStateRequest | EditorStateReply | FieldRefreshRequest | FieldRefreshReply | FieldDiffRequest | FieldDiffReply | FieldCompareRequest | FieldCompareReply | WorkspaceResolveRequest | WorkspaceResolveReply | ServiceInspectRequest | ServiceInspectReply | ServiceStopRequest | ServiceStopReply | JobExportRequest | JobExportReply | JobDiscardRequest | JobDiscardReply | JobAbandonRequest | JobAbandonReply | EditCancelRequest | EditCancelReply | JobListRequest | JobListReply | JobChangedRequest | JobChangedReply | PushStatusRequest | PushStatusReply | ConflictResolveRequest | ConflictResolveReply | HistoryListRequest | HistoryListReply | HistoryReadRequest | HistoryReadReply;
+export type Message = Failure | SessionHelloRequest | SessionHelloReply | SessionDescribeRequest | SessionDescribeReply | EditorRegisterRequest | EditorRegisterReply | FieldOpenRequest | FieldOpenReply | EditStageRequest | EditStageReply | EditReviewRequest | EditReviewReply | EditCommitRequest | EditCommitReply | JobInspectRequest | JobInspectReply | JobReconcileRequest | JobReconcileReply | EventsResumeRequest | EventsResumeReply | ProviderRegisterRequest | ProviderRegisterReply | ProviderIdentityRequest | ProviderIdentityReply | ProviderReadRequest | ProviderReadReply | ProviderUpdateRequest | ProviderUpdateReply | ProviderCaptureRequest | ProviderCaptureReply | ProviderScopeRequest | ProviderScopeReply | ProviderListRequest | ProviderListReply | ScopeListRequest | ScopeListReply | ProviderUpdatesRequest | ProviderUpdatesReply | ReportUpdatesRequest | ReportUpdatesReply | ProviderReviewPageRequest | ProviderReviewPageReply | ProviderFindRequest | ProviderFindReply | ScriptOriginsRequest | ScriptOriginsReply | ScriptFindRequest | ScriptFindReply | ReviewListRequest | ReviewListReply | EditorOpenRequest | EditorOpenReply | EditorStateRequest | EditorStateReply | FieldRefreshRequest | FieldRefreshReply | FieldDiffRequest | FieldDiffReply | FieldCompareRequest | FieldCompareReply | WorkspaceResolveRequest | WorkspaceResolveReply | ServiceInspectRequest | ServiceInspectReply | ServiceStopRequest | ServiceStopReply | JobExportRequest | JobExportReply | JobDiscardRequest | JobDiscardReply | JobAbandonRequest | JobAbandonReply | EditCancelRequest | EditCancelReply | JobListRequest | JobListReply | JobChangedRequest | JobChangedReply | PushStatusRequest | PushStatusReply | ConflictResolveRequest | ConflictResolveReply | HistoryListRequest | HistoryListReply | HistoryReadRequest | HistoryReadReply;

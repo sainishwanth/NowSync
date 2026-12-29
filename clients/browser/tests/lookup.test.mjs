@@ -94,6 +94,33 @@ test('find: a denied table is named and the others stay visible',async()=>{
   assert.deepEqual(found.denied,['sys_script']);
   assert.deepEqual(found.matches.map(m=>m.table),tables.filter(t=>t!=='sys_script'));
 });
+test('find: time waiting behind another search counts against the browser deadline',async t=>{
+  const {instance}=setup();
+  chrome.granted.add(origin+'/*');
+  const {findScripts}=await import('../dist/lookup.js');
+  let now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  const first=findScripts({origin,text:'Greeting'});
+  const second=findScripts({origin,text:'Nowhere'});
+  // Advance time after the first issued its final request, before the queue resumes.
+  let users=0;
+  instance.before=path=>{ if(path.includes('/sys_user?') && ++users===2) now+=21000; };
+  await first;
+  await assert.rejects(second,refused('timeout'));
+  assert.equal(users,2);
+});
+test('find: a missing endpoint is distinct from denied access',async()=>{
+  const {instance,search}=setup();
+  instance.before=path=>path.includes('/sys_script?')?{...reply({}),status:404}:undefined;
+  const result=await search('Greeting');
+  assert.deepEqual(result.missing,['sys_script']);
+  assert.deepEqual(result.denied,[]);
+});
+test('find: a next page means cut even if ACLs left this page empty',async()=>{
+  const {instance}=setup();
+  const page=await find(async path=>path.includes('/sys_script?')?{...reply({result:[]}),hasNext:true}:instance.reply(path),'Nowhere');
+  assert.deepEqual(page.more,['sys_script']);
+});
 test('find: 51 matches give 50 and say that more exist; 50 do not',async()=>{
   const {instance,search}=setup();
   for (const [count,more] of [[51,['sys_script']],[50,[]]]) {
@@ -133,31 +160,18 @@ test('find: a changed user, a sign-out and a broken instance give no partial res
     await assert.rejects(search('Greeting'),refused(outcome));
   }
 });
-test('find: at most four requests at a time, with results in table order even when replies arrive out of order',async()=>{
-  let now=0, most=0;
+test('find: one request at a time, stop on a 202 without a result',async()=>{
   const {instance}=setup();
-  const found=await find(async path=>{
-    most=Math.max(most,++now);
-    await new Promise(setImmediate);
-    if (path.includes('/sys_script_include?')) await new Promise(setImmediate);
-    now--;
-    return instance.reply(path);
-  },'Greeting');
-  assert.equal(most,4);
-  assert.deepEqual(found.matches.map(m=>m.table),tables);
-});
-test('find: workers finishing after a failure start no more requests',async()=>{
-  const {instance}=setup(), pending=Promise.withResolvers(), started=[];
+  let active=false, calls=0;
   await assert.rejects(find(async path=>{
-    started.push(path);
-    if (path.includes('/sys_script?')) return {status:500,type:'application/json',body:'{}'};
-    if (!path.includes('/sys_user?')) await pending.promise;
+    assert.equal(active,false);
+    active=true;
+    await new Promise(setImmediate);
+    active=false;
+    if (++calls===3) return {status:202,type:'application/json',body:'{}'};
     return instance.reply(path);
   },'Greeting'),refused('instance_unavailable'));
-  const before=started.length;
-  pending.resolve();
-  await new Promise(setImmediate);
-  assert.equal(started.length,before);
+  assert.equal(calls,3);
 });
 test('a page that went away is not replaced by another tab',async()=>{
   const {instance,tab,search}=setup();

@@ -20,6 +20,12 @@ test('one same-origin GET with the token of the page, which is never returned',a
   assert.equal(o.method,'GET');assert.equal(o.credentials,'same-origin');assert.equal(o.mode,'same-origin');
   assert.equal(o.redirect,'manual');assert.equal(o.cache,'no-store');assert.equal(o.headers['X-UserToken'],'fictional-token');
 });
+test('GET signals a following page without forwarding the Link header',async()=>{
+  show('/',{reply:()=>Response.json({result:[]},{headers:{Link:'</first>;rel="first", </next>; rel="next"'}})});
+  const r=await get(origin,'/api/now/table/sys_script',1000,1000);
+  assert.equal(r.hasNext,true);
+  assert.doesNotMatch(JSON.stringify(r),/\/next/);
+});
 test('the token may be in a frame, also beside a frame that cannot be read',async()=>{
   const closed=Object.defineProperty({},'g_ck',{get(){throw Error('cross-origin')}});
   const calls=show('/now/workspace',{frames:[closed,{g_ck:'framed'}]});

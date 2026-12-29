@@ -3,6 +3,17 @@ local connection = require('nowsync_client.connection')
 local M = { statusline = require('nowsync_client.buffers').statusline }
 local autostart = true
 
+--- Find by part of a script name, prompting if omitted.
+---@param text string?
+function M.find(text)
+  require('nowsync_client.find').show(text)
+end
+
+--- Ignore pending results without stopping the connection.
+function M.cancel_find()
+  require('nowsync_client.find').cancel()
+end
+
 --- Optional. See :help nowsync-client-setup.
 ---@param options {cmd: string[]?, autostart: boolean?}?
 function M.setup(options)
@@ -32,6 +43,7 @@ function M.enable()
   local messages = require('nowsync_client.messages')
   connection.changed = function() vim.cmd.redrawstatus() end
   local actions = {
+    find = M.find,
     refresh = buffers.refresh,
     diff = function() buffers.request('field.diff', buffers.diff) end,
     info = buffers.info,
@@ -55,6 +67,7 @@ function M.enable()
   table.sort(names)
   vim.api.nvim_create_user_command('NowSyncLocal', function(opts)
     if opts.fargs[1] == 'open' then return actions.open(table.concat(opts.fargs, ' ', 2):match('.+')) end
+    if opts.fargs[1] == 'find' then return actions.find(opts.args:match('^find%s+(.+)$')) end
     if opts.fargs[1] == 'pull' then return actions.pull(unpack(opts.fargs, 2)) end
     local action = actions[opts.args]
     if action then return action() end
