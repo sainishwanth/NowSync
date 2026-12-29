@@ -148,8 +148,9 @@ The text is sent once and never again by itself. The result is one of
 | unknown | The update may or may not have arrived. Run `queue` before you push again |
 
 In the queue press Enter on an unknown job to check it. This only reads.
-While the old text is still there, the job stays unknown for two minutes after
-the push, because the instance may still be saving. Check it again after that.
+While the instance does not have the pushed text, the job stays unknown for two
+minutes after the push, because the instance may still be saving. Check it
+again after that.
 If it can never be settled, `nowsync job abandon <id>` gives it up; the queue
 then shows it as abandoned. Its text can still arrive, so the file can only be
 pushed after `nowsync conflict <file> --keep local` or `--keep remote`.

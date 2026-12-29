@@ -85,7 +85,7 @@ A bare name is looked up in the absolute folders of `exec-path' only."
     ("set_changed" . "the current update set is another one than before. Push again to review it")
     ("set_closed" . "the current update set is not in progress. Choose another one in ServiceNow")
     ("set_unknown" . "no current update set can be seen. Choose one in ServiceNow")
-    ("stale_base" . "the record on the instance has changed, maybe also this text, or a push you gave up can still arrive. Run nowsync-conflict")
+    ("stale_base" . "the record on the instance has changed, maybe also this text, or an earlier push can still arrive. Run nowsync-conflict")
     ("tab_unavailable" . "the browser has no usable tab for this instance. Open the instance in a tab")
     ("timeout" . "no answer in time. Try again")
     ("too_large" . "the text is too large to transfer")

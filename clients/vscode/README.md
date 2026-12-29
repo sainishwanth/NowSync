@@ -57,7 +57,7 @@ The review ends when the connection changes, and expires after five minutes. The
 
 There is a conflict when the text of this field changed on the instance. A change of another field is none. **Resolve conflict…** opens three diffs: base and your file, base and instance, your file and instance. **Keep my text** leaves the file as it is and bases it on the new revision, ready for a push. **Keep the instance text** replaces the file, and your text moves to its history. Without a choice nothing changes. If the file or the record changed after the comparison, nothing is replaced either.
 
-After an abandoned push of this file there can be a conflict without a change on the instance, because the old text can still arrive. If **Resolve conflict…** finds no difference then, check the record and run `nowsync conflict <file> --keep local` in a terminal.
+After an abandoned push of this file, or one without an answer that ended as a conflict, there can be a conflict without a change on the instance, because the old text can still arrive. If **Resolve conflict…** finds no difference then, check the record and run `nowsync conflict <file> --keep local` in a terminal.
 
 ## Sidebar
 

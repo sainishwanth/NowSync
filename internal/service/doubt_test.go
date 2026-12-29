@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	p "github.com/sainishwanth/NowSync/internal/protocol"
+	"github.com/sainishwanth/NowSync/internal/store"
 	"github.com/sainishwanth/NowSync/internal/workspace"
 )
 
@@ -167,7 +168,7 @@ func TestAbandonedPushStaysInDoubtUntilTheUserDecides(t *testing.T) {
 				}
 				edit(t, path, same) // the text that the instance has now
 				for range 2 {
-					if got := c.refresh(path); got.State != "local_changes" || !based(t, h, path).Replaced {
+					if got := c.refresh(path); got.State != "local_changes" || based(t, h, path).Delivery != store.Doubtful {
 						t.Fatalf("a refresh ended the doubt: %+v", got)
 					}
 					h = restart(t, h)
@@ -182,7 +183,7 @@ func TestAbandonedPushStaysInDoubtUntilTheUserDecides(t *testing.T) {
 				if _, ok := c.ask("conflict.resolve", keep(path, "local", d.RemoteRevision)).(*p.ConflictResolveReply); !ok {
 					t.Fatal("no way out")
 				}
-				if based(t, h, path).Replaced || text(t, path) != "next" {
+				if based(t, h, path).Delivery != store.Idle || text(t, path) != "next" {
 					t.Fatal("still in doubt after the decision")
 				}
 				r := review(c, stage(c, "1", "decided").JobID)
@@ -205,7 +206,7 @@ func TestArrivedAbandonedPushEndsTheDoubt(t *testing.T) {
 	c := connect(t, h, "cli", "job.abandon")
 	abandoned(c, "1")
 	late()
-	if got := c.refresh(path); got.State != "updated" || based(t, h, path).Replaced {
+	if got := c.refresh(path); got.State != "updated" || based(t, h, path).Delivery != store.Idle {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -219,7 +220,7 @@ func TestAbandonRenewsTheDoubt(t *testing.T) {
 		t.Fatal("not resolved")
 	}
 	abandoned(c, "1")
-	if !based(t, h, path).Replaced {
+	if based(t, h, path).Delivery != store.Doubtful {
 		t.Fatal("forgot that the text can still arrive")
 	}
 }
@@ -234,7 +235,7 @@ func TestDeletedFileStaysInDoubt(t *testing.T) {
 			t.Fatal(err)
 		}
 		s.set(change, "theirs")
-		if got := c.refresh(path); got.State != "created" || !based(t, h, path).Replaced {
+		if got := c.refresh(path); got.State != "created" || based(t, h, path).Delivery != store.Doubtful {
 			t.Fatalf("%s: %+v", change, got)
 		}
 		was := text(t, path)
@@ -254,7 +255,7 @@ func TestKeepRemoteEndsTheDoubt(t *testing.T) {
 	if _, ok := c.ask("conflict.resolve", keep(path, "remote", "7")).(*p.ConflictResolveReply); !ok {
 		t.Fatal("not resolved")
 	}
-	if based(t, h, path).Replaced || text(t, path) != "before" {
+	if based(t, h, path).Delivery != store.Idle || text(t, path) != "before" {
 		t.Fatal("not decided")
 	}
 	compared(c, path)

@@ -77,7 +77,7 @@ func TestUpgradeFindsTheLastSentText(t *testing.T) {
 		for _, query := range []string{
 			fmt.Sprintf("UPDATE jobs SET state=%d", state),
 			map[bool]string{true: "UPDATE edits SET entries='{}'", false: "SELECT 1"}[state != domain.Staged],
-			"ALTER TABLE projections DROP COLUMN replaced; PRAGMA user_version=4",
+			"ALTER TABLE projections DROP COLUMN delivery; ALTER TABLE projections DROP COLUMN writing; PRAGMA user_version=4",
 		} {
 			if _, e = s.db.Exec(query); e != nil {
 				t.Fatal(e)
@@ -85,9 +85,67 @@ func TestUpgradeFindsTheLastSentText(t *testing.T) {
 		}
 		s.Close()
 		s = openTest(t, path)
-		if p, e := s.ProjectionByID(id); e != nil || p.Replaced != sent {
-			t.Error(state, p.Replaced, e)
+		if p, e := s.ProjectionByID(id); e != nil || (p.Delivery != Idle) != sent {
+			t.Error(state, p.Delivery, e)
 		}
+	}
+}
+
+// The version before knew only that a push had replaced the base, not whether it had
+// arrived. Its queue is upgraded with the text of every projection as it was.
+func TestUpgradeTellsArrivedFromDoubtful(t *testing.T) {
+	for state := domain.Dispatching; int(state) <= domain.StateCount; state++ {
+		for replaced := range 2 {
+			path := pathFor(t)
+			if e := preparePath(path); e != nil {
+				t.Fatal(e)
+			}
+			db, e := sql.Open("sqlite", fileURI(path))
+			if e != nil {
+				t.Fatal(e)
+			}
+			if e = migrate(db, 0, migrations[:6]); e != nil {
+				t.Fatal(e)
+			}
+			for _, query := range []string{
+				`INSERT INTO projections(origin,table_name,sys_id,field,root,path,folded,name,principal,base,revision,next,next_revision,replaced)
+ VALUES('https://acmedev.service-now.com','sys_script_include','11111111111111111111111111111111','script','/w','a','a','Greeting','dev',CAST('base' AS BLOB),'7',CAST('theirs' AS BLOB),'8',` + fmt.Sprint(replaced) + `)`,
+				`INSERT INTO jobs(id,client,operation,origin,table_name,sys_id,field,principal,domain,generation,scope,update_set,base,snapshot,state,version)
+ VALUES(1,'a','first','https://acmedev.service-now.com','sys_script_include','11111111111111111111111111111111','script','dev','','1','app','set','7',CAST('mine' AS BLOB),` + fmt.Sprint(state) + `,1),
+ (2,'a','never sent','https://acmedev.service-now.com','sys_script_include','11111111111111111111111111111111','script','dev','','1','app','set','7',CAST('later' AS BLOB),1,1)`,
+				`INSERT INTO edits(job,projection,previous,metadata,entries) VALUES(1,1,CAST('base' AS BLOB),CAST('{}' AS BLOB),'{}'),(2,1,CAST('base' AS BLOB),CAST('{}' AS BLOB),'')`,
+			} {
+				if _, e = db.Exec(query); e != nil {
+					t.Fatal(e)
+				}
+			}
+			if e = db.Close(); e != nil {
+				t.Fatal(e)
+			}
+			want := Idle
+			if replaced == 1 {
+				want = Doubtful
+				if state == domain.Verified || state == domain.Saved {
+					want = Arrived
+				}
+			}
+			s := openTest(t, path)
+			p, e := s.ProjectionByID(1)
+			if e != nil || p.Delivery != want || p.Writing || p.Revision != "7" || string(p.Base.Bytes()) != "base" || p.NextRevision != "8" || string(p.Next.Bytes()) != "theirs" {
+				t.Error(state, replaced, p.Delivery, p.Revision, p.NextRevision, e)
+			}
+			if j, e := s.Job(1); e != nil || j.State != state || string(j.Update.Value.Bytes()) != "mine" {
+				t.Error("changed a job: ", j.State, e)
+			}
+			sound(t, s)
+		}
+	}
+}
+
+// The queue stores these numbers, and the upgrade writes them.
+func TestDeliveryNumbers(t *testing.T) {
+	if Idle != 0 || Arrived != 1 || Doubtful != 2 || domain.Verified != 7 || domain.Saved != 13 {
+		t.Fatal("stored numbers have another meaning")
 	}
 }
 
@@ -103,7 +161,7 @@ func TestUpgradeErasesLegacySentCopyButKeepsRollbackGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Recreate the v5 projection left behind after discarding a sent job.
-	if _, err = s.db.Exec(`ALTER TABLE projections DROP COLUMN replaced;
+	if _, err = s.db.Exec(`ALTER TABLE projections DROP COLUMN delivery; ALTER TABLE projections DROP COLUMN writing;
 		ALTER TABLE projections ADD COLUMN sent BLOB; PRAGMA user_version=5`); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +173,7 @@ func TestUpgradeErasesLegacySentCopyButKeepsRollbackGuard(t *testing.T) {
 		t.Fatal("legacy copy missing", err)
 	}
 	s = openTest(t, path)
-	if got, err := s.ProjectionByID(id); err != nil || !got.Replaced || got.Base != p.Next {
+	if got, err := s.ProjectionByID(id); err != nil || got.Delivery != Doubtful || got.Base != p.Next {
 		t.Fatal("lost rollback guard or base", err)
 	}
 	if onDisk(t, path, part) {
@@ -208,17 +266,29 @@ func TestForward(t *testing.T) {
 	if err = s.Forward(seen, "9"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.ProjectionByID(id); err != nil || got.Base != p.Next || got.Next != p.Next || got.Revision != "9" || got.NextRevision != "9" || got.Replaced {
+	if got, err := s.ProjectionByID(id); err != nil || got.Base != p.Next || got.Next != p.Next || got.Revision != "9" || got.NextRevision != "9" || got.Delivery != Idle {
 		t.Fatal(got.Revision, got.NextRevision, err)
 	}
-	if _, err = s.db.Exec("UPDATE projections SET replaced=1"); err != nil {
+	if _, err = s.db.Exec("UPDATE projections SET delivery=1"); err != nil {
+		t.Fatal(err)
+	}
+	if seen, err = s.ProjectionByID(id); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Forward(seen, "10"); err != nil {
+		t.Fatal("a push that arrived is over when the old text is back: ", err)
+	}
+	if got, err := s.ProjectionByID(id); err != nil || got.Revision != "10" || got.Delivery != Idle {
+		t.Fatal(got.Revision, got.Delivery, err)
+	}
+	if _, err = s.db.Exec("UPDATE projections SET delivery=2"); err != nil {
 		t.Fatal(err)
 	}
 	seen, err = s.ProjectionByID(id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Forward(seen, "10"); err != ErrMoved {
+	if err = s.Forward(seen, "11"); err != ErrMoved {
 		t.Fatal("a push without a known end can still arrive: ", err)
 	}
 }

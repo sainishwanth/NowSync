@@ -70,7 +70,7 @@ On Linux the local socket is `nowsync.sock` in `/run/user/<your uid>` when that 
 
 The queue holds:
 
-- Each opened field: instance origin, table, sys_id, field name, record name, file path, your user sys_id, the revision, and the field text (the base, a pending replacement, and separately the last dispatched text when it may differ from the base). Scope is not its own column. It is one folder in that file path.
+- Each opened field: instance origin, table, sys_id, field name, record name, file path, your user sys_id, the revision, and the field text (the base, and the last other text that a refresh, comparison, review or push read from the instance). Scope is not its own column. It is one folder in that file path.
 - Each job: which client opened it, an operation id, instance origin, table, sys_id, field name, your user sys_id, scope id, update-set id, a connection generation, the revision, and the field text. The job row also has a domain column. The browser connection leaves it empty. A push job also stores the previous field text. It stores a JSON record with the file path, record name, your user sys_id and display name, scope, update set, whether the instance was treated as production, and when you marked it as not production if the push relied on that. It can also hold the dispatch time and the revision confirmed by the instance. It stores a map from update-set entry id to revision. That map is not the script.
 - History rows: field text, where it came from (`local`, `server`, or `replaced`), revision, and time.
 - Open requests: editor name, a production flag, and an expiry. No field text.
@@ -96,7 +96,7 @@ NowSync does not keep its own log of script text. `nowsync diff`, a push review,
 
 Before a newer program upgrades the queue, NowSync copies the whole database to `queue.db.backup-<digits>` in the same folder. The copy includes committed pages, so it contains field text, history, job rows, paths, and the user sys_id and display name stored with a push.
 
-This build upgrades the queue to schema version 6. Programs that only understand earlier schemas cannot open it. `nowsync install --rollback` swaps programs, not databases.
+This build upgrades the queue to schema version 7. Programs that only understand earlier schemas cannot open it. `nowsync install --rollback` swaps programs, not databases.
 
 The service keeps the two newest of those files, and only after the live queue passes its integrity checks. If the queue is damaged, every backup is kept. A backup is not made on ordinary writes. On Linux and macOS the backup is mode 0600. On Windows its access list allows your user account only. The queue files themselves are not given that Windows access list.
 

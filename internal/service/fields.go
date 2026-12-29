@@ -227,6 +227,9 @@ func (h *hub) compareOnce(ctx context.Context, m *member, path string) (p.FieldD
 	if err != nil {
 		return none, err
 	}
+	if _, err = h.store.See(f.ID, remote.Value, remote.Revision); err != nil {
+		return none, err
+	}
 	if now != f || f.Discards(remote.Value, remote.Revision) {
 		return none, domain.StaleBase
 	}
@@ -298,11 +301,14 @@ func (h *hub) resolveConflict(ctx context.Context, m *member, q p.ConflictResolv
 	if e != nil {
 		return nil, e
 	}
+	if _, e = h.store.See(f.ID, remote.Value, remote.Revision); e != nil {
+		return nil, e
+	}
 	if remote.Revision != prior.RemoteRevision || string(remote.Value.Bytes()) != prior.Remote || f.Revision != prior.Revision || string(f.Base.Bytes()) != prior.Base || f.Discards(remote.Value, remote.Revision) {
 		return nil, domain.StaleBase
 	}
-	// An abandoned push that can still arrive is a reason to decide, even without a change.
-	if f.Revision == remote.Revision && f.Base == remote.Value && !f.Replaced {
+	// A push that can still arrive is a reason to decide, even without a change.
+	if f.Revision == remote.Revision && f.Base == remote.Value && f.Delivery == store.Idle {
 		return nil, domain.Outcome("no_conflict")
 	}
 	local := domain.Freeze([]byte(prior.Local))

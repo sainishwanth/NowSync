@@ -165,7 +165,7 @@ func TestAnyDoubtStaysAConflict(t *testing.T) {
 	for name, change := range map[string]func(h *hub, s *saved){
 		"older revision":                 func(_ *hub, s *saved) { s.revision = 6 },
 		"same revision, other text":      func(_ *hub, s *saved) { s.fields["script"] = "before " },
-		"an earlier push can still come": func(h *hub, s *saved) { s.set("css", ""); database(t, h, "UPDATE projections SET replaced=1") },
+		"an earlier push can still come": func(h *hub, s *saved) { s.set("css", ""); database(t, h, "UPDATE projections SET delivery=2") },
 		"the file has a later revision":  func(h *hub, s *saved) { s.set("css", ""); database(t, h, "UPDATE projections SET revision='9'") },
 		"the file has another base":      func(h *hub, s *saved) { s.set("css", ""); database(t, h, "UPDATE projections SET base=x'61'") },
 	} {
@@ -183,8 +183,9 @@ func TestAnyDoubtStaysAConflict(t *testing.T) {
 			if r.ReviewID != nil || r.RecordMoved != nil || r.Job.State != "conflict" || !slices.Contains(r.Preconditions, "stale_base") {
 				t.Fatal(r.Job.State, r.Preconditions)
 			}
-			if now, err := h.store.ProjectionByID(1); err != nil || now != before {
-				t.Fatal("a refused review changed the file's record: ", err)
+			// It only remembers the text that it saw.
+			if now, err := h.store.ProjectionByID(1); err != nil || now.Base != before.Base || now.Revision != before.Revision || now.Delivery != before.Delivery {
+				t.Fatal("a refused review changed the base of the file: ", err)
 			}
 			// Reading again does not turn the doubt into a new base either.
 			if got := c.refresh(f.Path); got.State != "local_changes" || got.Revision != before.Revision {

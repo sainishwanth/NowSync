@@ -89,7 +89,7 @@ The same steps work inside an editor. In Emacs use `nowsync-push` and the other 
 
 To keep the program outside this folder, run `./nowsync install`. It copies the program into a folder of your own, registers it in the browsers it finds, and prints what to add to your PATH. Run `install` of a newer build to update, and `nowsync uninstall` to remove it. Your files, queue and settings stay.
 
-This build upgrades the queue to schema version 6. Programs that only understand earlier schemas cannot open it. `nowsync install --rollback` swaps programs, not databases. If the old program cannot open your queue, switch back to the newer build.
+This build upgrades the queue to schema version 7. Programs that only understand earlier schemas cannot open it. `nowsync install --rollback` swaps programs, not databases. If the old program cannot open your queue, switch back to the newer build.
 
 The service starts when a command needs it. `nowsync status` does not start it unless you pass `--start`.
 

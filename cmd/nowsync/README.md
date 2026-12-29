@@ -234,7 +234,7 @@ A `rejected` job with the problem `not_sent` never left the browser, so the reco
 names the reason. A timeout or a lost answer is always `unknown`.
 
 If you put a file back to the text from before a push, it counts as a local change until the push has become the base of the
-file. `refresh` keeps it.
+file or a newer revision on the instance has that text again. `refresh` keeps it.
 
 ## Clean-up
 

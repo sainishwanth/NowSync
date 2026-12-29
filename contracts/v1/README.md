@@ -86,10 +86,13 @@ or a change of another one by somebody else moves it.
 - `edit.commit` accepts nothing of this kind: revision, text, user, scope and update set must be those of the review, or the job ends as
   `conflict` or `held`. The browser compares the revision once more right before its PATCH.
 - Any doubt stays `stale_base`: another text, also one that equals the local text or differs only in line ends; an older revision, which can come from
-  a cache or a restored instance; a read that contradicts the last one of `field.refresh` (older, or another text at the same revision); and an
-  earlier push of this field without a known end, whose text can still arrive. That last doubt also stops a review at an unchanged revision, with
-  `unresolved_push` while a push of the record is unknown and `stale_base` after `job.abandon`. Only `conflict.resolve` ends it, or a
-  `field.refresh` that finds the abandoned text on the instance and in the file.
+  a cache or a restored instance; a read that contradicts another text which the service has seen and nobody has decided about; and an
+  earlier push of this field whose text can still arrive. It does not matter which operation saw the other text (`field.refresh`, `field.diff`,
+  `edit.review`, `edit.commit`, `job.reconcile` or `conflict.resolve`), and a restart does not matter either. It ends with `conflict.resolve`, or with a
+  newer revision that has the base text again.
+- A push whose text can still arrive also stops a review at an unchanged revision, with `unresolved_push` while a push of the record is unknown and
+  `stale_base` after `job.abandon`, or after `job.reconcile` ended it as `conflict` without an answer to the update. Only `conflict.resolve` ends this, or
+  a read that finds the pushed text itself. A push that certainly arrived does not stop a later review when the instance has the base text again.
 - A session without this capability gets `stale_base` for a moved revision, as before. After `field.refresh` or `field.diff` it can push,
   because that was the last read. An older service does not know the capability and never sends `recordMoved`.
 - A browser is never offered it, and an older extension works with it.
@@ -149,8 +152,9 @@ A request that would exceed the 1 MiB to the browser is already held at the revi
 Both operations have a 20 second deadline.
 
 The revision in the reply to provider.update is kept. A later read with an older revision comes from a cache or replica: it
-leaves the job unknown. When no reply came, `job.reconcile` answers `unknown` for an unchanged record until two minutes after the
-dispatch, and `rejected` with the value `not_saved` only later. Until then the record accepts no other push.
+leaves the job unknown. When no reply came, `job.reconcile` answers `unknown` until two minutes after the dispatch, unless it finds the
+pushed text: another revision or another text can be somebody else's change. Later an unchanged record gives `rejected` with the value
+`not_saved`, and every other one `conflict`. Until then the record accepts no other push.
 See fixtures/messages.json for complete request and reply examples. session.describe remains unsupported.
 
 ## Rules for the browser
@@ -247,7 +251,7 @@ Reasons in `preconditions` and `problems` that need an explanation:
 |---|---|
 | `default_set` | The current update set is a default one, whatever its name. No setting allows this |
 | `default_set_unknown` | The browser did not say whether it is, as with an older extension or an unreadable set |
-| `stale_base` | The text on the instance is not the base of the edit, or the record changed after the review, or an abandoned push of the field can still arrive. At a review, only a newer revision with the same text is none: see `push.record-moved` |
+| `stale_base` | The text on the instance is not the base of the edit, or the record changed after the review, or an earlier push of the field can still arrive. At a review, only a newer revision with the same text is none: see `push.record-moved` |
 | `not_sent` | The update never left the browser. The next problem is the reason |
 
 ## Worked example: open

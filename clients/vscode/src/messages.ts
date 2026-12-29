@@ -44,7 +44,7 @@ const words: Record<string, string> = {
   no_text: 'This job no longer holds its text.',
   not_sent: 'The update did not leave this computer.',
   default_set: 'The current update set is the Default set.',
-  stale_base: 'The record changed on the instance, or a push you gave up can still arrive.',
+  stale_base: 'The record changed on the instance, or an earlier push can still arrive.',
   no_change: 'The instance already has this text.',
   approval_expired: 'The review expired.',
   unresolved_push: 'An earlier push of this record has no known result. Check it in the job queue first.',

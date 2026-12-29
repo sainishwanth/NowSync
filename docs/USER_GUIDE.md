@@ -397,7 +397,7 @@ The command prints a job id, a state, and two lines, `Value` and `Capture`. Exit
 | held | Nothing was sent. The problem names the reason. |
 | conflict | The text on the instance is another one, or the record changed after the review. Nothing may have been sent, or the text was sent and the instance now has different text. The value line says which. |
 
-`nowsync job reconcile <id>` checks the instance without resending. Use it for an unknown job or an interrupted send or verification. Matching text can be confirmed immediately. If an unacknowledged push left the record unchanged, check again at least 120 seconds after dispatch: only then can an unchanged record give `rejected` with `not_saved`. An unreadable record or a revision older than the one the instance confirmed still leaves the result unknown, even after that wait.
+`nowsync job reconcile <id>` checks the instance without resending. Use it for an unknown job or an interrupted send or verification. Matching text can be confirmed immediately. If the answer to the push was lost and the instance does not have its text, the job stays unknown until 120 seconds after the send, also when somebody changed the record since. After that an unchanged record gives `rejected` with `not_saved`, and any other one `conflict`. An unreadable record or a revision older than the one the instance confirmed still leaves the result unknown, even after that wait.
 
 `nowsync jobs` lists jobs. `nowsync history <file>` lists text that was replaced. The newest 50 entries of a file are kept. Entries older than 90 days are removed. `nowsync history <file> --show <id>` prints one saved text. On a terminal, hidden characters are shown as the codes above. If you redirect it, the bytes are exact.
 
@@ -438,7 +438,7 @@ nowsync push not-production https://acmedev.service-now.com --remove
 
 If reconciliation cannot settle the result, `nowsync job abandon <id>` asks for confirmation (`--yes` skips the prompt). It releases the record for a new review and keeps the job text. **It does not cancel or undo the update.** The change may already be on the instance or arrive later. Check the record before pushing again; a new push reads it first.
 
-Because the old text can still arrive, NowSync keeps your file as a local change and refuses every push of it with `stale_base`, also when the instance shows no change. Refreshing does not end that, and neither does discarding the job. It ends when a refresh finds the abandoned text on the instance and in your file, or when you decide: `nowsync conflict <file> --keep local` keeps your file, and `--keep remote` takes the text of the instance. Check the record first. After that decision an update that still arrives is treated like any other change on the instance.
+Because the old text can still arrive, NowSync keeps your file as a local change and refuses every push of it with `stale_base`, also when the instance shows no change. Refreshing does not end that, and neither does discarding the job. It ends when NowSync reads the pushed text on the instance, or when you decide: `nowsync conflict <file> --keep local` keeps your file, and `--keep remote` takes the text of the instance. Check the record first. After that decision an update that still arrives is treated like any other change on the instance. The same holds if the answer to a push was lost and a check after 120 seconds ended it as a conflict.
 
 To save a copy and then discard a held, conflict, rejected or abandoned job:
 
@@ -490,7 +490,7 @@ Then `:NowSyncLocal start`. `:checkhealth nowsync_client` shows the program, the
 
 `:w` never pushes. In the explorer, Enter opens a file or a folder. `d` compares, `r` refreshes one field, `R` rescans. Close the explorer with `:close`.
 
-On push, read the review and press Enter in the upper window. Choose yes. Any other answer cancels, and so does closing a review window or leaving Neovim. If only another field of the record changed, the review says so in one line and you can push. The words it uses for the result are the same states as the table above: verified, saved on the instance with capture not proven, rejected, held, conflict, and unknown. For unknown, do not push again until `:NowSyncLocal queue` shows a result. A check while the record is unchanged stays unknown until 120 seconds after the send.
+On push, read the review and press Enter in the upper window. Choose yes. Any other answer cancels, and so does closing a review window or leaving Neovim. If only another field of the record changed, the review says so in one line and you can push. The words it uses for the result are the same states as the table above: verified, saved on the instance with capture not proven, rejected, held, conflict, and unknown. For unknown, do not push again until `:NowSyncLocal queue` shows a result. A check that does not find the text stays unknown until 120 seconds after the send.
 
 There is no default key map. Each command has a `<Plug>(NowSyncLocal-<command>)` mapping.
 
@@ -529,7 +529,7 @@ Open a file from the browser. The status bar shows the connection, the instance,
 | NowSync: Reconnect | Start the connection again. It does not repeat a push |
 | NowSync: Open workspace folder | Open the NowSync folder |
 
-On push, save first. The diff opens with the instance, record, user, scope, update set and revision. Choose Push to …. Escape or Cancel sends nothing. The review ends if the connection changes, and it expires after five minutes or when the clock is set back. The result uses the same states: Verified, Saved with capture not proven, Rejected, Held, Conflict, and Unknown. On Unknown, do not push again. Check that job in the queue. A check while the record is unchanged stays unknown until 120 seconds after the send.
+On push, save first. The diff opens with the instance, record, user, scope, update set and revision. Choose Push to …. Escape or Cancel sends nothing. The review ends if the connection changes, and it expires after five minutes or when the clock is set back. The result uses the same states: Verified, Saved with capture not proven, Rejected, Held, Conflict, and Unknown. On Unknown, do not push again. Check that job in the queue. A check that does not find the text stays unknown until 120 seconds after the send.
 
 If the record changed but this field on the instance matches your base exactly, the list says so with both revisions, and the title has a short form. There is nothing to resolve then.
 
@@ -547,7 +547,7 @@ On Linux and macOS the program file is replaced in one step. Windows cannot repl
 
 A newer program can upgrade the database. The copies made before an upgrade sit next to the database, named `queue.db.backup-*`. They contain script text.
 
-This build upgrades the queue to schema version 6. Programs that only understand earlier schemas cannot open it. `nowsync install --rollback` swaps programs, not databases.
+This build upgrades the queue to schema version 7. Programs that only understand earlier schemas cannot open it. `nowsync install --rollback` swaps programs, not databases.
 
 ## Go back
 
@@ -602,7 +602,7 @@ The browser registration is `com.nowsync.host`. On Linux it is under `~/.config`
 
 On Linux and macOS the socket folder must be yours and mode `0700`. The queue folder has the same rule, except on Windows. Doctor tells you when a folder is open to others.
 
-The queue stores field copies separately from jobs, including the last dispatched text when needed to recognize a restored edit. Discarding a job does not remove those copies, history or exports. Text removed from the queue is overwritten in the database. If something else is reading the queue, the next change finishes that overwrite. The queue is rebuilt once so unused space does not keep removed text. Later starts do not rebuild it. It keeps the two newest `queue.db.backup-*` files and deletes older ones after the database checks clean. Those backups are left as they are. They contain script text. `nowsync status` lists them and warns you to keep them private.
+The queue stores field copies separately from jobs, including the last other text that was read from the instance. Discarding a job does not remove those copies, history or exports. Text removed from the queue is overwritten in the database. If something else is reading the queue, the next change finishes that overwrite. The queue is rebuilt once so unused space does not keep removed text. Later starts do not rebuild it. It keeps the two newest `queue.db.backup-*` files and deletes older ones after the database checks clean. Those backups are left as they are. They contain script text. `nowsync status` lists them and warns you to keep them private.
 
 `NOWSYNC_ROOT` replaces all of these with one private absolute folder: `config.json`, `queue.db`, `workspace/`, `program/`, `browsers/`, and the socket `nowsync.sock`. Real browsers do not see a host registration under that folder. On Linux the socket path must be at most 107 bytes. The error names the limit on other systems. Keep the path short. On Linux and macOS the folder must be yours and mode `0700`, or the program answers `permission refused`. Windows does not check that mode.
 

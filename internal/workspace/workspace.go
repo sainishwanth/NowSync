@@ -74,7 +74,7 @@ func (w *Workspace) Write(root string, r Remote, blocked func(path string) strin
 		return Result{}, domain.FileUnavailable
 	}
 	defer dir.Close()
-	p, err := w.expect(dir, root, r)
+	p, err := w.expect(dir, root, r, blocked)
 	if err != nil {
 		return Result{}, err
 	}
@@ -94,13 +94,9 @@ func (w *Workspace) Write(root string, r Remote, blocked func(path string) strin
 			if err := w.store.Forward(p, p.NextRevision); err != nil {
 				return Result{}, err
 			}
-			result.Projection.Revision = p.NextRevision
+			result.Projection.Revision, result.Projection.Delivery = p.NextRevision, store.Idle
 		}
 		return result, nil
-	}
-	late, err := w.store.Late(p)
-	if err != nil {
-		return Result{}, err
 	}
 	switch {
 	case disk == (onDisk{true, false, p.Next}):
@@ -111,14 +107,14 @@ func (w *Workspace) Write(root string, r Remote, blocked func(path string) strin
 			}
 		}
 		// Taking this text as the base would let the late one replace it without a question.
-		if late {
+		if p.Late() {
 			return held(CauseDisk)
 		}
 		if result.RemoteChanged {
 			result.State = Updated
 		}
 	// After a push the old text is there because the user put it back.
-	case disk.exists && (!p.Settled || p.Replaced || disk != onDisk{true, false, p.Base}):
+	case disk.exists && (!p.Settled || p.Delivery != store.Idle || disk != onDisk{true, false, p.Base}):
 		return held(CauseDisk)
 	default:
 		if p.Settled {
@@ -145,7 +141,7 @@ func (w *Workspace) Write(root string, r Remote, blocked func(path string) strin
 }
 
 // expect records the new text before any file is touched.
-func (w *Workspace) expect(dir *os.Root, root string, r Remote) (store.Projection, error) {
+func (w *Workspace) expect(dir *os.Root, root string, r Remote, blocked func(path string) string) (store.Projection, error) {
 	p, err := w.store.Projection(root, r.Target)
 	if err == sql.ErrNoRows {
 		return w.reserve(dir, root, r)
@@ -153,14 +149,16 @@ func (w *Workspace) expect(dir *os.Root, root string, r Remote) (store.Projectio
 	if err != nil {
 		return p, err
 	}
-	if err = w.recover(dir, &p); err != nil {
+	if err = w.recover(dir, &p, blocked); err != nil {
 		return p, err
 	}
 	if p.Discards(r.Text, r.Revision) {
 		return p, domain.StaleBase
 	}
-	p.Name, p.Principal, p.NextRevision, p.Next = r.Name, r.Principal, r.Revision, r.Text
-	return p, w.store.Expect(p.ID, p.Name, p.Principal, p.NextRevision, p.Next)
+	if err = w.store.Expect(p.ID, r.Name, r.Principal, r.Revision, r.Text); err != nil {
+		return p, err
+	}
+	return w.store.ProjectionByID(p.ID)
 }
 
 func (w *Workspace) reserve(dir *os.Root, root string, r Remote) (store.Projection, error) {
@@ -190,8 +188,10 @@ func (w *Workspace) reserve(dir *os.Root, root string, r Remote) (store.Projecti
 	return p, domain.FileUnavailable
 }
 
-// recover finishes a write that was interrupted between rename and commit.
-func (w *Workspace) recover(dir *os.Root, p *store.Projection) error {
+// recover finishes a write that was interrupted between rename and commit. A file can also
+// have Next because the user took over that text. Then blocked has to rule out unsaved
+// edits first, and without it the text stays undecided.
+func (w *Workspace) recover(dir *os.Root, p *store.Projection, blocked func(path string) string) error {
 	if p.Settled && p.Base == p.Next {
 		return nil
 	}
@@ -199,11 +199,11 @@ func (w *Workspace) recover(dir *os.Root, p *store.Projection) error {
 	if err != nil {
 		return err
 	}
-	if disk != (onDisk{true, false, p.Next}) {
+	if disk != (onDisk{true, false, p.Next}) || p.Late() {
 		return nil
 	}
-	if late, err := w.store.Late(*p); late || err != nil {
-		return err
+	if p.Settled && !p.Writing && (blocked == nil || blocked(File(*p)) != "") {
+		return nil
 	}
 	w.boundary("compared")
 	err = w.settle(p)
@@ -218,13 +218,9 @@ func (w *Workspace) settle(p *store.Projection) error {
 	if err := w.store.Settle(p.ID, p.NextRevision, p.Next); err != nil {
 		return err
 	}
-	if p.Replaced { // the store decides whether that is over
-		var err error
-		*p, err = w.store.ProjectionByID(p.ID)
-		return err
-	}
-	p.Settled, p.Base, p.Revision = true, p.Next, p.NextRevision
-	return nil
+	var err error
+	*p, err = w.store.ProjectionByID(p.ID)
+	return err
 }
 
 var errChanged = errors.New("file changed during the write")
@@ -253,6 +249,9 @@ func (w *Workspace) replace(dir *os.Root, p store.Projection, before onDisk) err
 		if now, err = read(dir, p.Path); err == nil && now != before {
 			err = errChanged
 		}
+	}
+	if err == nil {
+		err = w.store.Begin(p.ID)
 	}
 	if err == nil {
 		err = dir.Rename(staged, p.Path)
@@ -326,7 +325,7 @@ func (w *Workspace) Local(p store.Projection) (domain.Snapshot, string, error) {
 		return domain.Snapshot{}, Missing, nil
 	case disk.oversized:
 		return domain.Snapshot{}, Modified, domain.TooLarge
-	case disk.text == p.Base && !p.Replaced:
+	case disk.text == p.Base && p.Delivery == store.Idle:
 		return disk.text, Synced, nil
 	}
 	return disk.text, Modified, nil
@@ -367,7 +366,7 @@ func (w *Workspace) Resolve(file string) (store.Projection, error) {
 		if err != nil {
 			return none, domain.FileUnavailable
 		}
-		err = w.recover(dir, &p)
+		err = w.recover(dir, &p, nil)
 		dir.Close()
 		if err != nil {
 			return none, err

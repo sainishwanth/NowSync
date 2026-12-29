@@ -267,6 +267,9 @@ func TestResolveConfirmsOnlyTheTextItRead(t *testing.T) {
 	if err := f.store.Expect(p.ID, p.Name, p.Principal, "8", domain.Freeze([]byte("two"))); err != nil {
 		t.Fatal(err)
 	}
+	if err := f.store.Begin(p.ID); err != nil {
+		t.Fatal(err)
+	}
 	f.boundary = func(at string) {
 		if at == "compared" {
 			if err := f.store.Expect(p.ID, p.Name, p.Principal, "9", next); err != nil {
@@ -277,6 +280,29 @@ func TestResolveConfirmsOnlyTheTextItRead(t *testing.T) {
 	got, err := f.Resolve(file)
 	if err != nil || got.Revision != "7" || got.Base != p.Base || got.NextRevision != "9" || got.Next != next {
 		t.Fatal("confirmed a text that the file never had: ", got.Revision, err)
+	}
+}
+
+// A refresh kept the file because of its edit. Then the user puts the text of the instance
+// into the file. Only a refresh takes that as the new base, because it asks the editors.
+func TestTakenOverTextNeedsARefresh(t *testing.T) {
+	for _, cause := range []string{"", CauseUnsaved, CauseNoAnswer} {
+		f := setup(t)
+		file := File(f.write(t, remote(idA, "Greeting", "7", "one"), clean).Projection)
+		edit(t, file, "mine")
+		f.write(t, remote(idA, "Greeting", "8", "two"), clean)
+		edit(t, file, "two")
+		f.reopen(t)
+		if p, err := f.Resolve(file); err != nil || p.Revision != "7" || p.NextRevision != "8" {
+			t.Fatal("a lookup settled the text: ", p.Revision, err)
+		}
+		got := f.write(t, remote(idA, "Greeting", "9", "three"), func(string) string { return cause })
+		if cause == "" && (got.State != Updated || got.Projection.Revision != "9" || content(t, file) != "three") {
+			t.Fatal("a false local change: ", got.State, got.Projection.Revision)
+		}
+		if cause != "" && (got.State != LocalChanges || got.Projection.Revision != "7" || content(t, file) != "two") {
+			t.Fatal("ignored the editor: ", got.State, got.Projection.Revision)
+		}
 	}
 }
 
@@ -318,11 +344,11 @@ func TestLateAbandonedPushCannotOverwriteRestoredBase(t *testing.T) {
 		for _, rev := range []string{"7", "8"} {
 			before.Revision = rev
 			got := f.write(t, before, clean)
-			if got.State != LocalChanges || !got.Projection.Replaced {
+			if got.State != LocalChanges || got.Projection.Delivery != store.Doubtful {
 				t.Error("forgot restored edit", rev, got.State)
 			}
 			f.reopen(t)
-			if stored, err := f.Resolve(File(p)); err != nil || !stored.Replaced {
+			if stored, err := f.Resolve(File(p)); err != nil || stored.Delivery != store.Doubtful {
 				t.Fatal("lost guard on restart", rev, err)
 			}
 		}

@@ -219,10 +219,9 @@ func showsMove(m *member) bool {
 // moved tells whether the record has only got a newer revision: the instance still has
 // exactly the text that the edit and its file are based on. All fields share the revision,
 // so another field was changed. Any doubt is a conflict: an older revision can come from a
-// cache or a restored instance, and after a push without a known end (Replaced) that text
-// can still arrive.
+// cache or a restored instance, and the text of an earlier push can still arrive.
 func moved(u d.Update, f store.Projection, remote browser.Record) bool {
-	read := f.Base == remote.Value && f.Revision == remote.Revision && !f.Replaced // by a refresh since the edit was staged
+	read := f.Base == remote.Value && f.Revision == remote.Revision && f.Delivery == store.Idle // by a refresh since the edit was staged
 	return remote.Value == u.Before && d.Older(u.Base, remote.Revision) && (read || f.Moved(remote.Value, remote.Revision))
 }
 
@@ -264,7 +263,8 @@ func (h *hub) check(ctx context.Context, m *member, b *browser.Provider, j store
 	if e != nil {
 		return r, id, marked, e
 	}
-	f, e := h.store.ProjectionByID(j.Projection)
+	// Another text stays known, however this check ends.
+	f, e := h.store.See(j.Projection, remote.Value, remote.Revision)
 	if e != nil {
 		return r, id, marked, e
 	}
@@ -307,7 +307,7 @@ func (h *hub) check(ctx context.Context, m *member, b *browser.Provider, j store
 		r.RecordMoved = &p.RecordMoved{FromRevision: u.Base, UpdatedOn: optional(remote.UpdatedOn), UpdatedBy: optional(remote.UpdatedBy)}
 	case remote.Revision != u.Base || remote.Value != u.Before || f.Base != u.Before || f.Revision != u.Base:
 		fail(true, "stale_base")
-	case f.Replaced:
+	case f.Delivery != store.Idle:
 		// Nothing has changed, but the text of an earlier push can still arrive and
 		// replace this one. First its job has to end, then the user has to decide.
 		busy, e := h.store.Unresolved(u.Target)
@@ -531,7 +531,22 @@ func (h *hub) verify(ctx context.Context, from []*browser.Provider, j *store.Job
 		return h.unknown(j, a)
 	}
 	evidence := o.Evidence(u)
-	if evidence.Value == d.NotChecked || evidence.Value == d.Unsaved && !settled {
+	if evidence.Value == d.NotChecked {
+		return h.unknown(j, a)
+	}
+	f, e := h.store.ProjectionByID(j.Projection)
+	if e == nil {
+		_, e = h.store.See(f.ID, o.Field.Value, o.Field.Revision)
+	}
+	if e == nil && (evidence.Value == d.Matched || a.Confirmed != "") {
+		e = h.store.Arrive(f.ID)
+	}
+	if e != nil {
+		return nil, e
+	}
+	// Until then the text can still come, whatever the record has now. Another revision or
+	// another text is only the work of somebody else.
+	if evidence.Value != d.Matched && !settled {
 		return h.unknown(j, a)
 	}
 	value := map[d.Proof]string{d.Matched: "matched", d.Different: "mismatch", d.Unsaved: "not_saved"}[evidence.Value]
@@ -556,12 +571,9 @@ func (h *hub) verify(ctx context.Context, from []*browser.Provider, j *store.Job
 		}
 	}
 	if event == d.ValueAndCaptureProven {
-		f, e := h.store.ProjectionByID(j.Projection)
-		if e != nil {
-			return nil, e
-		}
-		// A refresh may already have seen a later text. That one stays a conflict.
-		if local, state, e := h.files.Local(f); e == nil && state != workspace.Missing && local == u.Value && f.Revision == u.Base && f.Base == u.Before && f.Principal == u.Identity.Principal && !f.Discards(u.Value, o.Field.Revision) {
+		// Before this read another text may have been seen. That one stays a conflict.
+		seen := f.Next != f.Base && !f.Consistent(u.Value, o.Field.Revision)
+		if local, state, e := h.files.Local(f); e == nil && state != workspace.Missing && local == u.Value && f.Revision == u.Base && f.Base == u.Before && f.Principal == u.Identity.Principal && !seen {
 			if e = h.store.Expect(f.ID, f.Name, f.Principal, o.Field.Revision, u.Value); e != nil {
 				return nil, e
 			}
