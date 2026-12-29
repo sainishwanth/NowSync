@@ -26,6 +26,11 @@ const requests:Record<string,(params:any) => boolean> = {
     && Number.isInteger(p.limit) && p.limit > 0 && p.limit <= 1000,
   'provider.updates': p => only(p, 'origin', 'updateSetId', 'offset', 'limit') && isOrigin(p.origin) && isRecordId(p.updateSetId)
     && Number.isInteger(p.offset) && p.offset >= 0 && Number.isInteger(p.limit) && p.limit > 0 && p.limit <= 1000,
+  // The names go into a query, so only those that cannot change its meaning are accepted.
+  'provider.reviewPage': p => only(p, 'origin', 'updateSetId', 'offset', 'limit', 'names') && isOrigin(p.origin) && isRecordId(p.updateSetId)
+    && Number.isInteger(p.offset) && p.offset >= 0 && Number.isInteger(p.limit) && p.limit > 0 && p.limit <= 1000
+    && (p.names === undefined || Array.isArray(p.names) && p.names.length > 0 && p.names.length <= 50
+      && p.names.every((name:unknown) => typeof name === 'string' && /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,159}$/.test(name))),
 };
 
 function check(message:any) {

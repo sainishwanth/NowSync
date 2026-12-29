@@ -45,6 +45,7 @@ function M.enable()
     conflict = require('nowsync_client.versions').conflict,
     history = require('nowsync_client.versions').history,
     report = require('nowsync_client.report').show,
+    review = require('nowsync_client.review').show,
     explorer = require('nowsync_client.explorer').show,
     open = require('nowsync_client.explorer').open,
     pull = require('nowsync_client.pull').show,

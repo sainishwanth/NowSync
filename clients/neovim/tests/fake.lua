@@ -31,7 +31,8 @@ end)
 
 local wanted = { 'editor.register', 'editor.open', 'editor.state', 'field.refresh', 'field.diff', 'workspace.resolve',
   'push.status', 'edit.stage', 'edit.review', 'edit.commit', 'edit.cancel', 'job.list', 'job.reconcile',
-  'conflict.resolve', 'history.list', 'history.read', 'report.updates', 'push.not-production', 'editor.context', 'context.changed' }
+  'conflict.resolve', 'history.list', 'history.read', 'report.updates', 'review.list', 'field.open', 'push.not-production',
+  'editor.context', 'context.changed' }
 
 M.answers['session.hello'] = function(params)
   return { major = 1, minor = 1, enabled = params.wanted, disabled = vim.empty_dict() }

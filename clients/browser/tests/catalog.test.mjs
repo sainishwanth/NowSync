@@ -5,16 +5,17 @@ import {start} from '../dist/background.js';
 import {Chrome} from './chrome.mjs';
 import {Instance,ids,origin} from './instance.mjs';
 import {Service,opened} from './service.mjs';
-const writable=[['sys_script','script'],['sys_script_client','script'],['sp_widget','script'],['sp_widget','template'],['sp_widget','css'],['sys_ui_script','script'],['sys_script_fix','script']];
-const readOnly=[
+const writable=[['sys_script','script'],['sys_script_client','script'],['sp_widget','script'],['sp_widget','template'],['sp_widget','css'],['sys_ui_script','script'],['sys_script_fix','script'],
   ['sp_widget','client_script'],
   ['sp_widget','link'],
   ['sys_ui_action','script'],
+  ['catalog_script_client','script'],
+];
+const readOnly=[
   ['sys_ui_page','html'],
   ['sys_ui_page','client_script'],
   ['sys_ui_page','processing_script'],
   ['sys_ui_macro','xml'],
-  ['catalog_script_client','script'],
   ['sysauto_script','script'],
   ['sysevent_script_action','script'],
   ['sys_ws_operation','operation_script'],
@@ -30,7 +31,7 @@ const exact='\ufeff/* saved λ */\r\n\t<b>\n\n';
 
 async function setup(table,fields) {
   const remote=new Instance();
-  const row={sys_id:ids.record,name:'Acme greeting',...fields,sys_scope:ids.scope,'sys_scope.scope':'x_acme_app',
+  const row={sys_id:ids.record,name:'Acme greeting',sys_class_name:table,...fields,sys_scope:ids.scope,'sys_scope.scope':'x_acme_app',
     sys_mod_count:'7',sys_updated_on:'2026-01-02 03:04:05',sys_updated_by:'dev.example'};
   remote.tables[table]=[row];
   const browser=globalThis.chrome=new Chrome(remote), service=new Service(browser);
@@ -69,11 +70,32 @@ for (const [table,field] of readOnly) test(`${table}.${field} refuses an update 
   assert.equal(remote.calls.length,calls);
   assert.equal(row[field],exact);
 });
+for (const [table,field,actual] of [
+  ['sp_widget','client_script','sp_header_footer'],
+  ['sp_widget','link',undefined],
+  ['sys_script_client','script','catalog_script_client'],
+  ['catalog_script_client','script','sys_script_client'],
+  ['sys_ui_action','script',undefined],
+]) test(`${table}.${field} refuses a different or hidden class (${actual})`,async()=>{
+  const {service,change,patches}=await setup(table,{[field]:exact,sys_class_name:actual});
+  const reply=await service.ask('provider.update',{...change,field});
+  assert.deepEqual(patches(),[]);
+  assert.equal(reply.error.data.outcome,'unsupported_field');
+});
+test('a record that is gone before the push is not called another class',async()=>{
+  const {remote,service,change,patches}=await setup('sp_widget',{link:exact});
+  remote.tables.sp_widget=[];
+  assert.equal((await service.ask('provider.update',{...change,field:'link'})).error.data.outcome,'update_rejected');
+  assert.deepEqual(patches(),[]);
+});
 for (const [table,field] of writable) test(`${table}.${field} is pushed once`,async()=>{
-  const {row,service,change,patches}=await setup(table,{[field]:exact});
-  assert.equal((await service.ask('provider.update',{...change,field})).result.revision,'8');
+  const fields=table==='sp_widget'?{script:'server',client_script:'client',link:'link',template:'html',css:'style'}:{};
+  const {row,service,change,patches}=await setup(table,{...fields,[field]:exact});
+  const reply=await service.ask('provider.update',{...change,field});
+  assert.equal(reply.error,undefined);
+  assert.equal(reply.result.revision,'8');
   assert.deepEqual(patches(),[`PATCH /api/now/table/${table}/${ids.record} ${JSON.stringify({[field]:exact+'next'})}`]);
-  assert.equal(row[field],exact+'next');
+  for (const [key,value] of Object.entries({...fields,[field]:exact+'next'})) assert.equal(row[key],value);
 });
 for (const [table,field] of writable) test(`${table}.${field}: a lost reply is not sent again`,async()=>{
   const {remote,service,change,patches}=await setup(table,{[field]:exact});

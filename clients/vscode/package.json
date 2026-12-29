@@ -120,6 +120,16 @@
         "enablement": "nowsync.connected"
       },
       {
+        "command": "nowsync.review",
+        "title": "NowSync: Review update set",
+        "enablement": "nowsync.connected"
+      },
+      {
+        "command": "nowsync.openEntry",
+        "title": "NowSync: Open entry",
+        "enablement": "nowsync.connected"
+      },
+      {
         "command": "nowsync.reconcile",
         "title": "NowSync: Check the result",
         "icon": "$(search)",
@@ -174,6 +184,10 @@
       "commandPalette": [
         {
           "command": "nowsync.actions",
+          "when": "false"
+        },
+        {
+          "command": "nowsync.openEntry",
           "when": "false"
         },
         {

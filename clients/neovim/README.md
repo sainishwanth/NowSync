@@ -5,7 +5,7 @@ current read and push after a review. Requires Neovim 0.10+ and the Go `nowsync`
 dependencies. On Linux, macOS or Windows, put the binary on PATH or set
 `cmd` to its absolute path. A bare name is looked up in the absolute folders of
 PATH only, never in the current folder. Use a signed-in, connected NowSync browser tab
-for pull, remote open, refresh, diff, conflict, push, report and checking a job. Keep other sync plugins in separate workspaces.
+for pull, remote open, refresh, diff, conflict, push, report, review and checking a job. Keep other sync plugins in separate workspaces.
 
 ## Install from a release
 
@@ -86,6 +86,7 @@ program, connection and negotiated protocol version (client version offline).
 | `:NowSyncLocal history` | Pick a saved version and view it read-only |
 | `:NowSyncLocal queue` | List the jobs and check one with an unknown result |
 | `:NowSyncLocal report` | List the records in the current update set |
+| `:NowSyncLocal review` | List every entry of that set, with what to look at. Enter opens one |
 | `:NowSyncLocal stop` | Stop this editor's child and retries |
 | `:NowSyncLocal start` | Connect or retry immediately |
 
@@ -154,6 +155,16 @@ If it can never be settled, `nowsync job abandon <id>` gives it up; the queue
 then shows it as abandoned, and the record can be pushed again.
 Held, conflict, rejected and abandoned jobs stay until
 `nowsync job discard <id>`. `nowsync job export <id> <FILE>` saves their text.
+
+### Review
+
+`:NowSyncLocal review` only reads. It opens a read-only tab for the current update
+set of the instance that this file is from. First come the things to look at, such
+as deletions, a Default set or hidden entries. These checks read the list, not the
+scripts, so they never show that a set is safe. Then come possible overlaps:
+entries with the same name in another update set in progress. Press Enter on an
+entry to open it as a file, if NowSync supports its table. Reading update sets
+usually needs an administrator role on the instance.
 
 ### Conflict
 

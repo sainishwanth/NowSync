@@ -242,7 +242,7 @@ test('has an explanation for every outcome', function()
     'scope_unknown', 'wrong_scope', 'set_unknown', 'set_changed', 'set_closed', 'default_set', 'stale_base', 'no_change',
     'approval_expired', 'capture_unknown', 'delivery_unknown', 'unresolved_push', 'overlap_possible', 'update_rejected',
     'wrong_state', 'job_not_found', 'no_conflict', 'unsaved_edits', 'history_not_found', 'provider_outdated',
-    'unsupported_field', 'operation_reused', 'default_set_unknown', 'not_sent', 'queue_full', 'too_large' }) do
+    'unsupported_field', 'operation_reused', 'default_set_unknown', 'set_scope_unknown', 'not_sent', 'queue_full', 'too_large', 'list_changed' }) do
     if explain({ outcome = outcome }) == explain({ outcome = 'new' }) then missing[#missing + 1] = outcome end
   end
   assert(#missing == 0, 'no explanation for ' .. table.concat(missing, ', '))
@@ -273,16 +273,22 @@ for _, case in ipairs({
     { 'NowSync: verified', 'Greeting work', 'revision 8' }, { 'not proven' } },
   { 'saved', { state = 'saved', value = 'matched', capture = 'not_proven', problems = { 'capture_unknown' } },
     { 'saved on the instance, capture not proven', 'update set' } },
-  { 'refused update', { state = 'rejected', problems = { 'update_rejected' } },
-    { 'rejected', 'refused the update' } },
+  { 'update stopped by the last check', { state = 'rejected', problems = { 'update_rejected' } },
+    { 'rejected', 'was not sent', 'last check', 'nothing was sent' }, { 'refused', 'role', '403' } },
   { 'update without effect', { state = 'rejected', value = 'not_saved', capture = 'not_proven' },
     { 'rejected', 'still has the old text' } },
+  { 'unconfirmed update without effect', { state = 'rejected', value = 'not_saved', capture = 'not_proven', problems = { 'delivery_unknown' } },
+    { 'rejected', 'still has the old text', 'possible cause.*403.*snc_required_script_writer_permission' } },
+  { 'record of another class', { state = 'rejected', problems = { 'not_sent', 'unsupported_field' } },
+    { 'rejected', 'was not sent', 'class' } },
   { 'update that never left', { state = 'rejected', problems = { 'not_sent', 'tab_unavailable' } },
     { 'rejected', 'was not sent', 'still has the old text', 'no usable tab' }, { 'refused the update', 'unknown' } },
   { 'given up', { state = 'abandoned', value = 'unknown', capture = 'unknown', problems = { 'delivery_unknown' } },
     { 'abandoned', 'gave up', 'may be on the instance' }, { 'rejected', 'NowSyncLocal queue' } },
   { 'default set not known', { state = 'held', problems = { 'default_set_unknown' } },
     { 'held', 'was not sent', 'Default', 'Update the extension' } },
+  { 'application of the set not known', { state = 'held', problems = { 'set_scope_unknown' } },
+    { 'held', 'was not sent', 'cannot read which application the current update set belongs to', 'ush again' } },
   { 'held', { state = 'held', problems = { 'set_changed' } },
     { 'held', 'was not sent', 'another one than before' } },
   { 'conflict before the update', { state = 'conflict', problems = { 'stale_base' } },
@@ -290,7 +296,7 @@ for _, case in ipairs({
   { 'conflict after the update', { state = 'conflict', value = 'mismatch', capture = 'unknown', problems = { 'overlap_possible' } },
     { 'conflict', 'was sent', 'other text', 'someone else' }, { 'not sent' } },
   { 'unknown', { state = 'unknown', value = 'unknown', capture = 'unknown', problems = { 'delivery_unknown' } },
-    { 'unknown', 'may or may not', 'NowSyncLocal queue' } },
+    { 'unknown', 'may or may not', 'NowSyncLocal queue', '403.*snc_required_script_writer_permission' } },
   { 'unknown capture', { state = 'unknown', value = 'matched', capture = 'unknown', problems = { 'capture_unknown' } },
     { 'unknown', 'has the text', 'NowSyncLocal queue' }, { 'may or may not' } },
   { 'verified without proof', { state = 'verified', value = 'matched', capture = 'not_proven' },

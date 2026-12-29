@@ -6,6 +6,8 @@ import (
 	p "github.com/sainishwanth/NowSync/internal/protocol"
 )
 
+const scriptHint = ". One possible cause: the instance refused the script with HTTP 403, because even an admin may need the snc_required_script_writer_permission role"
+
 // advice says for each refusal what happened and what to do next.
 var advice = map[p.Outcome][2]string{
 	"provider_unavailable":  {"no browser is connected to this instance (open it in your browser and connect it with the NowSync extension), or an update set switch or an earlier push is not finished", "wait two minutes or open the NowSync popup to check"},
@@ -19,7 +21,7 @@ var advice = map[p.Outcome][2]string{
 	"too_large":             {"the text is too large to transfer", "edit this field in ServiceNow"},
 	"invalid_reply":         {"the browser returned something else than was asked for", "update the extension and nowsync to the same version"},
 	"busy":                  {"too many operations are running", "wait a moment and try again"},
-	"unsupported_field":     {"NowSync does not handle this table and field", "use a table and field from the list in the README"},
+	"unsupported_field":     {"NowSync does not handle this table and field, or the record's class is hidden or does not match the table", "check the record's class, and use a table and field from the list in the README"},
 	"not_in_workspace":      {"this file does not belong to a ServiceNow record", "open the field with NowSync first"},
 	"file_unavailable":      {"the file or its folder cannot be read or written, or is not UTF-8", "check that it exists and is not locked by another program"},
 	"invalid_config":        {"the settings file is not valid", "run nowsync config list"},
@@ -37,21 +39,23 @@ var advice = map[p.Outcome][2]string{
 	"set_closed":            {"the current update set is not in progress", "choose another one in ServiceNow and push again"},
 	"default_set":           {"the current update set is the Default set of its scope", "choose another one in ServiceNow and push again"},
 	"default_set_unknown":   {"the browser did not say whether the current update set is the Default one", "update the extension, and check that you may read the update set in ServiceNow"},
+	"set_scope_unknown":     {"NowSync cannot read which application the current update set belongs to", "check the application of the set and your access to it in ServiceNow, then push again; if the read only failed just now, pushing again is enough"},
 	"stale_base":            {"the text on the instance has changed", "compare with nowsync diff <file> and choose with nowsync conflict <file>"},
 	"no_change":             {"the instance already has this text", "there is nothing to push"},
 	"approval_expired":      {"the review is too old", "push again to get a new one"},
 	"capture_unknown":       {"the entry in the update set could not be confirmed", "check the update set in ServiceNow"},
-	"delivery_unknown":      {"the instance did not confirm the update", "check it with nowsync job reconcile <id>"},
+	"delivery_unknown":      {"the instance did not confirm the update", "if the job is unknown, check it with nowsync job reconcile <id>" + scriptHint},
 	"unresolved_push":       {"an earlier push of this record has no known result", "find it with nowsync jobs and check it with nowsync job reconcile <id>"},
 	"overlap_possible":      {"someone else may have edited the record at the same time", "compare with nowsync diff <file>"},
-	"update_rejected":       {"the update was refused", "check the record, your roles and your current update set in ServiceNow"},
+	"update_rejected":       {"NowSync's last check stopped this push and nothing was sent", "the record, user, scope or update set may no longer match the review; push again to get a new one"},
 	"not_sent":              {"the update never left the browser, so the instance still has its old text", "correct the cause below and push again"},
 	"unsaved_edits":         {"an editor has unsaved edits of this file, or did not answer", "save them first"},
 	"no_conflict":           {"the instance has not changed since the last read", "push the file with nowsync push <file>"},
 	"history_not_found":     {"this file has no saved version with this ID", "list the saved versions with nowsync history <file>"},
 	"scope_not_found":       {"the instance has no scope with this name, or does not show it to you", "check the name, such as x_acme_app or global"},
 	"provider_outdated":     {"the NowSync extension in the browser is too old for this", "update the extension"},
-	"set_unknown":           {"there is no current update set for you on this instance, or the instance does not show it", "choose one in ServiceNow and try again"},
+	"set_unknown":           {"there is no current update set for you on this instance, the instance does not show it, or it could not be read just now", "choose one in ServiceNow if there is none, and try again"},
+	"list_changed":          {"entries were added or removed while the update set was read, so nothing is shown", "wait until nobody changes it and run the command again"},
 	"unsupported":           {"the running service does not support this", "run nowsync stop and try again"},
 	"internal_error":        {"the service failed", "run nowsync doctor"},
 }

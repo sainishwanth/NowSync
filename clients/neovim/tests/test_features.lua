@@ -56,7 +56,7 @@ test('commands mappings and info', function(t)
   local fake = require('fake')
   local client = require('nowsync_client')
   client.setup({ cmd = fake.cmd })
-  local names = { 'browser', 'conflict', 'context', 'diff', 'explorer', 'history', 'info', 'link', 'open', 'pull', 'push', 'queue', 'refresh', 'report','start', 'status', 'stop', 'sys_id' }
+  local names = { 'browser', 'conflict', 'context', 'diff', 'explorer', 'history', 'info', 'link', 'open', 'pull', 'push', 'queue', 'refresh', 'report', 'review', 'start', 'status', 'stop', 'sys_id' }
   t.eq(names, vim.fn.getcompletion('NowSyncLocal ', 'cmdline'))
   for _, name in ipairs(names) do
     assert(vim.fn.maparg('<Plug>(NowSyncLocal-' .. name .. ')', 'n') ~= '')

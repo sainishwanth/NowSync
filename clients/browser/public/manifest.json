@@ -36,6 +36,12 @@
         "default": "Alt+Shift+F"
       },
       "description": "Show fields on the form"
+    },
+    "command-palette": {
+      "suggested_key": {
+        "default": "Alt+Shift+K"
+      },
+      "description": "Open the command palette"
     }
   },
   "icons": {

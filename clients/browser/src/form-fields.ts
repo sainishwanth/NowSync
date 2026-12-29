@@ -25,6 +25,7 @@
   let statusAnnouncer:HTMLElement|null = null;
   let panelWidth = 380; // the width that the user chose, kept until the page goes away
   let fitPanel = () => {};
+  let hidePasswords = () => {};
 
   // Load initial double-click preference.
   chrome.storage.local.get('doubleClickFields').then(r => {
@@ -178,7 +179,7 @@
       panelHost = null;
     }
     statusAnnouncer = null;
-    fitPanel = () => {};
+    fitPanel = hidePasswords = () => {};
     if (restoreFocus && previousFocus && previousFocus.isConnected) {
       previousFocus.focus();
     }
@@ -258,6 +259,11 @@
     aside.append(edge, el('div', 'body', hdr, listEl, cannotCompare));
     shadow.append(style, aside);
     (document.body ?? document.documentElement).append(panelHost);
+    // The palette gives the focus back to the element it took it from. For the panel it can only see this one.
+    // The page has its own view of the element, so it never sees this function.
+    let last:HTMLElement = filterInput;
+    shadow.addEventListener('focusin', e => { last = e.target as HTMLElement; });
+    panelHost.focus = () => (last.isConnected ? last : filterInput).focus();
 
     if (via === 'keyboard') {
       filterInput.focus();
@@ -349,6 +355,18 @@
       listEl.replaceChildren(...rows.map(row => row.li));
     }
 
+    // The form can add a password field at any time, for example in a section that loads late.
+    hidePasswords = () => {
+      const secret = passwordColumns(savedTable);
+      rows = rows.map(row => {
+        if (row.stored === undefined || !secret.includes(row.column)) return row;
+        const hidden = buildRow({column:row.column, label:row.label, onForm:true, note:'hidden'});
+        hidden.li.hidden = row.li.hidden;
+        row.li.replaceWith(hidden.li);
+        return hidden;
+      });
+    };
+
     function compare() {
       const skipped:string[] = [];
       for (const row of rows) {
@@ -395,6 +413,12 @@
     async function load() {
       const mine = ++seq;
       const startHref = location.href;
+      // Labels that are still missing would leave a password field unnoticed.
+      if (document.readyState === 'loading') {
+        noteEl.textContent = 'Waiting for the form…';
+        await new Promise(done => document.addEventListener('DOMContentLoaded', done, {once:true}));
+        if (!open || mine !== seq) return;
+      }
       // The form can add labels after it opens, for example in a section that loads late.
       labels = findLabels();
       labelMap = new Map();
@@ -526,6 +550,7 @@
       if (location.href !== openedHref || currentUniqueValue() !== openedRecordId) {
         closePanel(false);
       }
+      hidePasswords();
     }, 500);
   }
 
@@ -541,7 +566,7 @@
     const target = raw instanceof Element ? raw : raw instanceof Node ? raw.parentElement : null;
     if (!target) return;
     if (panelHost && (target === panelHost || panelHost.contains(target))) return;
-    if (target.closest('[data-nowsync-badge],[data-nowsync-panel]')) return;
+    if (target.closest('[data-nowsync-badge],[data-nowsync-panel],[data-nowsync-palette]')) return;
     if (event.composedPath().some(node=>node instanceof Element && node.closest(skipSelector))) return;
     toggle('dblclick');
   };
@@ -557,9 +582,16 @@
 
   const onResize = () => fitPanel();
 
-  const onMessage = (m:any) => {
+  const onMessage = (m:any, _sender:unknown, reply:(answer:object) => void) => {
     if (m?.do === 'toggle-fields') {
-      toggle(m.via === 'keyboard' ? 'keyboard' : 'popup');
+      // "Show fields" in the palette always shows them. The keyboard goes on in the panel.
+      if (m.via === 'palette') closePanel(true);
+      const closes = open;
+      toggle(m.via === 'popup' ? 'popup' : 'keyboard');
+      // An open palette still has the focus. It leaves a note where it found it, which only scripts of NowSync can see.
+      const before = (document as any).nowsyncFocus as HTMLElement|undefined;
+      if (m.via !== 'popup' && open && before?.isConnected) previousFocus = before;
+      reply({fields:open || closes});
     } else if (m?.do === 'fields-disconnect') {
       teardown();
     }

@@ -28,15 +28,22 @@ All commands work on the active file and need a connection, except Reconnect.
 | Resolve conflict… | Shows base, local and instance text, then keeps the one you choose |
 | Show saved versions | Opens an earlier version of this file from the local history |
 | List current update set | Lists the records in your current update set on the instance of this file |
+| Review update set | Lists every entry of that set, after what to look at and possible overlaps with other sets in progress, see below |
 | Show record | Names the instance, record, field and revision |
 | Reconnect | Starts the connection again. It never repeats a push |
 | Open workspace folder | Opens the NowSync folder |
 
-Compared texts, saved versions and the list are read-only. They are kept in memory while their tab is open, and closing them never asks to save.
+Compared texts, saved versions, the list and the review are read-only. They are kept in memory while their tab is open, and closing them never asks to save.
 
 The status bar shows the active file's instance, scope and update set: `acmedev · Global · Greeting work · 2m ago`. It marks local differences and warns in colour for Default, a closed set or production. Hover for the user, set state, push setting and any not-production mark. Click to compare, push, open the record or copy its link or ID.
 
 The age is for the last browser report, not a live check. `?` means unknown. `Default?` means the browser did not say whether the set is Default. `production (last known)` stays when the browser or the service is no longer connected. If browsers differ, check the accounts and sets. If the browser is not connected, connect it for this instance. `context unavailable` means that the service is older or did not answer. Push checks again.
+
+## Review
+
+**NowSync: Review update set** only reads. It names entries that delete something, a Default or closed set, entries of another application, hidden entries and entries without a single record. These checks read the list, not the scripts, so they never show that a set is safe. A possible overlap is an entry with the same name in another update set in progress. It need not be a conflict. Reading update sets usually needs an administrator role on the instance.
+
+The name of an entry that NowSync supports is a link. Ctrl+click it (Cmd+click on macOS), or put the cursor on it and run **Open Link**. The file opens in this window. A record with several fields asks which one.
 
 ## Push
 
@@ -52,7 +59,8 @@ The review ends when the connection changes, and expires after five minutes. The
 |---|---|
 | Verified | The instance has the text, and the update set has its entry |
 | Saved, capture not proven | The instance has the text. Look for its entry in the update set yourself |
-| Rejected | The instance did not take the text |
+| Rejected | The instance does not have the text. The message says what is known about the cause |
+| Not sent | A check stopped the push, or it never left the browser. The message says why |
 | Held | Nothing was sent. The message says why |
 | Conflict | The record changed on the instance. The message says whether your text was sent |
 | Unknown | The reply was lost. Do not push again: check the job in the queue |

@@ -83,7 +83,22 @@ other two systems have to be read from CI.
 | Concurrent edits | Automated | `TestChangedSinceReview/revision` before the update, `TestReadBack/concurrent_edit` after it. An edit between the last check and the update is found afterwards, not prevented: see [BROWSER_PROVIDER.md](BROWSER_PROVIDER.md) |
 | Partial batch failure | Partly | `TestPullNamesEveryFailure`, `TestScopeListProblems` for reads. There is no batch push |
 | No automatic replay | Automated | `TestLostAfterSave`, `TestKillAtEveryTransition`, and "a lost reply is not sent again" in the extension |
-| Independent proof for the shipped provider | Partly | On 2026-12-26 build 97ba2d2 was checked in Brave on Linux against a personal developer instance, with one throwaway Script Include. Four pushes (two from the CLI, one each from Neovim 0.13.0 and VS Code 1.150.0) raised the record revision by one each and were captured in the update set, read back with separate REST calls. The Default set, an outdated extension and a changed record stopped the push. Not proven: a second session, an account without the admin role, another table than Script Include, and a lost reply |
+| Independent proof for the shipped provider | Partly | On 2026-12-26 build 97ba2d2 was checked in Brave on Linux against a personal developer instance, with one throwaway Script Include. Four pushes (two from the CLI, one each from Neovim 0.13.0 and VS Code 1.150.0) raised the record revision by one each and were captured in the update set, read back with separate REST calls. The Default set, an outdated extension and a changed record stopped the push. Not proven: a second session, an account without the admin role, and a lost reply. Four fields of other tables are listed below |
+
+### Live check: four more script fields (passed)
+
+Checked on 2026-12-29 with build `aae88ee` on a personal developer instance, as admin. Three throwaway records in the Global scope and a non-Default, in-progress update set; one reviewed push per field, with non-ASCII text. Every job ended `verified`. The record and the update set were then read separately.
+
+| Field | Value | Capture | `sys_update_xml.name` | Record revision |
+|---|---|---|---|---|
+| `sp_widget.client_script` | matched | proven | `sp_widget_<id>` | 0 to 1 |
+| `sp_widget.link` | matched | proven | `sp_widget_<id>`, the same entry | 1 to 2 |
+| `sys_ui_action.script` | matched | proven | `sys_ui_action_<id>` | 0 to 1 |
+| `catalog_script_client.script` | matched | proven | `catalog_script_client_<id>` | 0 to 1 |
+
+A catalog client script is captured under its own table name, not as `sys_script_client_<id>`. The capture check looks for exactly that name.
+
+Not proven live: an account without the admin role, a refusal with HTTP 403, a record of another or hidden class, and another scope than Global. The wording of refused pushes and the outcome for another class changed after this build; automated tests cover them.
 
 ## Performance
 

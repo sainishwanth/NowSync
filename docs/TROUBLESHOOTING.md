@@ -340,7 +340,7 @@ Exit code 0 means the job is `verified`. Exit code 9 means the job that came bac
 | verified | The text matched, the revision moved by one, and the update set has an entry attributable to this push. Value is `matched` and capture is `proven`. |
 | saved | The instance has the text. The update-set entry was not proven. This is not verified. |
 | unknown | Delivery or verification is uncertain. Check the job instead of repeating the push. |
-| rejected | `not_sent` means the update never went out. Fix the reported cause before pushing again. `not_saved` means the check found the record unchanged. |
+| rejected | `not_sent` and `update_rejected` mean the update never went out. Fix the reported cause before pushing again. `not_saved` means the check found the record unchanged. |
 | abandoned | You stopped checking an uncertain push. It might still arrive. |
 | held | Nothing was sent. The problem on the job line names the reason. |
 | conflict | The instance has different text. The value line says whether anything was sent. |
@@ -349,7 +349,7 @@ Exit code 0 means the job is `verified`. Exit code 9 means the job that came bac
 
 The job line names the problem, for example `production`, `wrong_scope`, `default_set`, `unsaved_edits` or `delivery_unknown`. Do what the sentence on screen says. `production` means that the production check blocked the push: NowSync treats the instance as production, or that decision or your mark is not the same as in the review. Only for a known development or test instance, such as a clone, run `nowsync push not-production <origin>` in a terminal. If you did that and an editor still says `production`, update the editor package. If the mark or the answer of a browser changed after the review, review again. The current update set must be in progress and must not be Default. The application scope must be the record's scope. Save the file before you push. Saving does not push. If the commit fails, the command also prints `Check job <id> before another push.` Look at that job before you send the record again.
 
-Use an in-progress update set. NowSync blocks a set marked as default even if renamed, and any set named `Default` (ignoring case and surrounding spaces). It checks at review and again before sending. A missing or unreadable `is_default` flag blocks approval (`default_set_unknown`); the old `defaultSet` setting cannot override this. Update and reload the browser extension first: older extensions omit the flag. If it is still missing, check whether your account can read `sys_update_set.is_default`. After a scope or set change, review again.
+Use an in-progress update set. NowSync blocks a set marked as default even if renamed, and any set named `Default` (ignoring case and surrounding spaces). It checks at review and again before sending. A missing or unreadable `is_default` flag blocks approval (`default_set_unknown`); the old `defaultSet` setting cannot override this. Update and reload the browser extension first: older extensions omit the flag. If it is still missing, check whether your account can read `sys_update_set.is_default`. `set_scope_unknown` means that NowSync could not read which application the set belongs to. Push again. If it stays, check that the set has an application and that your account can read `sys_update_set.application` and that `sys_scope` record. After a scope or set change, review again.
 
 `too_large` can mean the encoded update exceeds the 1 MiB message limit, even if the file itself is smaller. The review stops before sending.
 
